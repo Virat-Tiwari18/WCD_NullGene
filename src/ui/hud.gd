@@ -14,6 +14,7 @@ signal whistle_pressed
 const TEXT := Color("#2B2B2E")
 const CRIMSON := Color("#8E2F33")
 const NAMES: Array[String] = ["eyes", "legs", "shell", "fins", "spikes", "antennae"]
+const HANDS: Array[String] = ["bead", "release", "button", "whistle", "speed", "ghost", "stay", "leave"]   # what the pointing hand is shown over
 const ATTR: Array[String] = ["speed", "grip", "float", "toughness", "senses"]
 
 var font: Font
@@ -39,6 +40,8 @@ var release_label := "Release"
 var running := false
 var show_whistle := false               # the word "Whistle", bottom centre, while a run can still be called
 var left := 14
+var home := 0                           # how many have arrived at the piece so far
+var aiming := false                     # the whistle waits for a click on the land
 var speed := 1
 var lines: Array[String] = []
 var lines_alpha := 0.0
@@ -73,6 +76,11 @@ func _ready() -> void:
 		beads.append({"owned": false, "worn": false, "taken": false})
 
 
+## Where the cursor is, for the game to aim by.
+func mouse_at() -> Vector2:
+	return test_mouse if test_mouse.is_finite() else get_local_mouse_position()
+
+
 func _size() -> Vector2:
 	return get_viewport_rect().size
 
@@ -99,7 +107,7 @@ func _bead_pos(g: int) -> Vector2:
 			if i < g:
 				idx += 1
 	var sz := _size()
-	return Vector2(sz.x * 0.5 + (idx - (total - 1) * 0.5) * 44.0, sz.y - 60.0)
+	return Vector2(sz.x * 0.5 + (idx - (total - 1) * 0.5) * 58.0, sz.y - 68.0)
 
 
 func _release_rect() -> Rect2:
@@ -114,15 +122,25 @@ func _button_rect() -> Rect2:
 	return Rect2(sz.x * 0.5 - w * 0.5 - 12.0, sz.y - 82.0, w + 24.0, 56.0)
 
 
+func _whistle_label() -> String:
+	return "To the piece" if aiming else "Whistle"
+
+
 func _whistle_rect() -> Rect2:
-	var w := font.get_string_size("Whistle", HORIZONTAL_ALIGNMENT_LEFT, -1, 34).x
+	var w := font.get_string_size(_whistle_label(), HORIZONTAL_ALIGNMENT_LEFT, -1, 34).x
 	var sz := _size()
 	return Rect2(sz.x * 0.5 - w * 0.5 - 12.0, sz.y - 82.0, w + 24.0, 56.0)
 
 
+const TOP_RIGHT := 46.0                 # distance of the right edge of the top right lines from the screen edge
+const SPEED_Y := 120.0                  # baseline of the speed line
+
+
+## The words "Speed 1x" and a little room round them, nothing more.
 func _speed_rect() -> Rect2:
 	var sz := _size()
-	return Rect2(sz.x - 48.0 - 90.0, 20.0, 100.0, 76.0)
+	var w := font.get_string_size("Speed 4x", HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
+	return Rect2(sz.x - TOP_RIGHT - w - 12.0, SPEED_Y - 28.0, w + 24.0, 44.0)
 
 
 func _prompt_rects() -> Array[Rect2]:
@@ -188,6 +206,7 @@ func _process(delta: float) -> void:
 	_note_t = maxf(_note_t - delta, 0.0)
 	_mouse = test_mouse if test_mouse.is_finite() else get_local_mouse_position()
 	hover = widget_at(_mouse)
+	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if hover.kind in HANDS else Control.CURSOR_ARROW
 	for i in 5:
 		_pip_pulse[i] = maxf(0.0, _pip_pulse[i] - delta * 3.0)
 		if pips.size() > i and pips[i] != _pip_last[i]:
@@ -234,35 +253,37 @@ func _draw() -> void:
 			var w := r.size.x - 16.0
 			if clay_line != "":
 				_text(clay_line, Vector2(sz.x - 48.0 - 600.0, r.position.y - 12.0), 22, TEXT, false, HORIZONTAL_ALIGNMENT_RIGHT, 600.0)
-			var ul := lerpf(w * 0.28, w, _release_k)
-			draw_line(Vector2(r.position.x + 8.0, r.position.y + 46.0), Vector2(r.position.x + 8.0 + ul, r.position.y + 46.0), TEXT, 2.0)
+			_underline(Vector2(r.position.x + 8.0, r.position.y + 46.0), w, _release_k)
 	if running:
 		var r := _speed_rect()
-		_text("%d left" % left, Vector2(r.position.x + r.size.x - 8.0 - 200.0, 60.0), 22, TEXT, false, HORIZONTAL_ALIGNMENT_RIGHT, 200.0)
-		_text("%dx" % speed, Vector2(r.position.x + r.size.x - 8.0 - 200.0, 90.0), 22, faint, false, HORIZONTAL_ALIGNMENT_RIGHT, 200.0)
+		var right := sz.x - TOP_RIGHT
+		_text("%d alive" % left, Vector2(right - 300.0, 60.0), 22, TEXT, false, HORIZONTAL_ALIGNMENT_RIGHT, 300.0)
+		var got := "%d of %d home" % [home, Campaign.HEAVY] if home < Campaign.HEAVY else "%d home" % home
+		_text(got, Vector2(right - 300.0, 90.0), 22, TEXT, false, HORIZONTAL_ALIGNMENT_RIGHT, 300.0)
+		_text("Speed %dx" % speed, Vector2(right - 300.0, SPEED_Y), 22, TEXT, false, HORIZONTAL_ALIGNMENT_RIGHT, 300.0)
+		_underline(Vector2(r.position.x + 12.0, SPEED_Y + 6.0), r.size.x - 24.0, 1.0 if hover.kind == "speed" else 0.0)
 	if running and show_whistle:
 		var wr := _whistle_rect()
-		_text("Whistle", Vector2(wr.position.x + 12.0, wr.position.y + 38.0), 34)
-		var ww := wr.size.x - 24.0
-		draw_line(Vector2(wr.position.x + 12.0, wr.position.y + 46.0), Vector2(wr.position.x + 12.0 + (ww if hover.kind == "whistle" else ww * 0.3), wr.position.y + 46.0), TEXT, 2.0)
+		_text(_whistle_label(), Vector2(wr.position.x + 12.0, wr.position.y + 38.0), 34)
+		_underline(Vector2(wr.position.x + 12.0, wr.position.y + 46.0), wr.size.x - 24.0, 1.0 if hover.kind == "whistle" else 0.0)
 	if lines.size() > 0 and lines_alpha > 0.01:
 		var col := Color(TEXT, lines_alpha)
 		_centred(lines[0], sz.y - 150.0, 26, col)
 		if lines.size() > 1:
 			_centred(lines[1], sz.y - 114.0, 22, Color(TEXT, lines_alpha * 0.85))
-	if tutorial_note != "":
+	if running and aiming:
+		_centred("Click where to call them", sz.y - 150.0, 26, TEXT)
+	elif tutorial_note != "":
 		_centred(tutorial_note, sz.y - 150.0, 26, TEXT)
-	if _note_t > 0.0 and note.size() > 0:
+	if not (running and aiming) and _note_t > 0.0 and note.size() > 0:
 		var na := clampf(minf(_note_t / 0.4, (_note_len - _note_t) / 0.3), 0.0, 1.0)
 		_centred(note[0], sz.y - 150.0, 26, Color(TEXT, na))
 		if note.size() > 1:
 			_centred(note[1], sz.y - 114.0, 22, Color(TEXT, na * 0.85))
 	if button != "":
 		var r := _button_rect()
-		var h: bool = hover.kind == "button"
 		_text(button, Vector2(r.position.x + 12.0, r.position.y + 38.0), 34)
-		var w := r.size.x - 24.0
-		draw_line(Vector2(r.position.x + 12.0, r.position.y + 46.0), Vector2(r.position.x + 12.0 + (w if h else w * 0.3), r.position.y + 46.0), TEXT, 2.0)
+		_underline(Vector2(r.position.x + 12.0, r.position.y + 46.0), r.size.x - 24.0, 1.0 if hover.kind == "button" else 0.0)
 	for p in popups:
 		var k: float = p.age / 1.1
 		var a := (1.0 - k) if k > 0.5 else 1.0
@@ -288,8 +309,13 @@ func _draw() -> void:
 			var h: bool = hover.kind == ["stay", "leave"][i]
 			var label: String = ["Stay", "Leave"][i]
 			_text(label, rs[i].position + Vector2(0, 38), 34, TEXT, false, HORIZONTAL_ALIGNMENT_CENTER, rs[i].size.x)
-			var cw := 120.0 if h else 40.0
-			draw_line(rs[i].position + Vector2(rs[i].size.x * 0.5 - cw * 0.5, 46), rs[i].position + Vector2(rs[i].size.x * 0.5 + cw * 0.5, 46), TEXT, 2.0)
+			var cw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 34).x
+			_underline(rs[i].position + Vector2(rs[i].size.x * 0.5 - cw * 0.5, 46), cw, 1.0 if h else 0.0)
+
+
+## A word's underline: its full width, faint at rest, dark under the cursor (`k` 0 to 1).
+func _underline(from: Vector2, width: float, k: float) -> void:
+	draw_line(from, from + Vector2(width, 0.0), Color(TEXT, lerpf(0.35, 1.0, k)), 2.0)
 
 
 func _draw_beads() -> void:
@@ -321,14 +347,14 @@ func _draw_beads() -> void:
 				ring.append(c + Vector2.from_angle(TAU * i / 24.0) * r)
 			Glyphs.dash_poly(self, ring, Color(TEXT, 0.8), _creep * 0.3 if hov else 0.0, 2.0, 4.0, 4.0)
 			Glyphs.draw(self, g, c, 15.0, Color(TEXT, 0.6), 1.4)
-		_text(str(g + 1), c + Vector2(-5, 38), 18, Color(TEXT, 0.7))
+		_text(str(g + 1), c + Vector2(-20, 38), 22, Color(TEXT, 0.9), false, HORIZONTAL_ALIGNMENT_CENTER, 40.0)
 		if bead_shape[g] >= 0:
 			for k in 3:                      # three dots under the number: which shape of this part is on
-				var dc := c + Vector2((k - 1) * 9.0, 50.0)
+				var dc := c + Vector2((k - 1) * 12.0, 50.0)
 				if k == bead_shape[g]:
-					draw_circle(dc, 3.0, TEXT)
+					draw_circle(dc, 4.0, TEXT)
 				else:
-					draw_arc(dc, 2.6, 0.0, TAU, 12, Color(TEXT, 0.6), 1.2, true)
+					draw_arc(dc, 3.6, 0.0, TAU, 12, Color(TEXT, 0.6), 1.4, true)
 
 
 func _draw_attributes(sz: Vector2) -> void:

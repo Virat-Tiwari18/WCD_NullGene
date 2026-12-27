@@ -42,8 +42,9 @@ func _initialize() -> void:
 	check(l1.contains(ResultText.word(rec.deaths[c])), "line 1 names how many (%s)" % main.lines[0])
 	check(l1.contains("legs"), "line 1 names the legs")
 	check(main.lines.size() == 2 and main.lines[1] != "", "there is a second line: %s" % main.lines[1])
-	if why.saved_by != 0:
-		check(main.lines[1].begins_with("Without ") and main.lines[1].to_lower().contains(ResultText.word(rec.home - why.saved_home)), "line 2 says what its absence would have saved")
+	var tally := "%s of fourteen made it home." % ResultText.cap(ResultText.word(rec.home)) if rec.home > 0 else "None made it home."
+	check(main.lines[1] == "The piece needs seven." or main.lines[1] == tally + " The piece needs seven.", "line 2 of a loss gives the count and what is needed: %s" % main.lines[1])
+	check(main.lines[0] != tally or main.lines[1] == "The piece needs seven.", "the count is not said twice")
 	check(main.hud.button == "Reshape", "a loss offers Reshape")
 	check(main.hud.lines.size() == 2, "the lines are shown on the interface")
 	var fell := 0
@@ -63,6 +64,13 @@ func _initialize() -> void:
 	main.settle(1.5)
 	check(main.creator.build.mask == 1 and main.creator.clay_left() == 3, "legs off gives back 3 clay (%d left)" % main.creator.clay_left())
 	check(main.creator.view.shown == 1, "the legs are gone from the body")
+	check(main.creator.skip.has("shine") and main.creator.skip.has("wade") and not main.creator.skip.has("wind"), "island 1 has no stalker and no bog, but wind: %s" % str(main.creator.skip))
+	check(main.creator.part_hint(1, true).begins_with("With legs") and main.creator.part_hint(0, false).begins_with("Without eyes"), "hints begin With and Without: %s | %s" % [main.creator.part_hint(1, true), main.creator.part_hint(0, false)])
+	for g in 6:
+		for on in [true, false]:
+			var hint := main.creator.part_hint(g, on)
+			check(not hint.contains("stalker") and not hint.contains("bog"), "island 1: no word about a stalker or a bog (%s)" % hint)
+			check(hint.begins_with("With") or hint.contains(" need"), "island 1: the hint begins With or Without, or says what is missing (%s)" % hint)
 	main.creator.step(0.1)
 	check(main.hud.ghosts.size() == 1 and int(main.hud.ghosts[0].gene) == 1, "a ghost stays where the legs were")
 	check(not (main.hud.ghosts[0].hulls as Array).is_empty() and (main.hud.ghosts[0].hulls[0] as PackedVector2Array).size() > 3, "the ghost has an outline")
@@ -105,9 +113,9 @@ func _initialize() -> void:
 	var rec2 := main.rec
 	check(rec2.mask == 1 and rec2.home >= Campaign.HEAVY and main.won, "eyes without legs win (%d got home)" % rec2.home)
 	check(main.hud.button == "Take it home", "a win offers Take it home")
-	check(main.lines[1] != "" and (main.lines[1].contains("arrived") or main.lines[1].begins_with("Without")), "line 2 after a win: %s" % main.lines[1])
+	check(main.lines[1] == "Seven can carry the piece." or main.lines[1].begins_with("Leaving off the "), "line 2 after a win: %s" % main.lines[1])
 	if rec2.deaths[1] + rec2.deaths[2] + rec2.deaths[3] + rec2.deaths[4] + rec2.deaths[5] == 0:
-		check(main.lines[0] == "All fourteen made it.", "nobody died: %s" % main.lines[0])
+		check(main.lines[0] == "All fourteen made it home.", "nobody died: %s" % main.lines[0])
 	else:
 		print("      ", main.lines)
 	check(main.game.made.size() == 2 and int(main.game.made[-1].home) == rec2.home, "both releases are remembered")
@@ -140,9 +148,47 @@ func _initialize() -> void:
 		var cc := Campaign.ISLANDS[i]
 		check(main.island_index == i and main.creator.cap == int(cc.clay) and main.creator.owned == int(cc.owned) and main.creator.taken == int(cc.taken), "island %d opens with clay %d, owned %d, taken %d" % [i + 1, cc.clay, cc.owned, cc.taken])
 	main.start_island(0)
+	result_lines()
 
 	main.queue_free()
 	await process_frame
 	print("%d ms" % (Time.get_ticks_msec() - t0))
 	print("FLOW ", "ok" if bad == 0 else "FAILED %d" % bad)
 	quit(bad)
+
+
+## Every build on every island: the two result lines are short, the count is said as "made it home", a loss says what the piece needs.
+func result_lines() -> void:
+	var tuning := Tuning.new()
+	var longest := 0
+	var worst := ""
+	var shown := 0
+	var bad_win := 0
+	var bad_loss := 0
+	var kinds := {}
+	for i in 5:
+		var isl := Campaign.island(i, tuning)
+		for mask in 64:
+			var rec := Sim.run(isl, Build.of(mask).species(tuning), tuning, true)
+			var lines := ResultText.lines(rec, Explain.make(isl, rec, tuning), -1)
+			shown += 1
+			for l in lines:
+				if l.length() > longest:
+					longest = l.length()
+					worst = l
+				if l.length() > 75:
+					print("   too long (%d): %s" % [l.length(), l])
+			var win := rec.home >= Campaign.HEAVY
+			kinds[lines[0].split(" ")[0]] = true
+			if win:
+				var first := lines[0].split(" ")[0]
+				if not (lines[0].contains("made it home.") and (first == "All" or ResultText.WORDS.has(first.to_lower()))) or lines.size() != 2:
+					bad_win += 1
+					print("   win: ", lines)
+			elif rec.home < Campaign.HEAVY:
+				if lines.size() != 2 or not lines[1].ends_with("The piece needs seven.") or lines[0].contains("arrived"):
+					bad_loss += 1
+					print("   loss: ", lines)
+	check(longest <= 75, "the result lines of all %d runs are at most 75 characters (longest %d: %s)" % [shown, longest, worst])
+	check(bad_win == 0, "every win begins with a count and says made it home")
+	check(bad_loss == 0, "every loss ends line 2 with The piece needs seven.")

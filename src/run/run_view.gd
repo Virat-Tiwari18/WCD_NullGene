@@ -138,6 +138,7 @@ func play(p_isl: Island, p_rec: RunRecord, p_view: IslandView, p_looks: Looks, p
 	if hud:
 		hud.running = true
 		hud.left = Tuning.HERD
+		hud.home = 0
 		hud.speed = speed_mult
 		hud.hint = ""
 	frame_island(1.2)
@@ -192,7 +193,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 		follow = false
 	elif ev is InputEventMouseMotion and (ev as InputEventMouseMotion).button_mask & (MOUSE_BUTTON_MASK_RIGHT | MOUSE_BUTTON_MASK_MIDDLE):
 		follow = false
-	elif ev is InputEventKey and ev.pressed and not ev.echo and ev.keycode == KEY_SPACE:
+	elif ev is InputEventKey and ev.pressed and not ev.echo and ev.keycode == KEY_SPACE and not done:      # on the result Space is the result's key, not the speed's
 		cycle_speed()
 
 
@@ -335,6 +336,7 @@ func advance(dt: float) -> void:
 				_antenna_reveal(pos)
 	if hud:
 		hud.left = Tuning.HERD - _dead_count()
+		hud.home = _homed
 		hud.speed = speed_mult
 
 	# the piece is lifted by seven
@@ -556,8 +558,13 @@ func swap_record(new_rec: RunRecord) -> void:
 	_lift_at = rec.lifted_at()
 	var k := clampi(int(tick_f), 0, maxi(rec.ticks - 1, 0))
 	_ev_i = 0
+	_homed = 0
 	while _ev_i < rec.events.size() and int(rec.events[_ev_i].t) <= k:
+		if int(rec.events[_ev_i].ev) == RunRecord.Ev.HOME:
+			_homed += 1
 		_ev_i += 1
+	if hud:
+		hud.home = _homed
 	done = false
 	_end_hold = 0.0
 

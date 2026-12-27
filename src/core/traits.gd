@@ -9,7 +9,7 @@ const WORDS: Array = [
 	["speed", "faster", "slower", 0.015, true],
 	["wind", "catches more wind", "catches less wind", 0.03, false],
 	["sink", "sinks faster", "floats better", 0.05, false],
-	["wade", "swims through bog", "stuck in bog", 0.12, true],
+	["wade", "faster in bog", "slower in bog", 0.12, true],
 	["climb", "climbs steeper", "climbs less", 0.05, true],
 	["vuln", "easier to hurt", "harder to hurt", 0.05, false],
 	["sight", "sees further", "sees less", 0.05, true],
@@ -34,6 +34,15 @@ static func stats(s: Species, t: Tuning) -> Dictionary:
 	}
 
 
+## The stats this island has nothing to say about (a Campaign row, loose rows too): no stalker, no bog, no wind.
+static func absent(row: Dictionary) -> Array[String]:
+	var out: Array[String] = []
+	if not bool(row.get("watcher", false)): out.append("shine")
+	if float(row.get("water", 0.0)) <= 0.0: out.append_array(["sink", "wade"])
+	if float(row.get("wind", 0.0)) <= 0.0: out.append_array(["wind", "wary"])
+	return out
+
+
 ## 0 to 5 for each of NAMES, in whole pips.
 static func pips(s: Species, t: Tuning) -> PackedInt32Array:
 	var q := stats(s, t)
@@ -49,13 +58,14 @@ static func pips(s: Species, t: Tuning) -> PackedInt32Array:
 
 
 ## What changes from a to b: the biggest gain, the biggest loss, then what else matters. "faster, catches more wind".
-## Empty when nothing is worth a word.
-static func change(a: Species, b: Species, t: Tuning, most := 3) -> String:
+## Empty when nothing is worth a word. Stats whose key is in `skip` are not said.
+static func change(a: Species, b: Species, t: Tuning, most := 3, skip: Array[String] = []) -> String:
 	var p := stats(a, t)
 	var q := stats(b, t)
 	var gains := []
 	var losses := []
 	for w in WORDS:
+		if skip.has(w[0]): continue
 		var up: bool = q[w[0]] > p[w[0]]
 		var share: float = maxf(q[w[0]] / p[w[0]], p[w[0]] / q[w[0]]) - 1.0
 		if share < float(w[3]): continue

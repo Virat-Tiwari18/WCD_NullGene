@@ -844,6 +844,7 @@ func _show_credits() -> void:
 	_back = _label(26, _font_medium)
 	_back.text = "Back to the table"
 	_back.mouse_filter = Control.MOUSE_FILTER_STOP
+	_back.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(0, 8)
 	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE

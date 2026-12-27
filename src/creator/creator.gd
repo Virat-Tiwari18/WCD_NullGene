@@ -14,7 +14,9 @@ const DRAG_PX := 6.0
 const GAIN := 1.5                        # metres of ball per metre of mouse: a 150 px drag changes the silhouette clearly
 const GAIN_W := 1.2
 const NO_CLAY := "No clay left. Take something off first."
-const KIND_TAIL := "\nRight click: another kind"   # its own line: the hint would not fit the screen
+const KIND_TAIL := "Right click: change shape"     # on the second line, after the clay: the hint would not fit the screen
+const SAY: Array[String] = ["eyes", "legs", "a shell", "fins", "spikes", "antennae"]   # in a sentence, after "with"
+const BARE: Array[String] = ["eyes", "legs", "shell", "fins", "spikes", "antennae"]    # after "bigger"
 const CLICK_MS := 300                    # a right press shorter than this and moving less than DRAG_PX is a click, not the camera
 const HEAP: Array[Vector3] = [
 	Vector3(0, 0, 0), Vector3(0.27, 0, 0), Vector3(-0.27, 0, 0), Vector3(0.13, 0, 0.24), Vector3(-0.13, 0, 0.24), Vector3(0.13, 0, -0.24), Vector3(-0.13, 0, -0.24),
@@ -31,6 +33,7 @@ var ground := Callable()                 # Callable(Vector2) -> float
 var cap := 5                             # clay for this island
 var owned := 0                           # parts the player has
 var taken := 0                           # parts the island has taken
+var skip: Array[String] = []             # attributes this island has nothing to say about (Traits.absent), set before open
 var active := false
 var simple := false                      # first start: only Release
 var base := Vector3.ZERO                 # where the nest is
@@ -319,16 +322,24 @@ func places() -> Dictionary:
 	return looks.places()
 
 
-## The part change as one line: "Legs: slower, catches less wind, gives back 3 clay".
+## The part change, and under it the clay: "Without legs: slower, catches less wind" / "Gives back 3 clay".
 func part_hint(g: int, on: bool) -> String:
 	if on and clay_left() < Tuning.CLAY[g]:
-		return "%s: needs %d clay, %s" % [NAMES[g], Tuning.CLAY[g], "none left" if clay_left() <= 0 else "%d left" % clay_left()]
+		var noun := _upper(SAY[g])
+		var verb := "needs" if SAY[g].begins_with("a ") else "need"
+		return "%s %s %d clay, you have %s" % [noun, verb, Tuning.CLAY[g], "none" if clay_left() <= 0 else str(clay_left())]
 	var now := species()
 	var after := species(_with(g, on))
-	var change := Traits.change(now, after, tuning)
+	var change := Traits.change(now, after, tuning, 3, skip)
 	var n := Tuning.CLAY[g] + (build.size[g] if worn(g) else 0)
-	var cost := ("gives back %d clay" % n) if not on else ("%d clay" % n)
-	return "%s: %s, %s" % [NAMES[g], change, cost] if change != "" else "%s: %s" % [NAMES[g], cost]
+	var cost := ("Gives back %d clay" % n) if not on else ("Costs %d clay" % n)
+	var head := ("With %s" if on else "Without %s") % SAY[g]
+	return "%s: %s\n%s" % [head, change, cost] if change != "" else "%s\n%s" % [head, cost]
+
+
+## "This island has taken the fins".
+func taken_text(g: int) -> String:
+	return "This island has taken the %s" % BARE[g]
 
 
 # ---------------------------------------------------------------------------------------------- changing the build
@@ -398,13 +409,16 @@ func resize(g: int, dir: int) -> bool:
 	build.size[g] = ns
 	view.build.size[g] = ns
 	view.refresh()
-	_say("%s: %s, %d clay" % [NAMES[g], _or(Traits.change(before, species(), tuning), "no change"), Tuning.CLAY[g] + ns])
+	var ch := Traits.change(before, species(), tuning, 3, skip)
+	var head := "%s %s" % ["Bigger" if dir > 0 else "Smaller", BARE[g]]
+	_say("%s: %s. %d clay" % [head, ch, Tuning.CLAY[g] + ns] if ch != "" else "%s. %d clay" % [head, Tuning.CLAY[g] + ns])
 	_after_change()
 	return true
 
 
-func _or(a: String, b: String) -> String:
-	return a if a != "" else b
+## First letter upper case, the rest as it is.
+func _upper(s: String) -> String:
+	return s.substr(0, 1).to_upper() + s.substr(1)
 
 
 func _slots(g: int) -> Array[int]:
@@ -517,9 +531,9 @@ func _set_wanted(cand: Array) -> void:
 		view.build.form = form
 		if build.clay() != clay_before:
 			var n := absi(build.clay() - clay_before)
-			var verb := "%d clay" % n if build.clay() > clay_before else "gives back %d clay" % n
-			var ch := Traits.change(before, species(), tuning)
-			_say("%s, %s" % [ch, verb] if ch != "" else verb)
+			var verb := "Costs %d clay" % n if build.clay() > clay_before else "Gives back %d clay" % n
+			var ch := Traits.change(before, species(), tuning, 3, skip)
+			_say("%s. %s" % [_upper(ch), verb] if ch != "" else verb)
 		_form_ok = _want.duplicate()
 		Sfx.play("sfx_press", 1.0, -14.0)
 		_sync_heap()
@@ -785,7 +799,7 @@ func _update_hud(delta: float) -> void:
 		elif hover.kind == "bead":
 			var g := int(hover.id)
 			if hud.beads[g].taken:
-				text = "%s: this island has taken them." % NAMES[g]
+				text = taken_text(g)
 			else:
 				text = part_hint(g, not worn(g))
 				about = g
@@ -796,14 +810,18 @@ func _update_hud(delta: float) -> void:
 				text = part_hint(gene, false)
 				about = gene
 	if _kb_bead >= 0 and hover.kind == "" and gene < 0 and not simple:
-		text = part_hint(_kb_bead, not worn(_kb_bead)) if not hud.beads[_kb_bead].taken else "%s: this island has taken them." % NAMES[_kb_bead]
+		text = part_hint(_kb_bead, not worn(_kb_bead)) if not hud.beads[_kb_bead].taken else taken_text(_kb_bead)
 		about = _kb_bead if not hud.beads[_kb_bead].taken else -1
 	if about >= 0 and shape_open(about) and text != "":
-		text += KIND_TAIL
+		text += (". " if text.contains("\n") else "\n") + KIND_TAIL
 	if _msg_t > 0.0:
 		text = _msg
 	hud.hint = "" if simple else text
-	hud.hint_bead = _kb_bead if (_kb_bead >= 0 and hover.kind == "" and gene < 0 and _msg_t <= 0.0) else -1
+	hud.hint_bead = -1
+	if hover.kind == "bead" and _msg_t <= 0.0:
+		hud.hint_bead = int(hover.id)        # over the bead, not at the cursor: there the line would run to the screen edge
+	elif _kb_bead >= 0 and hover.kind == "" and gene < 0 and _msg_t <= 0.0:
+		hud.hint_bead = _kb_bead
 	last_hint = text
 	_set_glow(gene)
 	# the ghosts of what is off

@@ -8,7 +8,7 @@ Each island starts as blank, pale clay. You sit at the nest with one creature we
 
 As the herd moves and looks around, the island takes its real shape and colour around them. Sight radius is 7.0 m with eyes and 1.8 m without. Antennae also reveal small patches (1.5 m radius) up to 6.0 m away where the wind is strong. The reveal is purely visual and never changes the simulation.
 
-When animals die, the part that doomed them shines warm for a moment and a small icon rises over them. A dashed outline stays on the ground where each one fell. After the run, two lines tell you what killed most of them and how many more arrived because you left a part off (or how many of fourteen reached the piece).
+When animals die, the part that doomed them shines warm for a moment and a small icon rises over them. A dashed outline stays on the ground where each one fell. After a loss, two lines tell you what killed most of them and how many of fourteen made it home. After a win, they tell you how many made it home, what happened to the rest, and how many you saved by leaving a part off.
 
 Half the herd (7 of 14) must arrive to lift and carry the missing piece home. Winning places that piece into the five-piece studio table, introduces a new part, and increases the clay budget for the next island.
 
@@ -64,7 +64,7 @@ Each step changes the simulation inputs (`src/core/tuning.gd`):
 - **Width (`z`):** `+0.08` volume factor, `+0.05` buoyancy lift, `+0.03` wind hold, `-0.04` speed, and `-0.05` slope climb per step.
 - **Volume (`length * height * width`):** scales mass, energy capacity (`vol^0.6`), and base upkeep (`1.40 * vol^0.6`).
 
-Under the species name in the creator, five rows of pips summarise these stats in plain words: **speed**, **grip**, **float**, **toughness**, and **senses** (`src/core/traits.gd`). Hovering a part or finishing a moulding step shows only what changes and how much clay it costs or returns.
+Under the species name in the creator, five rows of pips summarise these stats in plain words: **speed**, **grip**, **float**, **toughness**, and **senses** (`src/core/traits.gd`). Hovering a part says what changes with or without it, such as "Without legs: catches less wind, slower, climbs less", and how much clay it costs or gives back. A hint only mentions dangers the island has: nothing about the stalker, bog or wind where there is none.
 
 ## 5. Parts that melt together
 
@@ -156,7 +156,7 @@ Also note that rules 11 (island 3) and 12 are random samples of 6,000 builds rat
 
 ## 8. The ending and the whistle
 
-During a run, the player gets **one whistle**. Clicking the island (or pressing W / clicking Whistle to call them to the missing piece) asks a worker thread to re-run `Sim.run()` from a tick just ahead of current playback (`tick + 3 * speed_mult`). Up to that tick, the new record is identical to the old one. `RunView.swap_record()` switches seamlessly to the new record, the animals look up toward the camera, two high chirps play, and the Whistle button disappears for the rest of the run.
+During a run, the player gets **one whistle**. It takes two steps, so a stray click cannot waste it: press Whistle (or W), then click where to call the herd. A dashed ring follows the cursor and stays on the spot. While choosing, the word Whistle becomes "To the piece", which calls them to the missing piece instead, and Esc cancels. The call asks a worker thread to re-run `Sim.run()` from a tick just ahead of current playback (`tick + 3 * speed_mult`). Up to that tick, the new record is identical to the old one. `RunView.swap_record()` switches seamlessly to the new record, the animals look up toward the camera, two high chirps play, and the Whistle button disappears for the rest of the run.
 
 After island 5 is placed into the studio table, there are no dashed piece gaps left except the round hole in the centre (`GAP = 0.60` in `src/table/table_shape.gd`):
 
@@ -166,6 +166,8 @@ After island 5 is placed into the studio table, there are no dashed piece gaps l
 4. Once bare, the body eases over `1.6` s into a smooth sphere (`radius 0.46`, `lump 0.008`, pale unworked clay `#E9DFCF`) small enough to fit inside the `0.60` gap.
 5. You click it, drag it, or press Enter. It rolls around the hole and drops in, a soft ripple runs across the five table pieces while the other species hop, and the last dashed line fades away.
 6. The line "It was the missing piece." appears, followed by the credits. Afterwards, the ball remains seated in the gap on the table and hovering it shows its species name.
+
+![Fourteen green creatures leave the nest while a dashed ring marks where the whistle will call them](captures/25_whistle.png)
 
 ## 9. Loose seeds
 

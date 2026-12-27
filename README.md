@@ -10,9 +10,9 @@ The game opens on its title with one letter missing, drawn as a dashed outline. 
 
 On each island you shape a single species at the nest using a fixed lump of clay. Every part you wear and every step you stretch or widen the body costs clay, and taking a part off gives its clay back. When you press Release, fourteen animals hatch and find their own way to the missing piece on the far side of the island. As they move and look around, unworked pale clay rises into terrain and colour.
 
-Seven of the fourteen must arrive to carry the piece home. After a run, the island shows dashed outlines where animals fell, and two short lines explain what killed them and what leaving a part off saved them from. Winning sets the island piece into a five-piece table and brings home a new part plus extra clay for the next island.
+Seven of the fourteen must arrive to carry the piece home. After a run, the island shows dashed outlines where animals fell, and two short lines say how many made it home, what killed the others, and, after a win, how many you saved by leaving a part off. Winning sets the island piece into a five-piece table and brings home a new part plus extra clay for the next island.
 
-Each of the five islands also hides a fossil away from the main route, marked by a dashed ring on the ground. To dig it up, put on a part that hurts you there and whistle the herd over. The herd that does it will probably not get home, but you keep what it finds: a new shape for that part. Shapes only change how a part looks. A win brings the whole island to life, so you can see where a fossil is still buried and go back for it.
+Each of the five islands also hides a fossil away from the main route, marked by a dashed ring on the ground. To dig it up, put on a part that hurts you there and whistle the herd over (press Whistle, then click the ring). The herd that does it will probably not get home, but you keep what it finds: a new shape for that part. Shapes only change how a part looks. A win brings the whole island to life, so you can see where a fossil is still buried and go back for it.
 
 ![Two green creatures on a teal hill watch a clay frog leg rise out of a dashed ring in the ground](docs/captures/22_dig_up.png)
 
@@ -37,9 +37,10 @@ After the ending, a dashed outline lies beside the table for loose seeds. Click 
 | Creator | Left / Right | Move keyboard selection across owned beads |
 | Creator | N | Re-roll the species seed (colours, shapes, name) after the first run |
 | Creator | Space, Enter, or click Release | Hatch and release the herd |
-| Run | Left-click the island | Whistle once per run to call the herd there |
-| Run | W, or click Whistle | Whistle once per run to call the herd to the missing piece |
-| Run | Space, or click 1x / 4x | Toggle playback speed between 1x and 4x |
+| Run | Click Whistle, or W | Get ready to whistle (once per run); Esc or a click off the island cancels and keeps the whistle |
+| Run | Then click the island | Call the herd to that spot, marked with a dashed ring |
+| Run | Or click To the piece, or W again | Call the herd to the missing piece |
+| Run | Space, or click Speed | Switch between 1x and 4x (kept when you try the same island again) |
 | Result | Space, Enter, or click the button | Reshape after a loss, or Take it home after a win |
 | Table | Click the next dashed gap, or Enter | Open the next island (or replay a set piece by clicking it) |
 | Ending | Click a species, or Left / Right and Enter | Choose which species enters the round gap |

@@ -117,19 +117,19 @@ func _ask() -> void:
 		return
 	_confirm = HBoxContainer.new()
 	_confirm.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_confirm.offset_left = -330.0
-	_confirm.offset_right = 330.0
+	_confirm.offset_left = -460.0
+	_confirm.offset_right = 460.0
 	_confirm.offset_top = -150.0
 	_confirm.offset_bottom = -100.0
 	(_confirm as HBoxContainer).alignment = BoxContainer.ALIGNMENT_CENTER
 	(_confirm as HBoxContainer).add_theme_constant_override("separation", 40)
 	var q := Label.new()
-	q.text = "Forget everything?"
+	q.text = "Erase your progress?"
 	q.add_theme_font_override("font", _font_regular)
 	q.add_theme_font_size_override("font_size", 26)
 	q.add_theme_color_override("font_color", TEXT)
 	_confirm.add_child(q)
-	for pair in [["Keep it", false], ["Start over", true]]:
+	for pair in [["Keep playing", false], ["Start over", true]]:
 		var b := Label.new()
 		b.text = pair[0]
 		b.add_theme_font_override("font", _font_regular)
@@ -159,7 +159,7 @@ func _answer(yes: bool) -> void:
 		start_over.emit()
 
 
-## True while "Forget everything?" is asked.
+## True while "Erase your progress?" is asked.
 func asking() -> bool:
 	return _confirm != null
 

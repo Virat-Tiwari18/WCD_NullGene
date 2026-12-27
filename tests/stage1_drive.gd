@@ -227,7 +227,7 @@ func _drive() -> void:
 	var lp := leg_point()
 	motion(lp)
 	await wait(0.5)
-	check(main.hud.hint.begins_with("Legs:"), "hover on a leg says: %s" % main.hud.hint)
+	check(main.hud.hint.begins_with("Without legs"), "hover on a leg says: %s" % main.hud.hint)
 	await snap("02_creator_hint")
 	# a real click on the leg pulls it off
 	await click(lp)

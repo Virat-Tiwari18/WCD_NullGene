@@ -5,7 +5,7 @@ extends RefCounted
 const WORDS: Array[String] = ["none", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen"]
 const THEIR: Array[String] = ["Their eyes", "Their legs", "Their shell", "Their fins", "Their spikes", "Their antennae"]
 const NEEDED: Array[String] = ["eyes", "legs", "a shell", "fins", "spikes", "antennae"]
-const WITHOUT: Array[String] = ["eyes", "legs", "a shell", "fins", "spikes", "antennae"]
+const SAVED: Array[String] = ["the eyes", "the legs", "the shell", "the fins", "the spikes", "the antennae"]
 
 
 static func word(n: int) -> String:
@@ -24,24 +24,19 @@ static func gene_index(bit: int) -> int:
 
 
 ## [line 1, line 2]. `dug` is the island whose fossil was dug up in this run, or -1.
+## A win says how many made it home and what went wrong for the rest; a loss says what went wrong, then the count and what is needed.
 static func lines(rec: RunRecord, why: Explain, dug := -1) -> Array[String]:
 	var out: Array[String] = []
 	var c := rec.main_cause()
 	var n := rec.deaths[c] if c > 0 else 0
 	var win := rec.home >= Campaign.HEAVY
-	if rec.rest > 0 and not win:
-		# they were called to a place and wait there: that is not "none of them made it"
-		out.append("%s %s waiting where you called them." % [cap(word(rec.rest)), "is" if rec.rest == 1 else "are"])
-	elif rec.deaths[1] + rec.deaths[2] + rec.deaths[3] + rec.deaths[4] + rec.deaths[5] == 0 and rec.home >= Tuning.HERD:
-		out.append("All fourteen made it.")
-	elif c == 0:
-		out.append("%s of %s made it." % [cap(word(rec.home)), word(Tuning.HERD)] if rec.home > 0 else "None of them made it.")
-	else:
+	var count := home_sentence(rec.home)
+	var first := ""
+	var second := ""
+	if c > 0:
 		var g := gene_index(int(why.culprit.get(c, 0)))
 		var part := THEIR[g] if g >= 0 else ""
 		var lack := gene_index(why.lacking)
-		var first := ""
-		var second := ""
 		var have := part != ""
 		var need := ""
 		if not have and lack >= 0:
@@ -56,7 +51,7 @@ static func lines(rec: RunRecord, why: Explain, dug := -1) -> Array[String]:
 			RunRecord.Cause.BOG:
 				if have and g != 0 and g != 3 and g != 5:
 					first = "%s sank." % cap(word(n))
-					second = "%s %s them down." % [part, "weighed"]
+					second = "%s weighed them down." % part
 				else:
 					first = "%s sank in the bog." % cap(word(n))
 					second = need
@@ -65,15 +60,38 @@ static func lines(rec: RunRecord, why: Explain, dug := -1) -> Array[String]:
 				second = "%s gave them away." % part if have else need
 			RunRecord.Cause.HUNGER:
 				first = "%s starved." % cap(word(n))
-				second = "%s cost more than they found." % part if have else need
-		out.append((first + " " + second).strip_edges())
-	var sb := gene_index(why.saved_by)
-	if dug >= 0 and not win:
-		out.append(Fossils.line(dug))
-	elif sb >= 0:
-		out.append("Without %s, %s more got home than would have." % [WITHOUT[sb], word(rec.home - why.saved_home)])
-	elif rec.home >= Campaign.HEAVY:
-		out.append("%d arrived. Seven can carry the piece." % rec.home)
+				second = "%s burned more food than they found." % part if have else need
+	if win:
+		out.append((count + " " + first).strip_edges())
+		var sb := gene_index(why.saved_by)
+		var saved := rec.home - why.saved_home
+		if sb >= 0 and saved > 0:
+			out.append("Leaving off %s saved %s." % [SAVED[sb], word(saved)])
+		else:
+			out.append("%s can carry the piece." % cap(word(Campaign.HEAVY)))
+		return out
+	var tally := "%s of %s made it home." % [cap(word(rec.home)), word(Tuning.HERD)] if rec.home > 0 else "None made it home."
+	var needs := "The piece needs %s." % word(Campaign.HEAVY)
+	if rec.rest > 0:
+		# they were called to a place and wait there: that is not "none of them made it"
+		out.append("%s %s waiting where you called them." % [cap(word(rec.rest)), "is" if rec.rest == 1 else "are"])
+	elif c == 0:
+		out.append(tally)
 	else:
-		out.append("%d of %d arrived. The piece needs seven." % [rec.home, Tuning.HERD])
+		out.append((first + " " + second).strip_edges())
+	if dug >= 0:
+		out.append(Fossils.line(dug))
+	elif out[0] == tally:
+		out.append(needs)
+	else:
+		out.append(tally + " " + needs)
 	return out
+
+
+## "Nine made it home." "All fourteen made it home." "None made it home."
+static func home_sentence(home: int) -> String:
+	if home >= Tuning.HERD:
+		return "All %s made it home." % word(Tuning.HERD)
+	if home <= 0:
+		return "None made it home."
+	return "%s made it home." % cap(word(home))

@@ -19,6 +19,7 @@ signal island_won(index: int, rec: RunRecord, build: Build, looks: Looks)
 
 const DEFAULT_SAVE := "user://save.json"
 const DEFAULT_SETTINGS := "user://settings.cfg"
+const RESULT_KEYS_MS := 1200             # Space and Enter do nothing for this long after the result comes up (the mouse works at once)
 
 @export var autostart := true
 var fullscreen_apply := true            # false when a test scene shares the window
@@ -77,6 +78,10 @@ var _dug := -1                           # the island whose fossil was dug up in
 var _table_fresh := -1                   # island whose piece is set in as the table opens
 var _whistle := Whistle.new()
 var _whistle_lead := 3                    # ticks ahead of the playback the call is aimed at, at normal speed
+var aiming := false                      # the whistle waits for a click on the land (or the word / W again for the piece)
+var _aim: AimRing                        # follows the cursor while aiming
+var _called: AimRing                     # stays where the herd was called, until the result is left
+var _result_ms := 0                      # when the result came up (real time): Space and Enter wait a moment
 var _shot := ""
 
 
@@ -127,7 +132,7 @@ func _ready() -> void:
 	hud.release_pressed.connect(do_release)
 	hud.button_pressed.connect(do_reshape)
 	hud.speed_pressed.connect(func() -> void: run.cycle_speed())
-	hud.whistle_pressed.connect(func() -> void: whistle(Vector2.INF))
+	hud.whistle_pressed.connect(_whistle_word)
 	hud.leave_answer.connect(_on_leave_answer)
 	creator.released.connect(_on_released)
 	run.finished.connect(_on_run_finished)
@@ -135,6 +140,7 @@ func _ready() -> void:
 	run.first_death.connect(func(_c: int, _w: int) -> void: Sfx.duck(-6.0, 1.2))
 	run.lifted.connect(func() -> void:
 		Sfx.duck(-6.0, 1.2)
+		stop_aim()
 		hud.show_whistle = false)            # they are there: nothing left to call them to
 	settings.changed.connect(_on_setting)
 	settings.title_requested.connect(_to_title)
@@ -206,12 +212,15 @@ func _leave(s: int, next := -1) -> void:
 			hud.prompt = false
 		S.RUN:
 			_whistle.cancel()
+			stop_aim()
 			hud.show_whistle = false
 			if next != S.RESULT:
+				_clear_called()
 				run.stop()
 				view.set_wind(0.0)
 				view.set_gaze(0.0, false)
 		S.RESULT:
+			_clear_called()
 			hud.lines = []
 			hud.lines_alpha = 0.0
 			hud.button = ""
@@ -369,6 +378,7 @@ func start_island(i: int, arrive := false) -> void:
 	var loose_key := "%s:%d" % [isl.seed_text, int(Campaign.at(i).get("attempt", 0))] if i == Loose.INDEX else ""
 	if _built_index != i or _built_loose != loose_key:
 		view.build(isl)
+		run.speed_mult = 1                   # another island: the speed starts again (a Reshape keeps it)
 		run.clear_outlines()
 		_built_index = i
 		_built_loose = loose_key
@@ -440,10 +450,11 @@ func _on_fossil_found(_who: int) -> void:
 	if not game.dig(island_index):
 		return
 	_dug = island_index
+	_clear_called()                      # the call has done its work, and the fossil has a ring of its own
 	_save()
 	var say: Array[String] = [Fossils.line(island_index)]
 	if Fossils.found_all(game.fossils):
-		say.append("All five. Wing fins too.")
+		say.append("All five found. You also get wing fins.")
 	hud.say_note(say)
 
 
@@ -464,6 +475,7 @@ func _enter_create() -> void:
 	var nest := Vector3(isl.nest.x, IslandView.BLANK_Y, isl.nest.y)
 	var yaw := view.best_yaw()
 	creator.fossils = game.fossils
+	creator.skip = Traits.absent(c)
 	creator.open(build, looks, int(c.owned), int(c.taken), int(c.clay), nest, Callable(view, "ground"), yaw, b, first_run)
 	creator.focus_gene = _focus_next
 	_focus_next = -1
@@ -487,8 +499,10 @@ func _enter_run() -> void:
 	creator.close()
 	hud.show_creator = false
 	run.reduced_motion = less_motion
-	run.speed_mult = 1
 	_dug = -1
+	aiming = false
+	hud.aiming = false
+	_clear_called()
 	run.fossil = fossil if (fossil and is_instance_valid(fossil) and not game.has_fossil(island_index)) else null
 	_whistle = Whistle.new()
 	run.play(isl, rec, view, looks, build)
@@ -497,6 +511,7 @@ func _enter_run() -> void:
 
 
 func _enter_result() -> void:
+	_result_ms = Time.get_ticks_msec()
 	why = ensure_why()
 	lines = ResultText.lines(rec, why, _dug)
 	hud.clear_note()
@@ -586,18 +601,92 @@ func reroll(text: String) -> void:
 # ------------------------------------------------------------------------------------------------ the whistle
 
 ## Once a run, the herd is called to `place` (island coordinates; INF = the missing piece) a few ticks ahead of the playback.
-## False if it is not possible now (not running, already used, too late in the run).
+## False if it is not possible now (not running, already used, too late in the run). Ends aiming.
 func whistle(place := Vector2.INF) -> bool:
-	if state != S.RUN or _whistle.used or run.done or rec == null or settings.is_open or run.is_lifted():
+	if not can_whistle():
 		return false
-	if int(run.tick_f) + 3 * run.speed_mult >= rec.ticks - 4:
-		return false
+	stop_aim()
 	_whistle.used = true
 	hud.show_whistle = false
 	_whistle.place = place
 	_whistle_lead = 3
 	_whistle_launch()
+	if place.is_finite():
+		_ensure_rings()
+		_called.put(place)
 	return true
+
+
+## Is there still a whistle to use: running, not used, the piece not lifted, and time left to answer it.
+func can_whistle() -> bool:
+	if state != S.RUN or _whistle.used or run.done or rec == null or settings.is_open or run.is_lifted():
+		return false
+	return int(run.tick_f) + 3 * run.speed_mult < rec.ticks - 4
+
+
+## The word Whistle (or W): the first time start aiming, the second time call them to the piece.
+func _whistle_word() -> void:
+	if aiming:
+		whistle(Vector2.INF)
+	else:
+		start_aim()
+
+
+func start_aim() -> bool:
+	if aiming or not can_whistle():
+		return false
+	_ensure_rings()
+	aiming = true
+	hud.aiming = true
+	_aim.pulse = not less_motion
+	_aim.hide_ring()
+	return true
+
+
+func stop_aim() -> void:
+	aiming = false
+	if hud:
+		hud.aiming = false
+	if _aim and is_instance_valid(_aim):
+		_aim.hide_ring()
+
+
+func _ensure_rings() -> void:
+	if _aim == null or not is_instance_valid(_aim) or _called == null or not is_instance_valid(_called):
+		for r in [_aim, _called]:
+			if r and is_instance_valid(r):
+				r.queue_free()
+		_aim = AimRing.new()
+		_aim.name = "AimRing"
+		add_child(_aim)
+		_aim.setup(view)
+		_called = AimRing.new()
+		_called.name = "CalledRing"
+		add_child(_called)
+		_called.setup(view)
+		_called.pulse = false
+
+
+func _clear_called() -> void:
+	if _called and is_instance_valid(_called):
+		_called.hide_ring()
+
+
+## While aiming: the ring follows the cursor over the land, and aiming ends by itself when the whistle can no longer be used.
+func _aim_step(dt: float) -> void:
+	if not can_whistle():
+		stop_aim()
+		return
+	_aim.update(dt)
+	if hud.hover.kind != "":
+		_aim.follow(Vector2.INF)
+	else:
+		_aim.follow(_pick_at(hud.mouse_at()))
+
+
+func _pick_at(screen: Vector2) -> Vector2:
+	var cam := studio.rig.camera
+	return view.pick(cam.project_ray_origin(screen), cam.project_ray_normal(screen))
 
 
 func _whistle_launch() -> void:
@@ -627,11 +716,12 @@ func _whistle_poll() -> void:
 
 
 func _unhandled_input(ev: InputEvent) -> void:
-	if state == S.RUN and ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
-		var cam := studio.rig.camera
-		var p := view.pick(cam.project_ray_origin(ev.position), cam.project_ray_normal(ev.position))
+	if state == S.RUN and aiming and ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+		var p := _pick_at(ev.position)
 		if p.is_finite():
 			whistle(p)
+		else:
+			stop_aim()                       # a click off the island: the whistle is kept
 
 
 # ------------------------------------------------------------------------------------------------ the table
@@ -858,19 +948,20 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 		return
 	match ev.keycode:
 		KEY_ESCAPE:
-			_open_settings()
+			if aiming:
+				stop_aim()                   # Esc ends aiming first; settings open on the next press
+			else:
+				_open_settings()
 			get_viewport().set_input_as_handled()
-		KEY_SPACE:
+		KEY_SPACE, KEY_ENTER, KEY_KP_ENTER:
 			match state:
 				S.CREATE: do_release()
-				S.RESULT: do_reshape()
-		KEY_ENTER, KEY_KP_ENTER:
-			match state:
-				S.CREATE: do_release()
-				S.RESULT: do_reshape()
+				S.RESULT:
+					if manual_time or Time.get_ticks_msec() - _result_ms >= RESULT_KEYS_MS:
+						do_reshape()
 		KEY_W:
 			if state == S.RUN:
-				whistle(Vector2.INF)
+				_whistle_word()
 		KEY_M:
 			settings.set_value("less_motion", not less_motion)
 		KEY_N:
@@ -927,6 +1018,10 @@ func step(dt: float) -> void:
 	if state == S.RUN:
 		run.advance(dt)
 		_whistle_poll()
+		if aiming:
+			_aim_step(dt)
+		if _called and is_instance_valid(_called):
+			_called.update(dt, true)
 	if natives and is_instance_valid(natives) and state in [S.CREATE, S.RUN, S.RESULT]:
 		natives.update(dt, run.living_positions() if state == S.RUN else PackedVector2Array(), view.wind_strength)
 	if fossil and is_instance_valid(fossil) and state in [S.CREATE, S.RUN, S.RESULT]:

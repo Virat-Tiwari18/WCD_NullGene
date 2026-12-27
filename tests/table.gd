@@ -375,8 +375,8 @@ func t_title() -> void:
 	check(seen.quit, "Quit button")
 	await click(btns[2].get_global_rect().get_center())
 	check(t.asking(), "Start over asks first")
-	await click(t._confirm.get_child(1).get_global_rect().get_center())   # Keep it
-	check(not t.asking() and not seen.over, "Keep it keeps the save")
+	await click(t._confirm.get_child(1).get_global_rect().get_center())   # Keep playing
+	check(not t.asking() and not seen.over, "Keep playing keeps the save")
 	await click(btns[2].get_global_rect().get_center())
 	await click(t._confirm.get_child(2).get_global_rect().get_center())   # Start over
 	check(seen.over, "Start over, confirmed")
@@ -455,6 +455,7 @@ func t_settings() -> void:
 	check(s.sound == 10, "a click on the right half raises (stays at 10)")
 	await click(Vector2(rc.position.x + 4.0, rc.get_center().y))
 	check(s.sound == 9, "a click on the left half lowers")
+	check(s.text_of("sound") == "-  Sound: 9  +" and s.text_of("music").begins_with("-  Music: ") and s.text_of("title") == "Back to title", "the rows read: %s, %s, %s" % [s.text_of("sound"), s.text_of("music"), s.text_of("title")])
 	await key(KEY_ESCAPE)
 	check(not s.is_open and seen.closed == 1, "Esc closes")
 	s.toggle()

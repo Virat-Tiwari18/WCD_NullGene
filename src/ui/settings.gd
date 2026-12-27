@@ -1,11 +1,11 @@
 class_name Settings
 extends CanvasLayer
-## Esc opens one plain column on the paper colour: Back, Less motion, Sound, Music, Full screen, Title. No box.
+## Esc opens one plain column on the paper colour: Back, Less motion, Sound, Music, Full screen, Back to title. No box.
 ## Up and Down choose, Left and Right change, Enter confirms; the mouse does the same (click a line; click left or right half of a
 ## number to lower or raise it). Kept in user://settings.cfg (path set in the constructor, so tests use their own).
 ##
 ## Signals: changed(key, value) for "less_motion" (bool), "sound" (0..10), "music" (0..10), "fullscreen" (bool);
-## opened, closed (Back or Esc), title_requested (the line "Title").
+## opened, closed (Back or Esc), title_requested (the line "Back to title").
 ## The owner pauses playback on opened and resumes on closed. Esc anywhere is the owner's call: it calls toggle().
 ## F11 is handled here whether or not the column is open.
 
@@ -16,7 +16,7 @@ signal title_requested
 
 const PAPER := Color("#E7E3DB")
 const TEXT := Color("#2B2B2E")
-const DIM := Color(0.17, 0.17, 0.18, 0.55)
+const DIM := Color(0.17, 0.17, 0.18, 0.8)
 const ROWS := ["back", "less_motion", "sound", "music", "fullscreen", "title"]
 
 var path := "user://settings.cfg"
@@ -65,6 +65,7 @@ func _ready() -> void:
 		l.add_theme_color_override("font_color", TEXT)
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		l.mouse_filter = Control.MOUSE_FILTER_STOP
+		l.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		l.gui_input.connect(_row_input.bind(k))
 		l.mouse_entered.connect(func() -> void:
 			_sel = k
@@ -148,10 +149,10 @@ func text_of(row: String) -> String:
 	match row:
 		"back": return "Back"
 		"less_motion": return "Less motion: %s" % ("on" if less_motion else "off")
-		"sound": return "Sound: %d" % sound
-		"music": return "Music: %d" % music
+		"sound": return "-  Sound: %d  +" % sound
+		"music": return "-  Music: %d  +" % music
 		"fullscreen": return "Full screen: %s" % ("on" if fullscreen else "off")
-		"title": return "Title"
+		"title": return "Back to title"
 	return ""
 
 
