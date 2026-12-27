@@ -522,6 +522,7 @@ func _finish() -> void:
 		var focus := Vector3(isl.goal.x, island_view.ground(isl.goal), isl.goal.y)
 		if rec.home == 0 and n > 0:
 			focus = c / float(n)
+		focus = focus.lerp(Vector3(0.0, focus.y, 0.0), 0.75)      # towards the middle of the island, so that no side is cut off
 		var v := _fit_end(focus, island_view.best_yaw() + 8.0, 31.0)
 		rig.frame(v.centre, v.size, island_view.best_yaw() + 8.0, 31.0, 1.4)
 	finished.emit()

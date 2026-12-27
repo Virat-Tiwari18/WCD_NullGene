@@ -242,6 +242,11 @@ func frame_camera(time := 0.8) -> void:
 	_intro_gen += 1
 	var right := Vector3(cos(deg_to_rad(cam_yaw)), 0.0, -sin(deg_to_rad(cam_yaw)))
 	var centre := Vector3(_spot.x, _ground_at(_spot) + 0.22, _spot.z) + right * 0.15
+	# antennae stand high: once they are owned the frame leaves room for them
+	var tall := owned & (1 << CreatureView.ANTENNAE) != 0
+	var size := 7.4 if tall else 6.2
+	if tall:
+		centre.y += 0.2
 	var outline: Node3D = get_tree().root.find_child("GoalOutline", true, false) as Node3D if is_inside_tree() else null
 	if simple and outline != null and time <= 0.0:
 		var gen := _intro_gen
@@ -250,9 +255,9 @@ func frame_camera(time := 0.8) -> void:
 		rig.frame(mid, 26.0, cam_yaw, 33.0, 0.0)
 		get_tree().create_timer(0.9).timeout.connect(func() -> void:
 			if gen == _intro_gen and active:
-				rig.frame(centre, 6.2, cam_yaw, 30.0, 2.6))
+				rig.frame(centre, size, cam_yaw, 30.0, 2.6))
 		return
-	rig.frame(centre, 6.2, cam_yaw, 30.0, time)
+	rig.frame(centre, size, cam_yaw, 30.0, time)
 
 
 # ---------------------------------------------------------------------------------------------- numbers
