@@ -6,7 +6,7 @@ extends RefCounted
 
 const INDEX := 5
 const CLAY := 13
-const TRIES := 10                  # sets of dials tried before settling for the nearest to fair
+const TRIES := 20                  # sets of dials tried before settling for the nearest to fair
 const MAX_TRIES := 30              # and the most, when nothing makeable has turned up at all
 const MAX_CHARS := 16
 const WORDS: Array[String] = ["fern", "moss", "pebble", "reed", "clay", "dune", "birch", "marsh", "ridge", "thistle", "ember", "cove",
@@ -15,6 +15,9 @@ const WORDS: Array[String] = ["fern", "moss", "pebble", "reed", "clay", "dune", 
 ## wind, bog, stalker: the seven ways to switch on at least one pressure
 const SETS: Array = [[true, false, false], [false, true, false], [false, false, true], [true, true, false], [true, false, true],
 	[false, true, true], [true, true, true]]
+## a word that has had no luck so many times gets only these (indices of SETS): bog, wind and bog, bog and stalker are fair most often
+const LATE := 3
+const LATE_SETS: Array[int] = [1, 3, 5]
 
 static var _strip: RegEx
 
@@ -47,7 +50,10 @@ static func word(rng: RandomNumberGenerator) -> String:
 ## The pressures and the dials for one try at a word. Wind and water are 0 when that pressure is off.
 static func dials(seed_text: String, attempt: int) -> Dictionary:
 	var r := Island.stream(seed_text, "dials%d" % attempt)
-	var on: Array = SETS[r.randi_range(0, SETS.size() - 1)]
+	var pick := r.randi_range(0, SETS.size() - 1)
+	if attempt >= LATE:
+		pick = LATE_SETS[pick % LATE_SETS.size()]
+	var on: Array = SETS[pick]
 	var wind := snappedf(r.randf_range(0.70, 1.0), 0.05)
 	var water := snappedf(r.randf_range(0.50, 0.85), 0.05)
 	var slope := snappedf(r.randf_range(0.25, 0.75), 0.05)

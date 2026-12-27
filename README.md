@@ -14,6 +14,8 @@ Seven of the fourteen must arrive to carry the piece home. After a run, the isla
 
 When all five pieces are set into the table, a round gap remains in the middle with no island to fill it. You pick any species you made, pull off its parts one by one, and watch the bare clay ball it started as roll into place.
 
+After the ending, a dashed outline lies beside the table for loose seeds. Click it (or press Enter), type any word up to 16 characters or accept the suggested one, and that word becomes a fair island. Islands you win stay beside the table as clay pebbles with the species that won them on top (up to 12, replacing the oldest), and clicking a pebble lets you play that island again with that species.
+
 ## Controls
 
 | Where | Input | Action |
@@ -38,6 +40,8 @@ When all five pieces are set into the table, a round gap remains in the middle w
 | Ending | Click a species, or Left / Right and Enter | Choose which species enters the round gap |
 | Ending | Click a part, or drag it away | Pull parts off until only the bare body remains |
 | Ending | Click the ball, drag it, or Enter | Let the bare ball roll into the gap |
+| Table (after ending) | Click the dashed outline beside the table, or Enter | Open the seed line and type a word (Esc or click elsewhere to close) |
+| Table (after ending) | Click a clay pebble | Replay that won loose island with its winning species |
 | Island camera | Right or middle mouse drag, scroll wheel | Orbit and zoom (stops auto-follow during a run) |
 | Anywhere | Esc | Open or close settings (pauses playback during a run) |
 | Anywhere | F11 | Toggle full screen |
@@ -80,6 +84,7 @@ godot --headless --path . -s tests/run_core.gd
 godot --headless --path . -s tests/save.gd
 godot --headless --path . -s tests/stage2.gd
 godot --headless --path . -s tests/table.gd
+godot --headless --path . -s tests/loose.gd
 godot --headless --path . -s tests/play_through.gd
 ```
 

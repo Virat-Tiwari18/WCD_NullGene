@@ -167,11 +167,42 @@ After island 5 is placed into the studio table, there are no dashed piece gaps l
 5. You click it, drag it, or press Enter. It rolls around the hole and drops in, a soft ripple runs across the five table pieces while the other species hop, and the last dashed line fades away.
 6. The line "It was the missing piece." appears, followed by the credits. Afterwards, the ball remains seated in the gap on the table and hovering it shows its species name.
 
-## 9. Known limits
+## 9. Loose seeds
+
+After the ending, a dashed outline lies beside the table (`TableView.LOOSE`). Clicking it or pressing Enter opens a single borderless seed line where the caption sits, filled with a suggested word selected and ready to replace (one of 30 nature and clay words paired with a three-digit number, such as `fern 412`). Pressing Esc or clicking elsewhere closes the line without opening settings, and game shortcuts (including M, N, W, Space, and Enter) pause while it is open.
+
+`Loose.clean()` (`src/core/loose.gd`) strips outer spaces, lower-cases the text, keeps letters of any script, digits, spaces, and hyphens, collapses repeated spaces, and cuts the result to 16 characters (`MAX_CHARS`).
+
+From the word and attempt number, `Loose.dials()` picks one of the seven non-empty combinations of wind, bog, and stalker, then snaps wind (`0.70` to `1.00`), water (`0.50` to `0.85`), and slope (`0.25` to `0.75`) to steps of `0.05`. Wind and water stay at `0.0` when switched off.
+
+`Loose.Search` checks fairness in the background so the screen keeps moving:
+
+1. A worker task builds the island and runs the bare ball (mask `0`). If the bare ball carries the piece (7 or more of 14 home), the attempt is skipped right away.
+2. Otherwise, a worker group task runs the other 63 plain builds.
+3. An attempt is **fair** when at least 2 winning builds fit in 13 clay (`Loose.CLAY`), at most 20 of the 64 builds win overall, and the bare ball does not win.
+4. If it is not fair, the search tries the next set of dials. From the fourth try on (`Loose.LATE`) it only draws bog, wind with bog, or bog with stalker, the sets that turn out fair most often. After 20 tries (`Loose.TRIES`), it picks the nearest attempt that still has at least 1 winner within 13 clay, ranked by a miss score (`+100` if bare wins, `+10` per missing makeable winner below 2, and `+1` per winner over 20). If nothing makeable turns up, it keeps trying up to 30 attempts (`Loose.MAX_TRIES`).
+
+The same word always produces the same island. In a run of 150 words, from single letters to other scripts, every word ended on a fair island: about half on the first set of dials, all within six. On the development laptop half of them took under 2 seconds and the slowest took about 6.
+
+Each loose island gives all six parts (`owned` 63, none taken, no gift), 13 clay, the two highest-scoring winners as view-only natives, and a seeded starter of at least three parts within 13 clay that brings at most 2 home and sits one or two part changes from a makeable winner (relaxed step by step if no candidate matches).
+
+Winning a loose island sets a small irregular clay pebble (`0.34` m radius, `0.17` m high) around the rim beside the table, coloured by its pressures (turquoise for wind, amber for bog, crimson for stalker, swirled when two or more are on), with one or two tiny props and the winning species standing on top at `0.22` scale. Up to 12 pebbles fit in an arc leaving the front 110 degrees clear for captions (`src/table/table_view.gd`). When a new word is won past 12, the oldest pebble is replaced and the dashed outline rests around the oldest slot that will be replaced next. Winning the same word again replaces its pebble in place only if the build uses equal or less clay. Clicking any pebble replays that island right away from its saved row and winning build, with no search.
+
+![Completed five-piece table surrounded by five clay pebbles with small species standing on them and a dashed outline for the next slot](captures/19_loose_pebbles.png)
+
+Saves keep the loose word, attempt, starter, and natives instead of trusting stored dials. On load, `Save` recomputes the dials through `Loose.dials()` and drops any pebble whose build exceeds 13 clay. Old saves without loose fields still load unchanged.
+
+## 10. Sound and performance
+
+- **Looping beds:** `src/game/sfx.gd` cross-fades the music (`music_table`) and room sound (`amb_table`) into their own beginnings using equal-power (`sin`/`cos`) overlaps of `4.0` s and `2.5` s, since neither track ends on a beat. After measuring loudness, the beds were raised by `7.0` dB (`music_table`) and `10.0` dB (`amb_table`) to sit just under the effects.
+- **Table shadows:** On the table and ending screens, `Studio.small_things()` (`src/studio/studio.gd`) switches the key light from a widening shadow (`light_angular_distance` `2.2`, `shadow_blur` `1.6`) to a plain soft-edge shadow (`light_angular_distance` `0.0`, `shadow_blur` `3.0`) because small casters speckled under the widening filter.
+- **Measured performance:** On an RTX 3050 6 GB laptop at 1080p with no frame cap, island 5 runs at 75 fps, the ending at 189 fps, and the finished table with 17 species at 165 fps. Video memory is 229 MB by Godot's count.
+
+## 11. Known limits
 
 A few planned ideas were cut or left rough to keep the game finished and reliable:
 
-- **Dropped features:** placing a pre-release heading flag, fossils as collectible gameplay pickups (fossils exist in the core generator and balance proof, but are not shown or collected in the playable UI), the specimen shelf, loose-seed custom islands, and the clay roll-in animation on arrival.
-- **Audio review:** all sound effects and music were generated with local AI models and wired in, but have not yet been audited by ear.
+- **Dropped features:** placing a pre-release heading flag, fossils as collectible gameplay pickups (fossils exist in the core generator and balance proof, but are not shown or collected in the playable UI), and the clay roll-in animation on arrival.
+- **Audio review:** all sound effects and music were generated with local AI models and wired in (including the cross-fades and level trims above), but have not yet been audited by ear.
 - **Island 5 single-part feedback:** island 5's starter needs two parts removed (shell and spikes) to comfortably clear. Removing only the blamed part (shell) lifts survival from 2 to 4 of 14 rather than winning outright, so the player has to take the hint one step further.
 - **Platform:** Windows Forward Plus build only (no web export).
