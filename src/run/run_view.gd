@@ -12,6 +12,7 @@ const HERD_SCALE := 0.9
 const WARM := Color("FFC36B")
 const TICKS_PER_SECOND := 10.0 * 1.6        # playback is a little faster than the sum
 const DIE_TIME := 1.25
+const SLOT_GAP := 1.45
 const DASH := 0.17
 const GAP := 0.12
 
@@ -330,6 +331,7 @@ func advance(dt: float) -> void:
 	# the piece is lifted by seven
 	if _lift_at >= 0 and k >= _lift_at and _lift_t < 0.0:
 		_lift_t = 0.0
+		_cam_t = 0.0
 		lifted.emit()
 	if _lift_t >= 0.0 and _goal_node:
 		_lift_t += dt
@@ -338,7 +340,12 @@ func advance(dt: float) -> void:
 
 	# the camera follows the living
 	_cam_t -= dt
-	if follow and live > 0 and _cam_t <= 0.0:
+	if follow and _lift_t >= 0.0:
+		# the moment they came for: stay with the piece and the crowd round it
+		if _cam_t <= 0.0:
+			_cam_t = 99.0
+			rig.frame(Vector3(isl.goal.x, _goal_y + 0.4, isl.goal.y), 23.0, island_view.best_yaw(), 32.0, 1.0)
+	elif follow and live > 0 and _cam_t <= 0.0:
 		_cam_t = 0.45
 		centre /= float(live)
 		var spread := 0.0
@@ -399,7 +406,7 @@ func _frame_with_stalker() -> bool:
 # ---------------------------------------------------------------------------------------------- the piece, and the herd round it
 
 ## Places for the survivors on rings round the piece's dashed outline (0.9 m outside it, then 2 m and 3.1 m if the first ring is
-## full or runs off the island), only on dry land, never closer than 1.2 m to each other, so bodies never meet.
+## full or runs off the island), only on dry land, never closer than SLOT_GAP to each other, so bodies never meet.
 func _make_slots() -> void:
 	_slots.clear()
 	var n := clampi(rec.home, 0, Tuning.HERD)
@@ -417,12 +424,12 @@ func _make_slots() -> void:
 	var c := cos(yaw)
 	var sn := sin(yaw)
 	var toward := Vector2(sin(deg_to_rad(island_view.best_yaw())), cos(deg_to_rad(island_view.best_yaw())))
-	for off in [0.55, 1.75, 2.95]:
+	for off in [0.55, 1.85, 3.15, 4.45]:
 		var ring := PackedVector2Array()
 		for deg in 360:
 			var d := Vector2.from_angle(deg_to_rad(deg))
 			var r := 9.0
-			while r > 0.5 and IslandView._plan(d * r) < off:
+			while r > 0.5 and IslandView._plan(d * r) > off:
 				r -= 0.04
 			var l := d * (r + 0.04)
 			ring.append(isl.goal + Vector2(l.x * c + l.y * sn, -l.x * sn + l.y * c))
@@ -452,7 +459,7 @@ func _make_slots() -> void:
 				continue
 			var free := true
 			for o in _slots:
-				if o.distance_to(q) < 1.15:
+				if o.distance_to(q) < SLOT_GAP:
 					free = false
 					break
 			if free:
@@ -467,7 +474,7 @@ func _dry(p: Vector2) -> bool:
 	if cx < 1 or cz < 1 or cx >= Island.NX - 1 or cz >= Island.NZ - 1:
 		return false
 	var k := cz * Island.NX + cx
-	return isl.land[k] == 1 and isl.coast[k] > 0.2 and isl.bog[k] < 0.02
+	return isl.land[k] == 1 and isl.coast[k] > 1.3 and isl.bog[k] < 0.02
 
 
 ## Where this homed animal is drawn: it walks from where it arrived to the free slot nearest to it, and then stays.
@@ -556,60 +563,54 @@ func _dead_count() -> int:
 
 func _finish() -> void:
 	done = true
-	# the survivors are framed together, the fallen stay as outlines
-	var c := Vector3.ZERO
-	var n := 0
-	for i in animals.size():
-		if _gone[i] == 0 and animals[i].visible:
-			c += animals[i].position
-			n += 1
 	if follow:
-		# the camera steps back so the island ends above the result text: the words sit on the empty studio, not on the clay
-		var focus := Vector3(isl.goal.x, island_view.ground(isl.goal), isl.goal.y)
-		if rec.home == 0 and n > 0:
-			focus = c / float(n)
-		focus = focus.lerp(Vector3(0.0, focus.y, 0.0), 0.75)      # towards the middle of the island, so that no side is cut off
-		var v := _fit_end(focus, island_view.best_yaw() + 8.0, 31.0)
+		# the camera steps back until the whole island sits above the result text: the words stand on the empty studio, not on the clay
+		var v := _fit_end(island_view.best_yaw() + 8.0, 31.0)
 		rig.frame(v.centre, v.size, island_view.best_yaw() + 8.0, 31.0, 1.4)
 	finished.emit()
 
 
-## The tightest framing that keeps `focus` in the upper half and the whole island above the lines of the result (y 850 of 1080).
-func _fit_end(focus: Vector3, yaw_deg: float, pitch_deg: float) -> Dictionary:
+## The tightest framing that shows the whole island, centred, above the lines of the result (y 850 of 1080).
+func _fit_end(yaw_deg: float, pitch_deg: float) -> Dictionary:
 	if _probe == null:
 		_probe = Camera3D.new()
 		_probe.fov = CameraRig.FOV
 		_probe.keep_aspect = Camera3D.KEEP_HEIGHT
 		_probe.current = false
 		add_child(_probe)
-	var edge: Array[Vector3] = []
+	var pts: Array[Vector3] = []
 	for z in range(0, Island.NZ, 2):
 		for x in range(0, Island.NX, 2):
-			if isl.land[z * Island.NX + x] == 1:
-				edge.append(Vector3(x - Island.HX, -1.5, z - Island.HZ))
-	var want := Vector2(rig.get_viewport().get_visible_rect().size.x * 0.5, rig.get_viewport().get_visible_rect().size.y * 0.37)
-	var floor_y := rig.get_viewport().get_visible_rect().size.y * 0.79
-	var centre := focus
-	var size := 54.0
+			var n := z * Island.NX + x
+			if isl.land[n] == 1:
+				pts.append(Vector3(x - Island.HX, -1.5, z - Island.HZ))
+				pts.append(Vector3(x - Island.HX, isl.h[n] + 0.8, z - Island.HZ))
+	pts.append(Vector3(isl.goal.x, _goal_y + 2.6, isl.goal.y))
+	if isl.watcher:
+		pts.append(Vector3(isl.stalker.x, island_view.ground(isl.stalker) + IslandStalker.EYE.y + 1.2, isl.stalker.y))
+	var screen := rig.get_viewport().get_visible_rect().size
+	var room := Rect2(screen.x * 0.05, screen.y * 0.09, screen.x * 0.90, screen.y * 0.70)
 	var ty := deg_to_rad(yaw_deg)
 	var tp := deg_to_rad(pitch_deg)
 	var dir := Vector3(cos(tp) * sin(ty), sin(tp), cos(tp) * cos(ty))
-	for sz in range(22, 56, 2):
+	var centre := Vector3.ZERO
+	var size := 40.0
+	for sz in range(36, 92, 2):
 		size = float(sz)
 		var dist := rig.fit_distance(size)
-		centre = focus
-		for _pass in 2:
+		var per_px := size / screen.x
+		var box := Rect2()
+		for _pass in 4:
 			_probe.global_position = centre + dir * dist
 			_probe.look_at(centre, Vector3.UP)
-			var hit: Variant = Plane(Vector3.UP, focus.y).intersects_ray(_probe.project_ray_origin(want), _probe.project_ray_normal(want))
-			if hit != null:
-				centre += focus - (hit as Vector3)
-		_probe.global_position = centre + dir * dist
-		_probe.look_at(centre, Vector3.UP)
-		var bottom := 0.0
-		for q in edge:
-			bottom = maxf(bottom, _probe.unproject_position(q).y)
-		if bottom <= floor_y:
+			box = Rect2(_probe.unproject_position(pts[0]), Vector2.ZERO)
+			for q in pts:
+				box = box.expand(_probe.unproject_position(q))
+			var off := box.get_center() - room.get_center()
+			if off.length() < 2.0:
+				break
+			centre += _probe.global_transform.basis.x * off.x * per_px - _probe.global_transform.basis.y * off.y * per_px
+		if box.size.x <= room.size.x and box.size.y <= room.size.y:
 			break
 	return {"centre": centre, "size": size}
 

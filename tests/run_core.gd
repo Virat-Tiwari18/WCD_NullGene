@@ -59,13 +59,20 @@ func _initialize() -> void:
 		check(view.revealed(isl.nest) > 0.99, "island %d: a reveal at the nest is complete after 1.1 s" % (i + 1))
 		check(view.revealed(isl.goal) == 0.0, "island %d: the goal is still unseen" % (i + 1))
 		view.reveal_all(0.0)
+		# every half metre, not a random few. The drawn dunes round off the steepest faces a little; animals stand on the drawn ground
 		var worst := 0.0
-		for k in 40:
-			var p := Vector2(randf_range(-18, 18), randf_range(-12, 12))
-			var n := isl.node_at(p.x, p.y)
-			if isl.land[n] == 1 and isl.bog[n] < 0.02:
-				worst = maxf(worst, absf(view.ground(p) - isl.height_at(p.x, p.y)))
-		check(worst < 0.6, "island %d: drawn ground follows the island data (worst gap %.2f m)" % [i + 1, worst])
+		var worst_steep := 0.0
+		for gx in range(-36, 37):
+			for gz in range(-24, 25):
+				var p := Vector2(gx, gz) * 0.5
+				var n := isl.node_at(p.x, p.y)
+				if isl.land[n] == 1 and isl.bog[n] < 0.02:
+					var gap := absf(view.ground(p) - isl.height_at(p.x, p.y))
+					if isl.steep[n] > 0.8:
+						worst_steep = maxf(worst_steep, gap)
+					else:
+						worst = maxf(worst, gap)
+		check(worst < 0.7 and worst_steep < 1.1, "island %d: drawn ground follows the island data (worst gap %.2f m, on steep faces %.2f m)" % [i + 1, worst, worst_steep])
 		var hit := view.pick(Vector3(0, 40, 30), (Vector3(isl.nest.x, 1.0, isl.nest.y) - Vector3(0, 40, 30)).normalized())
 		check(hit != Vector2.INF and hit.distance_to(isl.nest) < 1.0, "island %d: pick finds the nest under a ray" % (i + 1))
 		check(view.pick(Vector3(0, 40, 30), Vector3(0, 1, 0)) == Vector2.INF, "island %d: pick returns INF for a ray that misses" % (i + 1))
@@ -80,6 +87,23 @@ func _initialize() -> void:
 		if dust != null:
 			var nn: int = dust.multimesh.instance_count
 			check(nn >= 20 and nn <= 36, "island %d: %d wind streaks" % [i + 1, nn])
+		# the winners gather close round the piece they carry
+		var run := RunView.new()
+		root.add_child(run)
+		run.isl = isl
+		run.island_view = view
+		run.rec = Sim.run(isl, Species.make([1, 3, 2, 11, 33][i], Vector3.ZERO, t), t, true)
+		run._make_slots()
+		var far := 0.0
+		var tight := INF
+		for q in run._slots.size():
+			far = maxf(far, run._slots[q].distance_to(isl.goal))
+			for o in q:
+				tight = minf(tight, run._slots[q].distance_to(run._slots[o]))
+		check(run.rec.home >= Campaign.HEAVY and run._slots.size() == run.rec.home and far < 8.0 and tight >= 1.4,
+			"island %d: %d winners, %d places round the piece, farthest %.1f m, closest pair %.2f m" % [i + 1, run.rec.home, run._slots.size(), far, tight])
+		root.remove_child(run)
+		run.free()
 		root.remove_child(view)
 		view.free()
 	print("%s" % ("ALL PASS" if bad == 0 else "%d FAILED" % bad))

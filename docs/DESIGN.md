@@ -12,6 +12,8 @@ When animals die, the part that doomed them shines warm for a moment and a small
 
 Half the herd (7 of 14) must arrive to lift and carry the missing piece home. Winning places that piece into the five-piece studio table, introduces a new part, and increases the clay budget for the next island.
 
+![Fourteen legless creatures gathered round the yellow puzzle piece as it lifts off the sand on island 1](captures/18_win_lift.png)
+
 ## 2. The six parts
 
 Every part has a benefit, a cost, a clay price at normal size, and an upkeep cost in energy per second. Food is limited (11 spots, 3 portions each, 22.0 energy per portion), and each creature starts from a base pool of 100.0 energy scaled by body volume (`vol^0.6`). A creature with all six parts carries too much upkeep and cost to finish the campaign.
@@ -171,6 +173,5 @@ A few planned ideas were cut or left rough to keep the game finished and reliabl
 
 - **Dropped features:** placing a pre-release heading flag, fossils as collectible gameplay pickups (fossils exist in the core generator and balance proof, but are not shown or collected in the playable UI), the specimen shelf, loose-seed custom islands, and the clay roll-in animation on arrival.
 - **Audio review:** all sound effects and music were generated with local AI models and wired in, but have not yet been audited by ear.
-- **Visual rough edges:** arriving animals on island 1 tend to queue near the missing piece.
 - **Island 5 single-part feedback:** island 5's starter needs two parts removed (shell and spikes) to comfortably clear. Removing only the blamed part (shell) lifts survival from 2 to 4 of 14 rather than winning outright, so the player has to take the hint one step further.
 - **Platform:** Windows Forward Plus build only (no web export).

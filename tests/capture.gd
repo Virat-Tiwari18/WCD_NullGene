@@ -1,5 +1,5 @@
 extends Node
-## The 17 captures of the whole game, 1920 x 1080, to docs/captures/. Fixed seeds, so they can be repeated.
+## The 18 captures of the whole game, 1920 x 1080, to docs/captures/. Fixed seeds, so they can be repeated.
 ##   python tools/gpu_run.py --timeout 240 -- res://tests/capture.tscn
 ## It drives the real main.tscn with its own save and settings files and never touches the player's.
 const OUT := "res://docs/captures/"
@@ -229,6 +229,17 @@ func _game() -> void:
 	await snap("04_pull_neck")
 	await button(lp + Vector2(110, 20), false)
 	await wait(1.0)
+
+	# without its legs the same species wins: the lift
+	if main.creator.build.mask & Species.LEGS != 0:
+		main.toggle_part(CreatureView.LEGS)
+		await wait(1.6)
+	main.do_release()
+	await frames(3)
+	var lift := main.rec.lifted_at()
+	await play_to(float(lift) + 26.0 if lift >= 0 else main.rec.ticks * 0.8)
+	await snap("18_win_lift")
+	main.time_scale = 1.0
 
 	# the table with three pieces
 	main.game.done = 3
