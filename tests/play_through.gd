@@ -254,11 +254,16 @@ func whistle_checks() -> void:
 	check(not main.whistle(Vector2.INF), "a second whistle is refused")
 	check(not main.hud.show_whistle, "the word goes away and does not come back")
 	var n := 0
-	while main.rec == rec0 and n < 400 and main.state == Main.S.RUN:
-		main.step(0.02)
-		OS.delay_msec(5)
+	# a slow computer: the playback runs on 8 ticks before each answer is ready, so the first tries always come too late
+	while main.rec == rec0 and n < 20 and main.state == Main.S.RUN:
+		var guard := 0
+		while not main._whistle.ready() and guard < 2000:
+			OS.delay_msec(5)
+			guard += 1
+		main.run.advance(0.5)
+		main.step(0.0)
 		n += 1
-	check(main.rec != rec0 and main.rec.whistle_tick >= 20, "the new record is swapped in (whistle at tick %d)" % main.rec.whistle_tick)
+	check(main.rec != rec0 and main.rec.whistle_tick >= 20, "a slow computer still gets its whistle: the new record is swapped in (tick %d, try %d)" % [main.rec.whistle_tick, n])
 	check(main.state == Main.S.RUN or main.state == Main.S.RESULT, "the run goes on")
 
 

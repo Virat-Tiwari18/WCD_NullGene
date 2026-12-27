@@ -71,6 +71,7 @@ var _cut_camera := false
 var _arrive_gene := -1
 var _table_fresh := -1                   # island whose piece is set in as the table opens
 var _whistle := Whistle.new()
+var _whistle_lead := 3                    # ticks ahead of the playback the call is aimed at, at normal speed
 var _shot := ""
 
 
@@ -519,12 +520,14 @@ func whistle(place := Vector2.INF) -> bool:
 	_whistle.used = true
 	hud.show_whistle = false
 	_whistle.place = place
+	_whistle_lead = 3
 	_whistle_launch()
 	return true
 
 
 func _whistle_launch() -> void:
-	var at := int(run.tick_f) + 3 * run.speed_mult
+	var now := int(run.tick_f)
+	var at := mini(now + _whistle_lead * run.speed_mult, rec.ticks - 4)
 	_whistle.start(isl, build.species(tuning), tuning, rec.target, at, _whistle.place)
 
 
@@ -542,7 +545,9 @@ func _whistle_poll() -> void:
 		ensure_why()
 		_start_why()
 	elif int(run.tick_f) + 3 * run.speed_mult < rec.ticks - 4 and not run.done:
+		# too late: this computer needs longer, so aim twice as far ahead. The same lead again could miss for the whole run
 		_whistle.place = place
+		_whistle_lead *= 2
 		_whistle_launch()
 
 
