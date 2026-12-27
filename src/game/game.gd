@@ -5,13 +5,16 @@ extends RefCounted
 
 const KEEP := 24                   # species kept in `made`
 const MADE_CAP := 24
+const PEBBLES := 12                # loose islands kept on the table
 
 var done := 0                      # islands set into the table, 0..5
 var ended := false
-var island := 0                    # where we are, 0..4
+var island := 0                    # where we are, 0..4, or 5 on a loose island
 var species_seed := ""
 var last: Dictionary = {}          # island (int) -> {key: String, balls: Array (16 floats), places: Dictionary}
 var made: Array[Dictionary] = []   # {seed, name, key, balls (16 floats), places, island, home}
+var loose_row: Dictionary = {}     # the loose island being played (a Campaign row), empty before the first
+var pebbles: Array[Dictionary] = [] # {seed, row, name, species_seed, key, balls, places, clay}: loose islands won, oldest first, at most PEBBLES
 var final: Dictionary = {}         # the species that went into the round gap: {seed, name}. Empty until the ending is over
 
 
@@ -22,7 +25,30 @@ func owned() -> int:
 
 ## Clay for island i.
 func clay(i: int) -> int:
-	return int(Campaign.ISLANDS[clampi(i, 0, 4)].clay)
+	return int(Campaign.at(clampi(i, 0, 5)).clay)
+
+
+## Go to a loose island. A different word or attempt starts from its starter again.
+func set_loose(row: Dictionary) -> void:
+	if loose_row.get("seed", null) != row.get("seed", null) or loose_row.get("attempt", -1) != row.get("attempt", -2):
+		last.erase(Loose.INDEX)
+	loose_row = row
+	Campaign.loose = row
+
+
+## A loose island was won with `entry`. The same word keeps its place and is replaced only by a build of equal or less clay;
+## a new word goes last, and the oldest is dropped over PEBBLES. Returns the index of the pebble that changed, or -1.
+func add_pebble(entry: Dictionary) -> int:
+	for k in pebbles.size():
+		if pebbles[k].seed == entry.seed:
+			if int(entry.clay) > int(pebbles[k].clay):
+				return -1
+			pebbles[k] = entry
+			return k
+	pebbles.append(entry)
+	while pebbles.size() > PEBBLES:
+		pebbles.remove_at(0)
+	return pebbles.size() - 1
 
 
 ## Keep what the player released: the last build of this island, and the species in the list.
@@ -42,7 +68,8 @@ func remember(build: Build, looks: Looks, places: Dictionary, balls: Array, home
 	trim()
 
 
-## At most KEEP species: the newest, but never one that carried a piece.
+## At most KEEP species. First to go are those that never carried a piece, then those of loose islands (their pebble keeps them),
+## so the winners of the five islands stay on the table.
 func trim() -> void:
 	while made.size() > MADE_CAP:
 		var drop := -1
@@ -51,12 +78,19 @@ func trim() -> void:
 				drop = k
 				break
 		if drop < 0:
+			for k in made.size():
+				if int(made[k].island) == Loose.INDEX:
+					drop = k
+					break
+		if drop < 0:
 			drop = 0
 		made.remove_at(drop)
 
 
 ## The island was won: one more piece on the table. Returns the mask of the part it brings home.
 func win() -> int:
+	if island >= Loose.INDEX:
+		return 0
 	var gift := int(Campaign.ISLANDS[clampi(island, 0, 4)].brings)
 	done = mini(done + 1, 5)
 	island = mini(done, 4)
@@ -65,7 +99,7 @@ func win() -> int:
 
 ## The last build of island i, or the starter if there is none or it does not fit.
 func build_for(i: int) -> Build:
-	var c := Campaign.ISLANDS[clampi(i, 0, 4)]
+	var c := Campaign.at(clampi(i, 0, 5))
 	if last.has(i):
 		var b := Build.from_key(str(last[i].get("key", "")))
 		b = Build.of(b.mask & Campaign.wearable(i), b.form, b.size)

@@ -117,3 +117,67 @@ static func outline(i: int, points := 96) -> PackedVector2Array:
 			2: out.append(plan(i, 1.0 - f, 1.0))
 			3: out.append(plan(i, 0.0, 1.0 - f))
 	return out
+
+
+const PEBBLE_R := 0.34         # radius of a pebble, a loose island set into the table beyond the rim
+const PEBBLE_H := 0.17         # and its height
+const PEBBLE_K := 32           # points round
+## radius as a share of PEBBLE_R and height in metres: from the top middle outwards, round the lip and under to the bottom
+const PEBBLE_RINGS: Array = [[0.0, 0.170], [0.45, 0.172], [0.78, 0.160], [0.92, 0.135], [1.0, 0.092], [1.0, 0.048], [0.94, 0.012], [0.72, 0.0]]
+
+
+## A small, rounded and slightly irregular clay disc, the same every time for one word. Black vertex colour; with `swirl` the red
+## channel carries soft swirls, for the second colour of clay_part.
+static func pebble(word: String, swirl := false) -> ArrayMesh:
+	var r := RandomNumberGenerator.new()
+	r.seed = hash("pebble-" + word)
+	var p1 := r.randf() * TAU
+	var p2 := r.randf() * TAU
+	var p3 := r.randf() * TAU
+	var v := PackedVector3Array()
+	var idx := PackedInt32Array()
+	v.append(Vector3(0.0, (PEBBLE_RINGS[0][1] as float) * (1.0 + 0.05 * sin(p3)), 0.0))
+	var n := PEBBLE_RINGS.size()
+	for ring in range(1, n):
+		var frac := PEBBLE_RINGS[ring][0] as float
+		var y := PEBBLE_RINGS[ring][1] as float
+		for k in PEBBLE_K:
+			var a := TAU * k / PEBBLE_K
+			var rad := PEBBLE_R * (1.0 + 0.07 * sin(2.0 * a + p1) + 0.05 * sin(3.0 * a + p2) + 0.025 * sin(5.0 * a + p3)) * frac
+			var h := y * (1.0 + 0.06 * sin(2.0 * a + p3)) if y > 0.02 else y
+			v.append(Vector3(cos(a) * rad, h, sin(a) * rad))
+	v.append(Vector3(0.0, 0.0, 0.0))
+	var bottom := v.size() - 1
+	for k in PEBBLE_K:
+		idx.append_array([0, 1 + k, 1 + (k + 1) % PEBBLE_K])
+	for ring in range(1, n - 1):
+		for k in PEBBLE_K:
+			var p0 := 1 + (ring - 1) * PEBBLE_K + k
+			var p1b := 1 + (ring - 1) * PEBBLE_K + (k + 1) % PEBBLE_K
+			var q0 := p0 + PEBBLE_K
+			var q1 := p1b + PEBBLE_K
+			idx.append_array([p0, q0, p1b, p1b, q0, q1])
+	var last := 1 + (n - 2) * PEBBLE_K
+	for k in PEBBLE_K:
+		idx.append_array([bottom, last + (k + 1) % PEBBLE_K, last + k])
+	var nor := PackedVector3Array()
+	nor.resize(v.size())
+	for k in range(0, idx.size(), 3):
+		var f := (v[idx[k + 2]] - v[idx[k]]).cross(v[idx[k + 1]] - v[idx[k]])
+		for e in 3:
+			nor[idx[k + e]] += f
+	var col := PackedColorArray()
+	col.resize(v.size())
+	for k in v.size():
+		nor[k] = nor[k].normalized()
+		var s := smoothstep(-0.2, 0.5, sin(v[k].x * 7.0 + 0.6 + p1) + sin(v[k].z * 8.0 + p2)) if swirl else 0.0
+		col[k] = Color(s, 0.0, 0.0, 1.0)
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = v
+	arr[Mesh.ARRAY_NORMAL] = nor
+	arr[Mesh.ARRAY_COLOR] = col
+	arr[Mesh.ARRAY_INDEX] = idx
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return m

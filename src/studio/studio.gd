@@ -73,5 +73,12 @@ func _ready() -> void:
 	add_child(rig)
 
 
+## Near an island the shadows widen with distance. On the table the casters are so small that this method misses them at random
+## and leaves speckles, so there the edge is the same soft width everywhere.
+func small_things(on: bool) -> void:
+	key.light_angular_distance = 0.0 if on else 2.2
+	key.shadow_blur = 3.0 if on else 1.6
+
+
 func apply_quality(shadow_size := 4096) -> void:
 	RenderingServer.directional_shadow_atlas_set_size(shadow_size, true)

@@ -5,16 +5,25 @@ extends Node3D
 ## one is drawn at full strength and creeps, the later ones at 35 %. The round gap in the middle is dashed from the first visit.
 ## It talks through signals and plain functions only. The camera belongs to the caller (see frame_table).
 ##
-## Index i: 0..4 is a piece and its gap, ROUND (5) is the round gap in the middle.
-## Signals: hovered(i) with -1 for nothing, clicked(i), piece_landed(i).
+## Index i: 0..4 is a piece and its gap, ROUND (5) is the round gap in the middle. After the ending (`ended`) LOOSE (6) is the dashed
+## slot for the next loose island and PEBBLE + n (10 and up) is the n-th pebble: a loose island won, set round the ring.
+## Signals: hovered(i) with -1 for nothing, clicked(i), piece_landed(i), word_entered(text) from the seed line.
 ## Functions the game calls: build(done), set_in(i), announce(i, brings, looks), say(main, sub), frame_table(rig), frame_piece(rig, i),
-## set_residents(made), set_labels(made), stand(i, node), round_gap_world(), set_less_motion(on), pick(screen).
+## set_residents(made), set_labels(made), stand(i, node), round_gap_world(), set_less_motion(on), pick(screen),
+## set_pebbles(entries, hidden), set_pebble_in(n), open_seed_line(word), close_seed_line().
 
 signal hovered(i: int)
 signal clicked(i: int)
 signal piece_landed(i: int)
+signal word_entered(text: String)
 
 const ROUND := 5
+const LOOSE := 6
+const PEBBLE := 10
+const SLOTS := 12                   # pebbles that fit round the ring
+const SLOT_START := 165.0           # the arc of places runs from here, in degrees of the plan,
+const SLOT_SPAN := 250.0            # for this many degrees; the 110 degrees facing the camera are left free for the words
+const SLOT_OUT := 0.55              # how far outside the rim a pebble's middle sits
 const INK := Color(0.17, 0.17, 0.18)
 const TEXT := Color("#2B2B2E")
 ## the biome colours of the island shader: turquoise wind, amber bog, crimson ash
@@ -26,6 +35,7 @@ const SECOND: Array[Color] = [Color(0.42, 0.78, 0.72), Color(0.88, 0.60, 0.16), 
 const SHADERS := "res://src/creature/shaders/"
 const MODELS := "res://assets/models/island/"
 const FRAME_SIZE := 8.2
+const YAW := -20.0                  # the camera's turn over the table, degrees
 const BALL_FIT := 1.15              # the bare ball in the round gap: its radius is then just under the hole's
 const BALL_SUNK := -0.12            # and half of it sits below the table top
 
@@ -35,6 +45,7 @@ var input_enabled := true
 var less_motion := false
 var labels: Dictionary = {}         # piece index -> text for hovering a set piece, set by the game ("Seed 53. Bobble did it with 4 clay.")
 var auto_caption := true
+var ended := false                  # the ending is over: the ring of pebbles and its dashed slot exist
 
 var _pieces: Array = [null, null, null, null, null]        # MeshInstance3D roots of the set pieces
 var _gaps: Array = [null, null, null, null, null]          # MeshInstance3D of the dashed outlines
@@ -58,6 +69,16 @@ var _font: Font
 var _mesh_cache := {}
 var _polys: Array = []
 var _probe: Camera3D
+var _pebble_data: Array = []                               # loose islands won: Game.pebbles entries
+var _pebble_nodes: Array = []                              # holder per entry, null while it is still to come down
+var _pebble_views: Dictionary = {}                         # n -> CreatureView
+var _pebble_lift: Array = []
+var _pebble_hide := -1
+var _slot: MeshInstance3D                                  # the dashed outline of the next pebble
+var _slot_mat: ShaderMaterial
+var _seed_row: HBoxContainer
+var _seed_edit: LineEdit
+var _seed_open := false
 
 
 func _ready() -> void:
@@ -79,6 +100,7 @@ func _ready() -> void:
 	_layer.add_child(box)
 	_label_main = _new_label(26)
 	_label_sub = _new_label(22)
+	box.add_child(_make_seed_row())
 	box.add_child(_label_main)
 	box.add_child(_label_sub)
 	_label_main.modulate.a = 0.0
@@ -105,6 +127,7 @@ func build(p_done: int) -> void:
 		if n:
 			n.queue_free()
 	_free_gaps()
+	_free_pebbles()
 	if _round:
 		_round.queue_free()
 	clear_residents()
@@ -120,11 +143,15 @@ func build(p_done: int) -> void:
 
 
 func _clay_mat(i: int) -> ShaderMaterial:
+	return _mat(BASE[i], SECOND[i])
+
+
+func _mat(base: Color, second: Color) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = load(SHADERS + "clay_part.gdshader")
 	m.set_shader_parameter("tex_clay", _tex)
-	m.set_shader_parameter("base_colour", BASE[i])
-	m.set_shader_parameter("second_colour", SECOND[i])
+	m.set_shader_parameter("base_colour", base)
+	m.set_shader_parameter("second_colour", second)
 	m.set_shader_parameter("dent", 0.6)
 	return m
 
@@ -480,6 +507,9 @@ func _refresh_gaps() -> void:
 		cm.set_shader_parameter("speed", 0.0 if less_motion else (0.9 if lit_cut else 0.0))
 	_round_mat.set_shader_parameter("strength", 0.85 * _round_k)
 	_round_mat.set_shader_parameter("speed", 0.0 if less_motion or hover != ROUND else 0.9)
+	if _slot_mat:
+		_slot_mat.set_shader_parameter("strength", 1.0)
+		_slot_mat.set_shader_parameter("speed", 0.0 if less_motion else 0.9)
 
 
 # ---------------------------------------------------------------------------------- where things are
@@ -506,6 +536,10 @@ func is_set(i: int) -> bool:
 
 ## What a click on i does: a set piece (play it again), the next gap, the round gap once all five are in.
 func can_click(i: int) -> bool:
+	if i == LOOSE:
+		return ended
+	if i >= PEBBLE:
+		return ended and i - PEBBLE < _pebble_nodes.size() and _pebble_nodes[i - PEBBLE] != null
 	if i == ROUND:
 		return done >= 5
 	return i >= 0 and i < 5 and i <= done
@@ -525,11 +559,21 @@ func pick(screen: Vector2) -> int:
 		for i in 5:
 			if _pieces[i] != null and Geometry2D.is_point_in_polygon(p, _polys[i]):
 				return i
+	if ended:
+		var up: Variant = Plane(Vector3.UP, global_position.y + TableShape.PEBBLE_H).intersects_ray(from, dir)
+		if up != null:
+			var pl := to_local(up as Vector3)
+			var pq := Vector2(pl.x, pl.z)
+			for n in _pebble_nodes.size():
+				if _pebble_nodes[n] != null and pq.distance_to(slot_point(n)) < TableShape.PEBBLE_R + 0.03:
+					return PEBBLE + n
 	var flat: Variant = Plane(Vector3.UP, global_position.y).intersects_ray(from, dir)
 	if flat == null:
 		return -1
 	var local := to_local(flat as Vector3)
 	var q := Vector2(local.x, local.z)
+	if ended and q.distance_to(slot_point(_slot_index())) < TableShape.PEBBLE_R + 0.14:
+		return LOOSE
 	if q.length() < TableShape.GAP:
 		return ROUND
 	for i in 5:
@@ -566,7 +610,7 @@ func set_residents(made: Array) -> void:
 		var v := make_view(best)
 		v.scale = Vector3.ONE * 0.45
 		stand(i, v)
-		v.rotation.y = TableShape.angle_of(i) * -1.0 + PI * 0.5 + 0.4 * sin(i * 2.1)
+		v.rotation.y = _facing(i)
 		_residents[i] = v
 
 
@@ -583,6 +627,11 @@ static func make_view(e: Dictionary, detail := CreatureView.Detail.HERD) -> Crea
 			bb.append(Vector4(float(balls[k * 4]), float(balls[k * 4 + 1]), float(balls[k * 4 + 2]), float(balls[k * 4 + 3])))
 		v.set_form(bb)
 	return v
+
+
+## Everybody on the table shows the camera a face, none of them quite straight on. `YAW` is where frame_table stands.
+static func _facing(n: int) -> float:
+	return PI + deg_to_rad(YAW) + 0.55 * sin(n * 2.1)
 
 
 func clear_residents() -> void:
@@ -682,7 +731,7 @@ func _nudge_neighbours(i: int) -> void:
 
 ## Frame the whole table. `time` 0 cuts.
 func frame_table(rig: CameraRig, time := 0.8) -> void:
-	fit_view(rig, -20.0, 38.0, 70.0, 850.0, 1.0, 0.0 if less_motion else time)
+	fit_view(rig, YAW, 38.0, 70.0, 850.0, 1.0, 0.0 if less_motion else time)
 
 
 ## Frame the whole table so that all of it, and `height` metres above its top, lies between screen rows `top` and `bottom`
@@ -703,6 +752,15 @@ func fit_view(rig: CameraRig, yaw_deg: float, pitch_deg: float, top: float, bott
 		var r := TableShape.rim(a) + 0.15
 		pts.append(Vector3(cos(a) * r, 0.0, sin(a) * r))
 		pts.append(Vector3(cos(a) * r, TableShape.THICK + height, sin(a) * r))
+	if ended:
+		# the pebbles that are there and the dashed place for the next
+		for n in mini(_pebble_data.size() + 1, SLOTS):
+			var sp := slot_point(n)
+			for k in 8:
+				var a := TAU * k / 8.0
+				var q := Vector3(sp.x + cos(a) * (TableShape.PEBBLE_R + 0.08), 0.0, sp.y + sin(a) * (TableShape.PEBBLE_R + 0.08))
+				pts.append(q)
+				pts.append(q + Vector3(0.0, TableShape.PEBBLE_H + 0.3, 0.0))
 	var tilt := deg_to_rad(pitch_deg)
 	var ty := deg_to_rad(yaw_deg)
 	var dir := Vector3(cos(tilt) * sin(ty), sin(tilt), cos(tilt) * cos(ty))
@@ -756,7 +814,7 @@ func fit_view(rig: CameraRig, yaw_deg: float, pitch_deg: float, top: float, bott
 ## Sink towards one gap or piece: frame size 6.2 down to 3.2. Used when the player picks an island.
 func frame_piece(rig: CameraRig, i: int, time := 1.1) -> void:
 	var c := stand_world(clampi(i, 0, 4))
-	rig.frame(c, 3.2, -20.0, 40.0, 0.0 if less_motion else time)
+	rig.frame(c, 3.2, YAW, 40.0, 0.0 if less_motion else time)
 
 
 # ---------------------------------------------------------------------------------- words
@@ -779,6 +837,14 @@ func say(main: String, sub := "") -> void:
 
 
 func caption_for(i: int) -> String:
+	if i == LOOSE:
+		return "Any word makes an island."
+	if i >= PEBBLE:
+		var n := i - PEBBLE
+		if n >= _pebble_data.size():
+			return ""
+		var e: Dictionary = _pebble_data[n]
+		return "Seed %s. %s did it with %d clay." % [str(e.get("seed", "")), str(e.get("name", "")), int(e.get("clay", 0))]
 	if i == ROUND:
 		return ""
 	if i < 0 or i > 4:
@@ -797,7 +863,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion:
 		var h := pick((event as InputEventMouseMotion).position)
-		if _ball_entry.has("name") and _ball and auto_caption:
+		if _ball_entry.has("name") and _ball and auto_caption and not _seed_open:
 			var on_ball := _on_ball((event as InputEventMouseMotion).position)
 			if on_ball != _ball_hot:
 				_ball_hot = on_ball
@@ -806,7 +872,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			hover = h
 			_refresh_gaps()
 			hovered.emit(h)
-			if auto_caption:
+			if auto_caption and not _seed_open:
 				var c := caption_for(h)
 				if h == done and h < 5:
 					say(c, "Seed %s" % Campaign.ISLANDS[h].seed)
@@ -814,6 +880,9 @@ func _unhandled_input(event: InputEvent) -> void:
 					say(c)
 	elif event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
+		if _seed_open and mb.pressed:
+			close_seed_line()
+			return
 		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
 			var h := pick(mb.position)
 			if h >= 0 and can_click(h):
@@ -821,7 +890,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventKey:
 		var k := event as InputEventKey
 		if k.pressed and not k.echo and (k.keycode == KEY_ENTER or k.keycode == KEY_KP_ENTER):
-			clicked.emit(done if done < 5 else ROUND)
+			clicked.emit(done if done < 5 else (LOOSE if ended else ROUND))
 
 
 var _ball_hot := false
@@ -852,8 +921,23 @@ func _process(delta: float) -> void:
 		var clay := holder.get_node_or_null("Clay") as Node3D
 		if clay:
 			clay.position.y = _lift[i]
+	for n in _pebble_nodes.size():
+		var ph: Node3D = _pebble_nodes[n]
+		if ph == null:
+			continue
+		var pw := 0.03 if (hover == PEBBLE + n and not less_motion and input_enabled) else 0.0
+		_pebble_lift[n] = lerpf(_pebble_lift[n], pw, k)
+		var pc := ph.get_node_or_null("Clay") as Node3D
+		if pc:
+			pc.position.y = _pebble_lift[n]
 	var cam := get_viewport().get_camera_3d()
 	var mouse := get_viewport().get_mouse_position()
+	for n in _pebble_views:
+		var pv: CreatureView = _pebble_views[n]
+		if is_instance_valid(pv):
+			pv.pose({"dt": delta, "time": _time, "state": RunRecord.State.WAIT})
+			if cam and input_enabled:
+				pv.look_at_point(cam.global_position)
 	for i in _residents:
 		var v: CreatureView = _residents[i]
 		if not is_instance_valid(v):
@@ -862,6 +946,252 @@ func _process(delta: float) -> void:
 		if cam and input_enabled:
 			var near := cam.project_ray_origin(mouse) + cam.project_ray_normal(mouse) * 6.0
 			v.look_at_point(near if int(_time * 0.25 + i) % 3 == 0 else cam.global_position)
+
+
+# ---------------------------------------------------------------------------------- the pebbles
+
+## Where the n-th pebble sits, a plan point in table space. Nearest the front first, left and right in turn.
+static func slot_point(n: int) -> Vector2:
+	var j := n / 2 if n % 2 == 0 else SLOTS - 1 - n / 2
+	var a := deg_to_rad(SLOT_START + SLOT_SPAN * j / (SLOTS - 1.0))
+	return Vector2(cos(a), sin(a)) * (TableShape.rim(a) + SLOT_OUT)
+
+
+## The place the dashed outline is drawn at: the one that is free next, or the oldest pebble's when the ring is full.
+func _slot_index() -> int:
+	if _pebble_hide >= 0:
+		return _pebble_hide
+	return _pebble_data.size() if _pebble_data.size() < SLOTS else 0
+
+
+## Set the pebbles round the ring: `entries` are Game.pebbles, oldest first. The one at `hidden` is left out until set_pebble_in.
+func set_pebbles(entries: Array, hidden := -1) -> void:
+	_free_pebbles()
+	_pebble_data = entries.slice(0, SLOTS)
+	_pebble_hide = hidden if hidden < _pebble_data.size() else -1
+	for n in _pebble_data.size():
+		_pebble_nodes.append(null if n == _pebble_hide else _make_pebble(n))
+		_pebble_lift.append(0.0)
+	_update_slot()
+
+
+func _free_pebbles() -> void:
+	for n in _pebble_nodes:
+		if n:
+			(n as Node).queue_free()
+	_pebble_data = []
+	_pebble_nodes = []
+	_pebble_lift = []
+	_pebble_views = {}
+	_pebble_hide = -1
+	if _slot:
+		_slot.queue_free()
+	_slot = null
+	_slot_mat = null
+
+
+## The dashed outline of the next pebble, at full strength and creeping like the next gap.
+func _update_slot() -> void:
+	if _slot:
+		_slot.queue_free()
+		_slot = null
+		_slot_mat = null
+	if not ended:
+		return
+	var loop := PackedVector2Array()
+	for k in 64:
+		var a := TAU * k / 64.0
+		loop.append(Vector2(cos(a), sin(a)) * (TableShape.PEBBLE_R + 0.11))
+	_slot = MeshInstance3D.new()
+	_slot.name = "PebbleSlot"
+	_slot.mesh = ribbon(loop, 0.04)
+	_slot.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_slot_mat = _dash_material(loop_length(loop))
+	_slot.material_override = _slot_mat
+	var p := slot_point(_slot_index())
+	_slot.position = Vector3(p.x, 0.012, p.y)
+	add_child(_slot)
+	_refresh_gaps()
+
+
+## The colours of an island's pressures, wind first, then bog, then stalker: [base, second, true if two]. Several make swirls.
+static func pressure_colours(row: Dictionary) -> Array:
+	var on: Array[int] = []
+	if float(row.get("wind", 0.0)) > 0.0:
+		on.append(0)
+	if float(row.get("water", 0.0)) > 0.0:
+		on.append(1)
+	if bool(row.get("watcher", false)):
+		on.append(2)
+	if on.is_empty():
+		on.append(0)
+	var base: Array[Color] = [TURQUOISE, AMBER, CRIMSON]
+	var light: Array[Color] = [SECOND[0], SECOND[1], SECOND[2]]
+	if on.size() == 1:
+		return [base[on[0]], light[on[0]], false]
+	return [base[on[0]], base[on[1]], true]
+
+
+func _make_pebble(n: int) -> Node3D:
+	var e: Dictionary = _pebble_data[n]
+	var row: Dictionary = e.get("row", {})
+	var word := str(e.get("seed", ""))
+	var cols := pressure_colours(row)
+	var holder := Node3D.new()
+	holder.name = "Pebble%d" % n
+	var p := slot_point(n)
+	holder.position = Vector3(p.x, 0.0, p.y)
+	add_child(holder)
+	var mi := MeshInstance3D.new()
+	mi.name = "Clay"
+	mi.mesh = TableShape.pebble(word, cols[2])
+	mi.material_override = _mat(cols[0], cols[1])
+	holder.add_child(mi)
+	var r := RandomNumberGenerator.new()
+	r.seed = hash("pebble-props-" + word)
+	var names := ["rock_a", "rock_b", "tuft", "reed", "berry"]
+	var colours := {"rock_a": Color(0.80, 0.72, 0.60), "rock_b": Color(0.80, 0.72, 0.60),
+		"tuft": Color(0.36, 0.78, 0.70), "reed": Color(0.62, 0.72, 0.30), "berry": Color(0.86, 0.22, 0.26)}
+	var side := r.randf() * TAU
+	for k in r.randi_range(1, 2):
+		var nm: String = names[r.randi() % names.size()]
+		var mesh := _prop_mesh(nm)
+		if mesh == null:
+			continue
+		var prop := MeshInstance3D.new()
+		prop.mesh = mesh
+		prop.material_override = _mat(colours[nm], (colours[nm] as Color).lightened(0.15))
+		var a := side + k * 2.4 + r.randf_range(-0.3, 0.3)
+		var d := r.randf_range(0.17, 0.25)
+		prop.position = Vector3(cos(a) * d, TableShape.PEBBLE_H - 0.015, sin(a) * d)
+		prop.rotation.y = r.randf() * TAU
+		prop.scale = Vector3.ONE * (0.05 * r.randf_range(0.85, 1.2))
+		mi.add_child(prop)
+	var v := make_view({"seed": str(e.get("species_seed", "")), "key": e.get("key", ""), "balls": e.get("balls", [])})
+	v.scale = Vector3.ONE * 0.22
+	v.position = Vector3(0.0, TableShape.PEBBLE_H - 0.01, 0.0)
+	v.rotation.y = _facing(n + 5)
+	holder.add_child(v)
+	_pebble_views[n] = v
+	return holder
+
+
+## The pebble that was left out of set_pebbles comes down into its place, with the same press and spring as a piece.
+func set_pebble_in(n: int) -> void:
+	if n < 0 or n >= _pebble_data.size() or _pebble_nodes[n] != null:
+		return
+	_pebble_hide = -1
+	var p := _make_pebble(n)
+	_pebble_nodes[n] = p
+	_update_slot()
+	if less_motion:
+		piece_landed.emit(PEBBLE + n)
+		return
+	p.position.y = 1.4
+	p.rotation_degrees.x = 8.0
+	var tw := create_tween()
+	tw.tween_property(p, "position:y", 0.0, 0.8).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.parallel().tween_property(p, "rotation_degrees:x", 0.0, 0.8).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_callback(func() -> void:
+		TableSound.play("sfx_press", 1.0, -5.0)
+		piece_landed.emit(PEBBLE + n))
+	tw.tween_property(p, "position:y", -0.03, 0.08).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.tween_property(p, "position:y", 0.0, 0.22).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
+
+
+func pebble_count() -> int:
+	return _pebble_data.size()
+
+
+# ---------------------------------------------------------------------------------- the seed line
+
+## One line of text where the caption is, with `Seed ` in front. No box, no panel: the word and a dashed line under it.
+func _make_seed_row() -> Control:
+	_seed_row = HBoxContainer.new()
+	_seed_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_seed_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_seed_row.add_theme_constant_override("separation", 0)
+	_seed_row.visible = false
+	var prefix := _new_label(26)
+	prefix.text = "Seed "
+	_seed_row.add_child(prefix)
+	_seed_edit = LineEdit.new()
+	_seed_edit.add_theme_font_override("font", _font)
+	_seed_edit.add_theme_font_size_override("font_size", 26)
+	for c in ["font_color", "font_selected_color", "caret_color"]:
+		_seed_edit.add_theme_color_override(c, TEXT)
+	_seed_edit.add_theme_color_override("selection_color", Color(TEXT, 0.18))
+	for s in ["normal", "focus", "read_only"]:
+		var empty := StyleBoxEmpty.new()
+		empty.content_margin_top = 2.0
+		empty.content_margin_bottom = 8.0
+		_seed_edit.add_theme_stylebox_override(s, empty)
+	_seed_edit.custom_minimum_size = Vector2(Loose.MAX_CHARS * 16.0 + 8.0, 0.0)
+	_seed_edit.max_length = Loose.MAX_CHARS
+	_seed_edit.context_menu_enabled = false
+	_seed_edit.select_all_on_focus = true
+	_seed_edit.virtual_keyboard_enabled = false
+	_seed_edit.text_changed.connect(_on_seed_changed)
+	_seed_edit.text_submitted.connect(_on_seed_submitted)
+	_seed_edit.draw.connect(func() -> void:
+		var y := _seed_edit.size.y - 3.0
+		_seed_edit.draw_dashed_line(Vector2(0.0, y), Vector2(_seed_edit.size.x, y), Color(TEXT, 0.7), 2.0, 7.0))
+	_seed_row.add_child(_seed_edit)
+	return _seed_row
+
+
+## Open the line with a suggestion filled in and selected.
+func open_seed_line(suggestion: String) -> void:
+	if _seed_open or _seed_edit == null:
+		return
+	_seed_open = true
+	if _say_tween:
+		_say_tween.kill()
+	_label_main.visible = false
+	_label_sub.text = "Type any word, or press Enter."
+	_label_sub.modulate.a = 1.0
+	_seed_row.visible = true
+	_seed_edit.text = Loose.keep_chars(suggestion).left(Loose.MAX_CHARS)
+	_seed_edit.grab_focus()
+	_seed_edit.select_all()
+	_seed_edit.caret_column = _seed_edit.text.length()
+
+
+func close_seed_line() -> void:
+	if not _seed_open:
+		return
+	_seed_open = false
+	if _seed_edit.has_focus():
+		_seed_edit.release_focus()
+	_seed_row.visible = false
+	_label_main.visible = true
+	say("")
+
+
+func seed_line_open() -> bool:
+	return _seed_open
+
+
+## Letters of any script, digits, spaces and hyphens only, as they are typed.
+func _on_seed_changed(text: String) -> void:
+	var kept := Loose.keep_chars(text)
+	if kept != text:
+		var at := _seed_edit.caret_column
+		_seed_edit.text = kept
+		_seed_edit.caret_column = mini(at, kept.length())
+
+
+func _on_seed_submitted(text: String) -> void:
+	if Loose.clean(text) == "":
+		return
+	close_seed_line()
+	word_entered.emit(text)
+
+
+func _input(event: InputEvent) -> void:
+	if _seed_open and event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+		close_seed_line()
+		get_viewport().set_input_as_handled()
 
 
 # ---------------------------------------------------------------------------------- the gift

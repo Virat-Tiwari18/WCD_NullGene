@@ -63,6 +63,32 @@ func click(p: Vector2) -> void:
 		await frames(2)
 
 
+## One typed character, as the keyboard sends it: the key and the letter it makes.
+func type_char(c: String) -> void:
+	var code: Key = KEY_SPACE if c == " " else OS.find_keycode_from_string(c.to_upper())
+	for down in [true, false]:
+		var e := InputEventKey.new()
+		e.keycode = code
+		e.physical_keycode = code
+		e.unicode = c.unicode_at(0)
+		e.pressed = down
+		root.push_input(e, true)
+		await frames(2)
+
+
+## Like until(), but in real seconds: the search for a loose island runs on worker threads.
+func until_s(cond: Callable, seconds: float, fast := 10.0) -> bool:
+	Engine.time_scale = fast
+	var end := Time.get_ticks_msec() + int(seconds * 1000.0)
+	while Time.get_ticks_msec() < end:
+		if cond.call():
+			Engine.time_scale = 1.0
+			return true
+		await process_frame
+	Engine.time_scale = 1.0
+	return cond.call()
+
+
 func key(code: Key) -> void:
 	for down in [true, false]:
 		var e := InputEventKey.new()
@@ -411,4 +437,96 @@ func bare_ending() -> void:
 	await key(KEY_ENTER)
 	check(await until(state_is(Main.S.TABLE), 1500, 10.0), "back to the table")
 	check(main.game.ended and Save.new(SAVE).load_game().ended, "ended, and saved")
+	await loose_checks()
 	await free_main()
+	Campaign.loose = {}
+
+
+func loose_checks() -> void:
+	print("-- loose islands")
+	check(await until(func() -> bool: return not main._fading, 1500), "the fade ends")
+	var t := main.table
+	check(t.ended and t.pebble_count() == 0, "after the ending the table has the dashed slot and no pebbles")
+	var slot := TableView.slot_point(0)
+	var at := screen_of(t.to_global(Vector3(slot.x, 0.0, slot.y)))
+	await motion(at)
+	check(t.hover == TableView.LOOSE, "hovering the dashed slot (hover %d)" % t.hover)
+	# a click on the slot opens the line; a click elsewhere closes it again
+	await click(at)
+	check(t.seed_line_open(), "a click on the dashed slot opens the seed line")
+	check(t._seed_edit.has_focus() and t._seed_edit.text != "", "it has the focus and a suggested word (%s)" % t._seed_edit.text)
+	await click(Vector2(300, 300))
+	check(not t.seed_line_open() and main.state == Main.S.TABLE, "a click elsewhere closes it")
+	await click(at)
+	check(t.seed_line_open(), "opened again")
+	await key(KEY_ESCAPE)
+	check(not t.seed_line_open() and not main.settings.is_open, "Esc closes the line and not the settings")
+	await click(at)
+	check(t.seed_line_open(), "opened a third time")
+	# letters must not trigger the shortcuts while it has the focus; m would switch less motion, n and w do things elsewhere
+	var motion_before := main.less_motion
+	for c in "snowman 7":
+		await type_char(c)
+	check(t._seed_edit.text == "snowman 7", "the typed word is in the line (%s)" % t._seed_edit.text)
+	check(main.less_motion == motion_before and main.state == Main.S.TABLE and not main.settings.is_open, "m, n, w and space did nothing else")
+	await key(KEY_ENTER)
+	check(main._search != null or main.state != Main.S.TABLE, "Enter starts the search")
+	check(await until_s(state_is(Main.S.CREATE), 90.0), "the island of the word opens")
+	check(main.island_index == 5 and main.game.island == 5 and Campaign.at(5).seed == "snowman 7", "it is island 6, the loose one, from the word")
+	var row: Dictionary = Campaign.at(5)
+	check(main.hud.seed_text == "Seed snowman 7", "the corner says the seed (%s)" % main.hud.seed_text)
+	main.settle(1.6)
+	check(main.creator.cap == 13 and main.creator.owned == 63 and main.creator.taken == 0, "13 clay, every part owned, none taken")
+	check(main.creator.build.mask == int(row.starter), "the starter is worn (%d)" % int(row.starter))
+	check(main.natives != null and main.natives.masks.size() == 2 and main.natives.masks[0] == int(row.natives[0]), "the natives carry the masks of the row")
+	# the starter loses
+	main.do_release()
+	check(main.state == Main.S.RUN, "Release starts the run")
+	check(main.run_until(Main.S.RESULT), "the run ends")
+	check(main.rec.home < Campaign.HEAVY and not main.won, "the starter loses (%d got home)" % main.rec.home)
+	check(main.game.pebbles.size() == 0 and main.game.done == 5, "a loss changes nothing on the table")
+	await until(func() -> bool: return not main._fading, 1500, 10.0)
+	main.do_reshape()
+	check(main.state == Main.S.CREATE, "Reshape returns to the creator")
+	main.settle(1.2)
+	# a native's genome wins
+	var want := int(row.natives[0])
+	if Build.of(want).clay() > Loose.CLAY:
+		want = int(row.natives[1])
+	for pass_on in [false, true]:
+		for g in 6:
+			var worn := main.creator.worn(g)
+			var should := want & (1 << g) != 0
+			if worn != should and should == pass_on:
+				check(main.toggle_part(g), "part %d toggled" % g)
+				main.settle(1.6)
+	check(main.creator.build.mask == want, "the winner wears %d" % want)
+	main.do_release()
+	check(main.run_until(Main.S.RESULT), "the winner's run ends")
+	check(main.won and main.rec.home >= Campaign.HEAVY, "the winner wins (%d got home)" % main.rec.home)
+	await until(func() -> bool: return not main._fading, 1500, 10.0)
+	check(main.hud.button == "Take it home" and main.game.done == 5 and main.gift == 0, "Take it home, no gift, the pieces stay five")
+	check(main.game.pebbles.size() == 1 and main.game.pebbles[0].seed == "snowman 7", "the win is a pebble in the game")
+	check(Save.new(SAVE).load_game().pebbles.size() == 1, "and it is saved")
+	await click(main.hud._button_rect().get_center())
+	check(await until(state_is(Main.S.TABLE), 1500, 10.0), "Take it home opens the table")
+	check(await until(func() -> bool: return main.table.input_enabled, 1500, 10.0), "the pebble comes down and the table is ready")
+	check(main.table.pebble_count() == 1 and main.table._pebble_nodes[0] != null, "there is a pebble on the table")
+	check(main.table.done == 5, "still five pieces")
+	# a reload shows it
+	await free_main()
+	await new_main()
+	check(main.game.pebbles.size() == 1 and Campaign.loose.get("seed", "") == "snowman 7", "a reload finds the pebble and the loose row")
+	await click(main.title.gap_rect().get_center())
+	check(await until(state_is(Main.S.TABLE), 1500, 10.0), "to the table")
+	check(await until(func() -> bool: return not main._fading, 1500), "the fade ends")
+	await frames(5)
+	t = main.table
+	check(t.ended and t.pebble_count() == 1, "the pebble is there after a reload")
+	var pat := screen_of(t.to_global(Vector3(slot.x, TableShape.PEBBLE_H, slot.y)))
+	await motion(pat)
+	check(t.hover == TableView.PEBBLE, "hovering the pebble (hover %d)" % t.hover)
+	await click(pat)
+	check(await until_s(state_is(Main.S.CREATE), 30.0), "a click on the pebble plays that island again")
+	check(main.island_index == 5 and main.build.mask == want, "with the winning build on (%d)" % main.build.mask)
+	check(main.hud.seed_text == "Seed snowman 7", "the same seed")

@@ -59,7 +59,37 @@ static func to_dict(g: Game) -> Dictionary:
 	var last := {}
 	for k in g.last:
 		last[str(k)] = g.last[k]
-	return {"v": VERSION, "done": g.done, "ended": g.ended, "island": g.island, "species_seed": g.species_seed, "last": last, "made": g.made, "final": g.final}
+	var pebbles: Array = []
+	for e in g.pebbles:
+		var d := _row_to_dict(e.get("row", {}))
+		d.merge({"name": e.get("name", ""), "species_seed": e.get("species_seed", ""), "key": e.get("key", ""), "balls": e.get("balls", []), "places": e.get("places", {}), "clay": e.get("clay", 0)})
+		pebbles.append(d)
+	return {"v": VERSION, "done": g.done, "ended": g.ended, "island": g.island, "species_seed": g.species_seed, "last": last, "made": g.made, "final": g.final,
+		"loose": _row_to_dict(g.loose_row), "pebbles": pebbles}
+
+
+## What a loose row needs to be built again: the word, the attempt, the starter and the natives. The dials are worked out from the word.
+static func _row_to_dict(row: Dictionary) -> Dictionary:
+	if row.is_empty():
+		return {}
+	return {"seed": row.get("seed", ""), "attempt": row.get("attempt", 0), "starter": row.get("starter", 0), "natives": row.get("natives", [0, 0])}
+
+
+## A loose row from whatever the file holds: the dials are not read, they come from Loose.dials. {} if there is no usable word.
+static func _row_from(v: Variant) -> Dictionary:
+	if not (v is Dictionary) or not ((v as Dictionary).get("seed", null) is String):
+		return {}
+	var word := Loose.clean(v.seed)
+	if word == "":
+		return {}
+	var starter := _int(v.get("starter", 0)) & 63
+	if Build.of(starter).clay() > Loose.CLAY:
+		starter = 0
+	var natives: Array = [0, 0]
+	var n: Variant = v.get("natives", [])
+	if n is Array and (n as Array).size() == 2:
+		natives = [_int(n[0]) & 63, _int(n[1]) & 63]
+	return Loose.row_from(word, clampi(_int(v.get("attempt", 0)), 0, Loose.MAX_TRIES), starter, natives)
 
 
 ## Anything goes in; a legal Game comes out. JSON gives floats for every number, so each is cast.
@@ -69,24 +99,25 @@ static func from_dict(d: Dictionary) -> Game:
 	g.ended = bool(d.get("ended", false)) if d.get("ended", false) is bool else false
 	if g.ended and g.done < 5:
 		g.ended = false
-	g.island = clampi(_int(d.get("island", 0)), 0, 4)
+	g.loose_row = _row_from(d.get("loose", {}))
+	g.island = clampi(_int(d.get("island", 0)), 0, 5 if not g.loose_row.is_empty() else 4)
 	g.species_seed = d.get("species_seed", "") if d.get("species_seed", "") is String else ""
 	var last: Variant = d.get("last", {})
 	if last is Dictionary:
 		for k in last:
 			var i := _int(k)
-			if i < 0 or i > 4 or not (last[k] is Dictionary):
+			if i < 0 or i > 5 or not (last[k] is Dictionary) or (i == 5 and g.loose_row.is_empty()):
 				continue
 			var e: Dictionary = last[k]
-			var b := _clean_build(str(e.get("key", "")), i)
+			var b := _clean_build(str(e.get("key", "")), i, int(g.loose_row.get("starter", 0)))
 			g.last[i] = {"key": b.key(), "balls": _balls(e.get("balls", [])), "places": _places(e.get("places", {}))}
 	var made: Variant = d.get("made", [])
 	if made is Array:
 		for e in made:
 			if not (e is Dictionary) or not (e.get("seed", null) is String) or not (e.get("key", null) is String):
 				continue
-			var i := clampi(_int(e.get("island", 0)), 0, 4)
-			var b := _clean_build(e.key, i)
+			var i := clampi(_int(e.get("island", 0)), 0, 5)
+			var b := _clean_build(e.key, i, int(g.loose_row.get("starter", 0)))
 			g.made.append({
 				"seed": e.seed, "name": e.get("name", "") if e.get("name", "") is String else "", "key": b.key(),
 				"balls": _balls(e.get("balls", [])), "places": _places(e.get("places", {})), "island": i,
@@ -94,14 +125,44 @@ static func from_dict(d: Dictionary) -> Game:
 	var fin: Variant = d.get("final", {})
 	if fin is Dictionary and fin.get("seed", null) is String:
 		g.final = {"seed": fin.seed, "name": fin.get("name", "") if fin.get("name", "") is String else ""}
+	var pebbles: Variant = d.get("pebbles", [])
+	if pebbles is Array:
+		for e in (pebbles as Array).slice(maxi(0, (pebbles as Array).size() - 4 * Game.PEBBLES)):
+			var p := _pebble(e)
+			if not p.is_empty():
+				g.add_pebble(p)
 	g.trim()
 	return g
 
 
+## One pebble from a file, or {} if it is not usable. A build that does not fit the loose clay is dropped, not repaired:
+## a pebble is a win and the changed build might not be one.
+static func _pebble(e: Variant) -> Dictionary:
+	if not (e is Dictionary):
+		return {}
+	var row := _row_from(e)
+	if row.is_empty() or not (e.get("key", null) is String) or (e.key as String).split(" ").size() != 3:
+		return {}
+	var b := Build.from_key(e.key)
+	b = Build.of(b.mask, b.form, b.size)
+	if b.clay() > Loose.CLAY:
+		return {}
+	return {"seed": row.seed, "row": row, "name": _text(e.get("name", "")), "species_seed": _text(e.get("species_seed", "")),
+		"key": b.key(), "balls": _balls(e.get("balls", [])), "places": _places(e.get("places", {})), "clay": b.clay()}
+
+
+static func _text(v: Variant) -> String:
+	return (v as String).left(40) if v is String else ""
+
+
 ## Parts not owned are taken off, a build over the clay limit falls back to the starter.
-static func _clean_build(key: String, i: int) -> Build:
-	var c := Campaign.ISLANDS[i]
+## `loose_starter` is the fallback on island 5, which is always owned 63, taken 0 and Loose.CLAY of clay.
+static func _clean_build(key: String, i: int, loose_starter := 0) -> Build:
 	var b := Build.from_key(key)
+	if i >= Loose.INDEX:
+		b = Build.of(b.mask, b.form, b.size)
+		return b if b.clay() <= Loose.CLAY else Build.of(loose_starter)
+	var c := Campaign.ISLANDS[i]
 	b = Build.of(b.mask & Campaign.wearable(i), b.form, b.size)
 	if b.clay() > int(c.clay):
 		return Build.of(int(c.starter))

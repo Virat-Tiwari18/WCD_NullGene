@@ -2,9 +2,9 @@ class_name Main
 extends Node3D
 ## The whole game as a few states and one function that moves between them: go(state). Each state has an enter and a leave.
 ##   TITLE -> CREATE -> RUN -> RESULT -> (won, "Take it home") TABLE -> CREATE ...; after the fifth TABLE -> ENDING -> TABLE.
-## Everything about an island comes from Campaign.ISLANDS[i]; Game holds what the player has done; Save writes it.
+## Everything about an island comes from Campaign.at(i): ISLANDS[i], or the loose island's row for 5. Game holds what the player has done; Save writes it.
 ##
-## Public, for tests: start_island(i, arrive), go(state), do_release(), toggle_part(gene), do_reshape(), reroll(text), whistle(place),
+## Public, for tests: start_island(i, arrive), start_loose(row), go(state), do_release(), toggle_part(gene), do_reshape(), reroll(text), whistle(place),
 ##   step(dt), settle(seconds), run_until(state), settings, table, title, ending, natives.
 ## Signals: state_changed, released, result_ready, island_won.
 ## Hooks: handlers[state] = {"enter": Callable, "leave": Callable} for states added from outside; on_win Callable.
@@ -61,6 +61,9 @@ var runs := 0
 var gift := 0                            # the part mask that came home with the last new piece
 
 var _built_index := -1
+var _built_loose := ""                   # word and attempt of the loose island that is built
+var _search: Loose.Search                # a loose island being worked out
+var _pebble_fresh := -1                  # pebble that comes down as the table opens
 var _why_id := -1
 var _why_box: Array = [null]
 var _prev_why: Explain
@@ -148,6 +151,8 @@ func _load_game() -> void:
 		var g := Save.new(save_path).load_game()
 		if g != null:
 			game = g
+			if not game.loose_row.is_empty():
+				Campaign.loose = game.loose_row
 	first_run = game.made.is_empty() and game.done == 0
 
 
@@ -211,8 +216,10 @@ func _leave(s: int, next := -1) -> void:
 			view.set_wind(0.0)
 			view.set_gaze(0.0, false)
 		S.TABLE:
+			_cancel_search()
 			if table:
 				table.input_enabled = false
+				table.close_seed_line()
 				table.say("")
 				table.hide_gift()
 				table.clear_residents()
@@ -231,6 +238,7 @@ func _show_world(island_mode: bool, table_mode: bool) -> void:
 		table.visible = table_mode
 		table.input_enabled = false
 	studio.rig.locked = not island_mode
+	studio.small_things(table_mode)
 
 
 func _clear_hud() -> void:
@@ -303,8 +311,11 @@ func _start_over() -> void:
 	if save_path != "":
 		if FileAccess.file_exists(save_path):
 			DirAccess.remove_absolute(save_path)
+	_cancel_search()
 	game = Game.new()
+	Campaign.loose = {}
 	_built_index = -1
+	_built_loose = ""
 	runs = 0
 	first_run = true
 	won = false
@@ -335,7 +346,7 @@ func _to_title() -> void:
 ## Arrive on island i: same species, its own clay, the last build or the starter. Goes to CREATE.
 ## `arrive`: coming from the table to a fresh island: the part that came home last is pressed on while the player watches.
 func start_island(i: int, arrive := false) -> void:
-	i = clampi(i, 0, 4)
+	i = clampi(i, 0, Loose.INDEX)
 	game.island = i
 	island_index = i
 	isl = Campaign.island(i, tuning)
@@ -344,10 +355,12 @@ func start_island(i: int, arrive := false) -> void:
 	elif game.species_seed == "":
 		game.species_seed = str(randi() % 9000 + 1000)
 	looks = Looks.roll(game.species_seed)
-	if _built_index != i:
+	var loose_key := "%s:%d" % [isl.seed_text, int(Campaign.at(i).get("attempt", 0))] if i == Loose.INDEX else ""
+	if _built_index != i or _built_loose != loose_key:
 		view.build(isl)
 		run.clear_outlines()
 		_built_index = i
+		_built_loose = loose_key
 		view.reveal(isl.nest, 5.0)
 		_make_natives()
 	var b := game.build_for(i)
@@ -356,7 +369,7 @@ func start_island(i: int, arrive := false) -> void:
 		balls = (game.last[i].balls as Array).duplicate()
 		looks.apply_places(game.last[i].places)
 	_arrive_gene = -1
-	if arrive and i > 0 and not game.last.has(i):
+	if arrive and i > 0 and i < Loose.INDEX and not game.last.has(i):
 		var brings := int(Campaign.ISLANDS[i - 1].brings)
 		if brings & b.mask != 0 and brings & Campaign.wearable(i) != 0:
 			b = Build.of(b.mask & ~brings, b.form, b.size)
@@ -370,6 +383,16 @@ func start_island(i: int, arrive := false) -> void:
 		go(S.CREATE)
 
 
+## Go to the loose island of `row` (see Loose.entry). `from` is a pebble to play again: its build and species are put on.
+func start_loose(row: Dictionary, from := {}) -> void:
+	game.set_loose(row)
+	if not from.is_empty():
+		game.last[Loose.INDEX] = {"key": str(from.key), "balls": (from.balls as Array).duplicate(), "places": (from.get("places", {}) as Dictionary).duplicate(true)}
+		if str(from.get("species_seed", "")) != "":
+			game.species_seed = str(from.species_seed)
+	start_island(Loose.INDEX)
+
+
 func _make_natives() -> void:
 	if natives:
 		natives.queue_free()
@@ -379,20 +402,20 @@ func _make_natives() -> void:
 	natives = Natives.new()
 	natives.name = "Natives"
 	add_child(natives)
-	natives.setup(view, isl, looks, tuning)
+	natives.setup(view, isl, looks, tuning, Campaign.at(island_index).natives)
 	natives.start()
 
 
 func _enter_create() -> void:
 	_show_world(true, false)
 	Sfx.level("music_table", -16.0)
-	hud.seed_text = "Seed " + str(Campaign.ISLANDS[island_index].seed)
+	hud.seed_text = "Seed " + str(Campaign.at(island_index).seed)
 	hud.lines = []
 	hud.lines_alpha = 0.0
 	hud.button = ""
 	hud.running = false
 	hud.show_whistle = false
-	var c := Campaign.ISLANDS[island_index]
+	var c := Campaign.at(island_index)
 	var b: Array[Vector4] = []
 	for k in 4:
 		if balls.size() == 16:
@@ -437,6 +460,9 @@ func _enter_result() -> void:
 	if won and island_index == game.done and game.done < 5:
 		gift = game.win()
 		_table_fresh = island_index
+	elif won and island_index == Loose.INDEX:
+		_pebble_fresh = game.add_pebble({"seed": str(Campaign.loose.seed), "row": Campaign.loose.duplicate(true), "name": looks.name,
+			"species_seed": looks.seed_text, "key": build.key(), "balls": balls.duplicate(), "places": places.duplicate(true), "clay": build.clay()})
 	hud.lines = lines
 	hud.lines_alpha = 0.0
 	hud.running = false
@@ -571,6 +597,7 @@ func _ensure_table() -> void:
 	table.done = game.done
 	add_child(table)
 	table.clicked.connect(_on_table_clicked)
+	table.word_entered.connect(_on_word)
 	table.set_less_motion(less_motion)
 	table.visible = false
 	table.input_enabled = false
@@ -581,21 +608,28 @@ func _enter_table() -> void:
 	_show_world(false, true)
 	_clear_hud()
 	var fresh := _table_fresh
+	var fresh_pebble := _pebble_fresh if game.ended else -1
 	_table_fresh = -1
+	_pebble_fresh = -1
 	table.set_less_motion(less_motion)
 	table.build(game.done - 1 if fresh >= 0 else game.done)
 	table.set_labels(game.made)
 	table.set_residents(game.made)
+	table.ended = game.ended
 	if game.ended:
 		table.set_ending_ball(_final_entry())
+		table.set_pebbles(game.pebbles, fresh_pebble)
 	else:
 		table.set_ending_ball({})
+		table.set_pebbles([])
 		table.round_back()
 	table.frame_table(studio.rig, 0.0)
 	Sfx.level("music_table", -16.0)
-	table.input_enabled = fresh < 0
+	table.input_enabled = fresh < 0 and fresh_pebble < 0
 	if fresh >= 0:
 		_set_in_piece(fresh, _epoch)
+	elif fresh_pebble >= 0:
+		_set_in_pebble(fresh_pebble, _epoch)
 
 
 func _final_entry() -> Dictionary:
@@ -620,8 +654,33 @@ func _set_in_piece(i: int, ep: int) -> void:
 			_start_ending()
 
 
+## A loose island's pebble comes down into its place and the table says there is room for more.
+func _set_in_pebble(k: int, ep: int) -> void:
+	if not await _wait(0.5, ep):
+		return
+	table.set_pebble_in(k)
+	if not await _wait(0.0 if less_motion else 1.25, ep):
+		return
+	table.say("One more.", "Any word makes another.")
+	table.input_enabled = true
+
+
 func _on_table_clicked(i: int) -> void:
-	if state != S.TABLE or _fading:
+	if state != S.TABLE or _fading or _search != null:
+		return
+	if i == TableView.LOOSE:
+		if game.ended:
+			var r := RandomNumberGenerator.new()
+			r.randomize()
+			table.open_seed_line(Loose.word(r))
+		return
+	if i >= TableView.PEBBLE:
+		var k := i - TableView.PEBBLE
+		if game.ended and k < game.pebbles.size():
+			var e := game.pebbles[k]
+			table.input_enabled = false
+			_cut_camera = true
+			_fade(func() -> void: start_loose(e.row.duplicate(true), e), 0.7)
 		return
 	if i == TableView.ROUND:
 		if game.done >= 5 and not game.ended:
@@ -639,6 +698,36 @@ func _on_table_clicked(i: int) -> void:
 			return
 		_cut_camera = true
 		_fade(func() -> void: start_island(i, true), 0.5))
+
+
+## A word was typed on the table: work out its island on the workers, then go there.
+func _on_word(text: String) -> void:
+	var w := Loose.clean(text)
+	if state != S.TABLE or _fading or _search != null or w == "":
+		return
+	_search = Loose.Search.new()
+	_search.start(w)
+	table.input_enabled = false
+	table.say("Making an island from %s." % w)
+
+
+func _cancel_search() -> void:
+	if _search != null:
+		_search.cancel()
+		_search = null
+
+
+func _poll_search() -> void:
+	if _search == null or not _search.poll():
+		return
+	var row := _search.result
+	_search = null
+	_cut_camera = true
+	_fade(func() -> void: start_loose(row), 0.7)
+
+
+func _exit_tree() -> void:
+	_cancel_search()
 
 
 func _start_ending() -> void:
@@ -717,7 +806,7 @@ func _on_leave_answer(_leave: bool) -> void:
 func _unhandled_key_input(ev: InputEvent) -> void:
 	if not (ev is InputEventKey) or not ev.pressed or ev.echo:
 		return
-	if settings.is_open:
+	if settings.is_open or (table and table.seed_line_open()):
 		return
 	match ev.keycode:
 		KEY_ESCAPE:
@@ -746,7 +835,7 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 func _start_why() -> void:
 	_prev_why = why
 	_why_box = [null]
-	var starter := int(Campaign.ISLANDS[island_index].starter)
+	var starter := int(Campaign.at(island_index).starter)
 	_why_id = WorkerThreadPool.add_task(_why_job.bind(isl, rec, tuning, starter, _why_box), false, "why")
 	why = null
 
@@ -774,6 +863,7 @@ func peek_why() -> Explain:
 # ------------------------------------------------------------------------------------------------ time
 
 func _process(delta: float) -> void:
+	_poll_search()
 	if manual_time:
 		return
 	step(delta * time_scale)

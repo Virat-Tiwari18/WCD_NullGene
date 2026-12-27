@@ -13,11 +13,22 @@ const ISLANDS: Array[Dictionary] = [
 ]
 
 
+## The row of the loose island (index 5), set by whoever starts one. Same keys as an ISLANDS row, plus "attempt".
+static var loose: Dictionary = {}
+
+
+## The row of island i: ISLANDS[i] for 0..4, the loose island's row for 5. Anything else is clamped.
+static func at(i: int) -> Dictionary:
+	if i >= Loose.INDEX and not loose.is_empty():
+		return loose
+	return ISLANDS[clampi(i, 0, ISLANDS.size() - 1)]
+
+
 static func island(i: int, t: Tuning) -> Island:
-	var c := ISLANDS[i]
+	var c := at(i)
 	return Island.make(c.seed, c.wind, c.water, c.slope, c.watcher, t)
 
 
 ## Parts the player may wear here: owned, minus what the island has taken.
 static func wearable(i: int) -> int:
-	return int(ISLANDS[i].owned) & ~int(ISLANDS[i].taken)
+	return int(at(i).owned) & ~int(at(i).taken)

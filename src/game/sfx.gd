@@ -10,12 +10,17 @@ extends Node
 const FADE_DB_PER_S := 40.0 / 1.5
 const LIMITS := {"sfx_step": 1.0 / 6.0, "sfx_glug": 1.0 / 3.0, "sfx_splat": 1.0 / 3.0, "sfx_lock": 2.0}
 const MUSIC := ["music_table"]
+## the files were made at different loudness: this brings the beds up to sit just under the effects (measured, not guessed)
+const TRIM := {"music_table": 7.0, "amb_table": 10.0}
+## the beds do not end on a beat, so each one fades into its own beginning over this many seconds
+const OVERLAP := {"music_table": 4.0, "amb_table": 2.5}
 
 static var _node: Sfx
 static var _streams := {}
 static var _pool: Array[AudioStreamPlayer] = []
 static var _next := 0
 static var _loops := {}
+static var _old := {}                  # bed name -> the player that is fading out under the new one
 static var _target := {}               # bed name -> wanted dB (before the player's level)
 static var _current := {}              # bed name -> dB now
 static var _last := {}                 # one-shot name -> time of the last play
@@ -38,6 +43,7 @@ static func _inst() -> Sfx:
 		tree.root.add_child.call_deferred(_node)
 		_pool.clear()
 		_loops.clear()
+		_old.clear()
 		for i in 12:
 			var p := AudioStreamPlayer.new()
 			_node.add_child(p)
@@ -105,6 +111,7 @@ static func loop(name: String, on: bool, volume_db := -12.0) -> void:
 		var q: AudioStreamPlayer = _loops[name]
 		if is_instance_valid(q):
 			q.queue_free()
+		_drop_old(name)
 		_loops.erase(name)
 		_target.erase(name)
 		_current.erase(name)
@@ -121,11 +128,7 @@ static func level(name: String, db: float, seconds := 1.5) -> void:
 		if s == null:
 			_current[name] = db
 			return
-		var p := AudioStreamPlayer.new()
-		p.stream = s
-		p.volume_db = -80.0
-		p.finished.connect(p.play)
-		_node.add_child(p)
+		var p := _bed_player(s)
 		_loops[name] = p
 		_current[name] = -60.0 if seconds > 0.0 else db
 		if p.is_inside_tree():
@@ -135,6 +138,43 @@ static func level(name: String, db: float, seconds := 1.5) -> void:
 	if seconds <= 0.0:
 		_current[name] = db
 	_apply_bed(name)
+
+
+static func _bed_player(s: AudioStream) -> AudioStreamPlayer:
+	var p := AudioStreamPlayer.new()
+	p.stream = s
+	p.volume_db = -80.0
+	p.finished.connect(p.play)          # only if the overlap was missed, after a long stall
+	_node.add_child(p)
+	return p
+
+
+static func _drop_old(name: String) -> void:
+	if _old.has(name):
+		if is_instance_valid(_old[name]):
+			_old[name].queue_free()
+		_old.erase(name)
+
+
+## How far the new player of a bed has come in, 0..1. Equal power: `sin` of it for the new one, `cos` for the old one.
+static func overlap_at(position: float, seconds: float) -> float:
+	return clampf(position / maxf(seconds, 0.01), 0.0, 1.0)
+
+
+## Near its end a bed starts again on a second player, and the two cross over.
+static func _overlap(name: String) -> void:
+	var p: AudioStreamPlayer = _loops.get(name, null)
+	if p == null or not is_instance_valid(p) or not p.playing:
+		return
+	var long := float(OVERLAP.get(name, 0.0))
+	if _old.has(name):
+		if p.get_playback_position() >= long:
+			_drop_old(name)
+	elif p.get_playback_position() >= p.stream.get_length() - long:
+		var next := _bed_player(p.stream)
+		_old[name] = p
+		_loops[name] = next
+		next.play()
 
 
 static func duck(db := -6.0, seconds := 1.2) -> void:
@@ -151,7 +191,13 @@ static func _apply_bed(name: String) -> void:
 	if p == null or not is_instance_valid(p):
 		return
 	var duck_part := _duck_now if name in MUSIC else 0.0
-	p.volume_db = maxf(float(_current.get(name, -60.0)) + duck_part + _bed_user_db(name), -80.0)
+	var db := float(_current.get(name, -60.0)) + float(TRIM.get(name, 0.0)) + duck_part + _bed_user_db(name)
+	var old: AudioStreamPlayer = _old.get(name, null)
+	if old and is_instance_valid(old):
+		var k := overlap_at(p.get_playback_position(), float(OVERLAP.get(name, 0.0))) * PI * 0.5
+		old.volume_db = maxf(db + linear_to_db(maxf(cos(k), 0.0001)), -80.0)
+		db += linear_to_db(maxf(sin(k), 0.0001))
+	p.volume_db = maxf(db, -80.0)
 
 
 func _process(delta: float) -> void:
@@ -162,4 +208,5 @@ func _process(delta: float) -> void:
 		var cur: float = _current.get(bed, -60.0)
 		cur = move_toward(cur, float(_target[bed]), FADE_DB_PER_S * delta)
 		_current[bed] = cur
+		_overlap(bed)
 		_apply_bed(bed)

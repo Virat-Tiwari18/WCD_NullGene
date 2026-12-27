@@ -1,6 +1,7 @@
 extends Node
 ## Frame time and video memory in the two heaviest scenes of the real game: island 5 with fourteen animals running and four natives
-## standing about, and the ending with twelve different species in the ring.
+## standing about, the ending with twelve different species in the ring,
+## and the finished table with five species on the pieces and twelve on pebbles.
 ## 5 s at the 60 fps cap, then 5 s with no cap, each. Passes at 60 fps and under 700 MB.
 ##   python tools/gpu_run.py --timeout 150 -- res://tests/perf_game.tscn
 var main: Main
@@ -21,6 +22,7 @@ func _ready() -> void:
 	await frames(3)
 	await island5()
 	await ending12()
+	await full_table()
 	print("PERF ", "ok" if bad == 0 else "FAILED %d" % bad)
 	get_tree().quit(bad)
 
@@ -111,3 +113,16 @@ func ending12() -> void:
 	await get_tree().create_timer(2.5).timeout
 	print("ending: %d species in the ring" % main.ending._actors.size())
 	await measure("ending, 12 species", 5.0)
+
+
+func full_table() -> void:
+	main.game.ended = true
+	main.game.final = {"seed": "perf0", "name": "Perf 0"}
+	main.game.pebbles.clear()
+	for i in 12:
+		var row := Loose.row_from("perf %d" % i, 0, 3, [1, 3])
+		main.game.pebbles.append({"seed": row.seed, "row": row, "name": "P", "species_seed": "peb%d" % i, "key": "%d 000000 0,0,0" % [3, 1, 10, 11, 35, 5, 7, 63, 9, 12, 17, 33][i], "balls": [], "places": {}, "clay": 5})
+	main.go(Main.S.TABLE)
+	await get_tree().create_timer(1.5).timeout
+	print("table: %d pebbles" % main.table.pebble_count())
+	await measure("table, 17 species", 5.0)
