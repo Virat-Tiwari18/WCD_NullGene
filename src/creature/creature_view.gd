@@ -18,6 +18,7 @@ signal kicked(kind: String)                 # "pull" or "press": the owner plays
 
 var build: Build
 var looks: Looks
+const PUPIL_COS := 0.84                  # cosine of the pupil edge (about 33 degrees)
 var kit: SpeciesKit
 var field: BodyField
 var detail := Detail.HERD
@@ -61,6 +62,7 @@ var _blink_t := 0.0
 var _blink_next := 3.0
 var _glance_t := 0.0
 var _glance := Vector3(0, 0, -1)
+var look_range := 24.0                  # degrees the pupil may leave the camera direction (showcase creature only)
 var _look_world := Vector3.INF
 var _look_age := 9.0
 var _look_cur: Array[Vector3] = [Vector3(0, 0, -1), Vector3(0, 0, -1)]
@@ -712,12 +714,22 @@ func _apply_parts(dt: float, time: float, kind: String, wind: float, lid_state: 
 				goal = ((body.global_transform.affine_inverse() * _look_world) - pos).normalized()
 			elif _moving > 0.5:
 				goal = Vector3(0.0, 0.05, -1.0).normalized()
-			if goal.angle_to(front) > deg_to_rad(60.0):
+			var cam := get_viewport().get_camera_3d() if detail == Detail.STAR and is_inside_tree() else null
+			if cam != null:
+				# showcase creature: the pupil stays on the part of the eye the camera can see, and rests on the player
+				var cdir := ((body.global_transform.affine_inverse() * cam.global_position) - pos).normalized()
+				if _look_age >= 0.4 or not _look_world.is_finite():
+					goal = cdir
+				var lim := deg_to_rad(look_range)
+				var ang := goal.angle_to(cdir)
+				if ang > lim:
+					goal = cdir.slerp(goal, lim / ang)
+			elif goal.angle_to(front) > deg_to_rad(60.0):
 				goal = front.slerp(goal, deg_to_rad(60.0) / goal.angle_to(front))
 			_look_cur[i] = _look_cur[i].lerp(goal, 1.0 - exp(-dt * 14.0)).normalized()
 			var lc := _look_cur[i]
 			_eye_mi[i].transform = Transform3D(Basis.from_scale(Vector3.ONE * r), pos)
-			_eye_mi[i].set_instance_shader_parameter("look", Vector4(lc.x, lc.y, lc.z, 0.885))
+			_eye_mi[i].set_instance_shader_parameter("look", Vector4(lc.x, lc.y, lc.z, PUPIL_COS))
 			var n: Vector3 = E.n
 			var face := Vector3(n.x * 0.5, 0.0, -1.0)
 			var yaw := atan2(-face.x, -face.z)

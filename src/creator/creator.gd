@@ -11,6 +11,8 @@ signal asked_leave
 const WARM := Color("FFC36B")
 const NAMES: Array[String] = ["Eyes", "Legs", "Shell", "Fins", "Spikes", "Antennae"]
 const DRAG_PX := 6.0
+const GAIN := 1.5                        # metres of ball per metre of mouse: a 150 px drag changes the silhouette clearly
+const GAIN_W := 1.2
 const NO_CLAY := "No clay left. Take something off first."
 const HEAP: Array[Vector3] = [
 	Vector3(0, 0, 0), Vector3(0.27, 0, 0), Vector3(-0.27, 0, 0), Vector3(0.13, 0, 0.24), Vector3(-0.13, 0, 0.24), Vector3(0.13, 0, -0.24), Vector3(-0.13, 0, -0.24),
@@ -57,6 +59,11 @@ var _kb_bead := -1
 var _hint_hold := 0.0
 var _mouse := Vector2(960, 540)
 var _glow_gene := -1
+var _mouse_t := -99.0
+var _dish: MeshInstance3D
+var _nest_hidden: Node3D
+var _spot := Vector3.ZERO
+var _intro_gen := 0
 
 
 func _ready() -> void:
@@ -83,6 +90,7 @@ func open(p_build: Build, p_looks: Looks, p_owned: int, p_taken: int, p_cap: int
 		_want.append(b)
 	_make_view()
 	_make_heap()
+	_make_dish()
 	active = true
 	if hud:
 		hud.body_cover = Callable(self, "_over_body")
@@ -103,11 +111,13 @@ func close() -> void:
 	if _heap_root:
 		_heap_root.queue_free()
 		_heap_root = null
+		_drop_dish()
 	_heap.clear()
 	if hud:
 		hud.ghosts = []
 		hud.hint = ""
 		hud.hint_bead = -1
+		hud.clay_line = ""
 		hud.show_creator = false
 
 
@@ -119,6 +129,7 @@ func _make_view() -> void:
 	view.setup(build, looks, CreatureView.Detail.STAR)
 	var rgt := Vector3(cos(deg_to_rad(cam_yaw)), 0.0, -sin(deg_to_rad(cam_yaw)))
 	var spot := base - rgt * 0.5
+	_spot = spot
 	view.position = Vector3(spot.x, _ground_at(spot), spot.z)
 	view.rotation.y = deg_to_rad(cam_yaw) + PI + 0.62
 	view.kicked.connect(_on_kicked)
@@ -151,24 +162,25 @@ func _make_heap() -> void:
 	add_child(_heap_root)
 	var right := Vector3(cos(deg_to_rad(cam_yaw)), 0.0, -sin(deg_to_rad(cam_yaw)))
 	var toward := Vector3(sin(deg_to_rad(cam_yaw)), 0.0, cos(deg_to_rad(cam_yaw)))
-	var c := base + right * 0.75 - toward * 0.55
+	# the free clay lies on the ground in front of the nest and to the right, where nothing hides it
+	var c := _spot + right * 1.75 + toward * 0.75
 	var gy := _ground_at(c)
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.90, 0.87, 0.82)
-	mat.roughness = 1.0
+	mat.albedo_color = Color(0.93, 0.90, 0.85)
+	mat.roughness = 0.95
 	var mesh := SphereMesh.new()
-	mesh.radius = 0.13
-	mesh.height = 0.26
-	mesh.radial_segments = 20
-	mesh.rings = 10
+	mesh.radius = 0.15
+	mesh.height = 0.30
+	mesh.radial_segments = 24
+	mesh.rings = 12
 	_heap.clear()
 	_heap_k.clear()
 	for i in HEAP.size():
 		var m := MeshInstance3D.new()
 		m.mesh = mesh
 		m.material_override = mat
-		var o := HEAP[i]
-		m.position = Vector3(c.x + o.x * cos(0.6) - o.z * sin(0.6), gy + 0.12 + o.y * 0.2, c.z + o.x * sin(0.6) + o.z * cos(0.6))
+		var o := HEAP[i] * 1.12
+		m.position = Vector3(c.x + o.x * cos(0.6) - o.z * sin(0.6), gy + 0.14 + o.y * 0.22, c.z + o.x * sin(0.6) + o.z * cos(0.6))
 		_heap_root.add_child(m)
 		_heap.append(m)
 		_heap_k.append(1.0 if i < clay_left() else 0.0)
@@ -176,12 +188,71 @@ func _make_heap() -> void:
 		m.visible = _heap_k[i] > 0.01
 
 
+## A low, smooth dish of clay round the creature's feet. The island's own nest bowl is hidden while the creator is open:
+## its rim was higher than the legs.
+func _make_dish() -> void:
+	var nest := get_tree().root.find_child("Nest", true, false) if is_inside_tree() else null
+	if nest is Node3D:
+		_nest_hidden = nest
+		_nest_hidden.visible = false
+	var prof: Array[Vector2] = [Vector2(0.0, 0.012), Vector2(0.6, 0.012), Vector2(0.86, 0.03), Vector2(1.0, 0.075), Vector2(1.09, 0.112), Vector2(1.17, 0.12),
+		Vector2(1.25, 0.095), Vector2(1.32, 0.05), Vector2(1.38, 0.0), Vector2(1.42, -0.04)]
+	for k in prof.size():
+		prof[k].x *= 0.86
+	var seg := 72
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(0)
+	for k in prof.size() - 1:
+		for i in seg:
+			var a0 := TAU * i / seg
+			var a1 := TAU * (i + 1) / seg
+			var p00 := Vector3(cos(a0) * prof[k].x, prof[k].y, sin(a0) * prof[k].x)
+			var p01 := Vector3(cos(a1) * prof[k].x, prof[k].y, sin(a1) * prof[k].x)
+			var p10 := Vector3(cos(a0) * prof[k + 1].x, prof[k + 1].y, sin(a0) * prof[k + 1].x)
+			var p11 := Vector3(cos(a1) * prof[k + 1].x, prof[k + 1].y, sin(a1) * prof[k + 1].x)
+			for v in [p00, p11, p10, p00, p01, p11]:
+				st.add_vertex(v)
+	st.generate_normals()
+	_dish = MeshInstance3D.new()
+	_dish.mesh = st.commit()
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.94, 0.86, 0.74).lerp(looks.second, 0.28)
+	mat.roughness = 0.92
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_dish.material_override = mat
+	_dish.position = Vector3(_spot.x, _ground_at(_spot), _spot.z)
+	add_child(_dish)
+
+
+func _drop_dish() -> void:
+	if _dish:
+		_dish.queue_free()
+		_dish = null
+	if _nest_hidden and is_instance_valid(_nest_hidden):
+		_nest_hidden.visible = true
+	_nest_hidden = null
+
+
+## The camera. First start: it opens on the blank island and the dashed outline of the missing piece, then glides back
+## to the creature in 2.6 s. Otherwise it stands in front of the creature, high enough to see the feet over the rim.
 func frame_camera(time := 0.8) -> void:
 	if rig == null:
 		return
+	_intro_gen += 1
 	var right := Vector3(cos(deg_to_rad(cam_yaw)), 0.0, -sin(deg_to_rad(cam_yaw)))
-	var centre := Vector3(base.x, _ground_at(base) + 0.6, base.z) + right * 0.1
-	rig.frame(centre, 5.6, cam_yaw, 27.0, time)
+	var centre := Vector3(_spot.x, _ground_at(_spot) + 0.22, _spot.z) + right * 0.15
+	var outline: Node3D = get_tree().root.find_child("GoalOutline", true, false) as Node3D if is_inside_tree() else null
+	if simple and outline != null and time <= 0.0:
+		var gen := _intro_gen
+		var far := outline.global_position
+		var mid := Vector3(far.x, far.y, far.z).lerp(Vector3(_spot.x, far.y, _spot.z), 0.25)
+		rig.frame(mid, 26.0, cam_yaw, 33.0, 0.0)
+		get_tree().create_timer(0.9).timeout.connect(func() -> void:
+			if gen == _intro_gen and active:
+				rig.frame(centre, 6.2, cam_yaw, 30.0, 2.6))
+		return
+	rig.frame(centre, 6.2, cam_yaw, 30.0, time)
 
 
 # ---------------------------------------------------------------------------------------------- numbers
@@ -242,7 +313,7 @@ func places() -> Dictionary:
 ## The part change as one line: "Legs: slower, catches less wind, gives back 3 clay".
 func part_hint(g: int, on: bool) -> String:
 	if on and clay_left() < Tuning.CLAY[g]:
-		return NO_CLAY
+		return "%s: needs %d clay, %s" % [NAMES[g], Tuning.CLAY[g], "none left" if clay_left() <= 0 else "%d left" % clay_left()]
 	var now := species()
 	var after := species(_with(g, on))
 	var change := Traits.change(now, after, tuning)
@@ -370,15 +441,15 @@ func mould(ball: int, d: Vector3, sym := true) -> void:
 	var cand := _want.duplicate()
 	var b := (cand[ball] as Vector4)
 	var hx := 1.0
-	b.x += d.y * 0.9
-	b.y += d.z * 0.9
-	b.w += d.x * hx * 0.6 / maxf(b.z, 0.1)
+	b.x += d.y * GAIN
+	b.y += d.z * GAIN
+	b.w += d.x * hx * GAIN_W / maxf(b.z, 0.1)
 	cand[ball] = b
 	for k in [ball - 1, ball + 1]:
 		if k >= 0 and k < 4:
 			var nb := (cand[k] as Vector4)
-			nb.x += d.y * 0.9 * 0.35
-			nb.y += d.z * 0.9 * 0.35
+			nb.x += d.y * GAIN * 0.5
+			nb.y += d.z * GAIN * 0.5
 			cand[k] = nb
 	_set_wanted(cand)
 
@@ -519,8 +590,12 @@ func step(delta: float) -> void:
 func _look() -> void:
 	var cam := rig.camera
 	if focus_gene >= 0:
+		view.look_range = 40.0
 		view.look_at_point(view.body.global_transform * _focus_point(focus_gene))
 		return
+	view.look_range = 24.0
+	if _time - _mouse_t > 2.5:
+		return                                    # nobody is moving the cursor: it looks at the player
 	var o := cam.project_ray_origin(_mouse)
 	var d := cam.project_ray_normal(_mouse)
 	view.look_at_point(o + d * o.distance_to(view.global_position))
@@ -651,6 +726,7 @@ func _sync_hud() -> void:
 	hud.show_beads = not simple
 	hud.show_attr = not simple
 	hud.show_release = true
+	hud.clay_line = "" if simple else (("%d clay left" % clay_left()) if clay_left() > 0 else "No clay left")
 	hud.release_label = "Release"
 	hud.species_name = looks.name if not simple else ""
 	hud.bead_colour = looks.base
@@ -749,6 +825,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 		return
 	if ev is InputEventMouseMotion:
 		_mouse = ev.position
+		_mouse_t = _time
 		_motion(ev.position)
 	elif ev is InputEventMouseButton:
 		var mb := ev as InputEventMouseButton

@@ -26,6 +26,8 @@ const SECOND: Array[Color] = [Color(0.42, 0.78, 0.72), Color(0.88, 0.60, 0.16), 
 const SHADERS := "res://src/creature/shaders/"
 const MODELS := "res://assets/models/island/"
 const FRAME_SIZE := 8.2
+const BALL_FIT := 1.15              # the bare ball in the round gap: its radius is then just under the hole's
+const BALL_SUNK := -0.12            # and half of it sits below the table top
 
 var done := 0                       # pieces set in, 0..5
 var hover := -1
@@ -38,6 +40,7 @@ var _pieces: Array = [null, null, null, null, null]        # MeshInstance3D root
 var _gaps: Array = [null, null, null, null, null]          # MeshInstance3D of the dashed outlines
 var _round: MeshInstance3D
 var _gap_mats: Array = [null, null, null, null, null]
+var _cuts: Dictionary = {}                                 # i -> {"mesh", "mat"}: the cut between missing pieces i and i + 1, drawn once
 var _round_mat: ShaderMaterial
 var _lift: Array = [0.0, 0.0, 0.0, 0.0, 0.0]               # smooth hover lift per piece
 var _residents: Dictionary = {}                            # piece index -> CreatureView standing on it
@@ -54,6 +57,7 @@ var _tex: Texture2D
 var _font: Font
 var _mesh_cache := {}
 var _polys: Array = []
+var _probe: Camera3D
 
 
 func _ready() -> void:
@@ -100,23 +104,18 @@ func build(p_done: int) -> void:
 	for n in _pieces:
 		if n:
 			n.queue_free()
-	for n in _gaps:
-		if n:
-			n.queue_free()
+	_free_gaps()
 	if _round:
 		_round.queue_free()
 	clear_residents()
 	hide_gift()
 	_pieces = [null, null, null, null, null]
-	_gaps = [null, null, null, null, null]
-	_gap_mats = [null, null, null, null, null]
 	done = clampi(p_done, 0, 5)
 	for i in 5:
 		if i < done:
 			_pieces[i] = _make_piece(i)
-		else:
-			_make_gap(i)
 	_make_round()
+	_rebuild_gaps()
 	_refresh_gaps()
 
 
@@ -267,26 +266,96 @@ static func loop_length(loop: PackedVector2Array) -> float:
 	return t
 
 
-func _make_gap(i: int) -> void:
-	# the dashes sit a little inside the piece's footprint, so a neighbour's lip does not hide them
-	var inset := Geometry2D.offset_polygon(_polys[i], -0.05, Geometry2D.JOIN_ROUND)
-	var loop: PackedVector2Array = _polys[i]
-	var best := 0.0
-	for poly: PackedVector2Array in inset:
-		var l := loop_length(poly)
-		if l > best:
-			best = l
-			loop = poly
+func _free_gaps() -> void:
+	for n in _gaps:
+		if n:
+			n.queue_free()
+	for k in _cuts:
+		(_cuts[k].mesh as Node).queue_free()
+	_gaps = [null, null, null, null, null]
+	_gap_mats = [null, null, null, null, null]
+	_cuts = {}
+
+
+## The dashed outlines of every missing piece. A cut that two missing pieces share is drawn once (as its own line, on the
+## cut itself); the arc on the round gap is left to the round gap's own dashes. Edges next to a set piece sit 5 cm inside,
+## so that the neighbour's rolled lip does not hide them.
+func _rebuild_gaps() -> void:
+	_free_gaps()
+	for i in 5:
+		if _pieces[i] != null:
+			continue
+		var prev_missing: bool = _pieces[posmod(i - 1, 5)] == null
+		var next_missing: bool = _pieces[(i + 1) % 5] == null
+		var centre := TableShape.plan(i, 0.5, 0.5)
+		var path := PackedVector2Array()
+		if not prev_missing:
+			for k in 41:
+				path.append(_inward(TableShape.plan(i, 0.0, k / 40.0), centre))
+		for k in 61:
+			path.append(_inward(TableShape.plan(i, k / 60.0, 1.0), centre))
+		if not next_missing:
+			for k in 41:
+				path.append(_inward(TableShape.plan(i, 1.0, 1.0 - k / 40.0), centre))
+		_gaps[i] = _gap_line(path, "Gap%d" % i)
+		_gap_mats[i] = (_gaps[i] as MeshInstance3D).material_override
+		if next_missing:
+			var cut := PackedVector2Array()
+			for k in 41:
+				cut.append(TableShape.plan(i, 1.0, k / 40.0))
+			var mi := _gap_line(cut, "Cut%d" % i)
+			_cuts[i] = {"mesh": mi, "mat": mi.material_override}
+	_refresh_gaps()
+
+
+func _inward(p: Vector2, centre: Vector2) -> Vector2:
+	return p + (centre - p).normalized() * 0.05
+
+
+func _gap_line(path: PackedVector2Array, node_name: String) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
-	mi.name = "Gap%d" % i
-	mi.mesh = ribbon(loop, 0.045)
+	mi.name = node_name
+	mi.mesh = ribbon_open(path, 0.045)
 	mi.position.y = 0.012
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var m := _dash_material(best)
-	mi.material_override = m
+	var len := 0.0
+	for k in path.size() - 1:
+		len += path[k].distance_to(path[k + 1])
+	mi.material_override = _dash_material(len)
 	add_child(mi)
-	_gaps[i] = mi
-	_gap_mats[i] = m
+	return mi
+
+
+## Like `ribbon`, for a line that does not close.
+static func ribbon_open(path: PackedVector2Array, width: float) -> ArrayMesh:
+	var n := path.size()
+	var verts := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var idx := PackedInt32Array()
+	var s := 0.0
+	for k in n:
+		var a := path[maxi(k - 1, 0)]
+		var b := path[mini(k + 1, n - 1)]
+		var c := path[k]
+		var tg := (b - a).normalized()
+		var nm := Vector2(-tg.y, tg.x) * width * 0.5
+		if k > 0:
+			s += c.distance_to(path[k - 1])
+		verts.append(Vector3(c.x + nm.x, 0.0, c.y + nm.y))
+		verts.append(Vector3(c.x - nm.x, 0.0, c.y - nm.y))
+		uvs.append(Vector2(s, 0.0))
+		uvs.append(Vector2(s, 1.0))
+	for k in n - 1:
+		var q := k * 2
+		idx.append_array([q, q + 2, q + 1, q + 1, q + 2, q + 3])
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	arr[Mesh.ARRAY_TEX_UV] = uvs
+	arr[Mesh.ARRAY_INDEX] = idx
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return m
 
 
 func _make_round() -> void:
@@ -331,10 +400,10 @@ func set_ending_ball(entry: Dictionary, with_name := true) -> void:
 	e["key"] = "0 000000 0,0,0"
 	e["balls"] = BALL_FORM.duplicate()
 	var v := make_view(e)
-	v.scale = Vector3.ONE
+	v.scale = Vector3.ONE * BALL_FIT
 	add_child(v)
 	paint_bare(v)
-	v.position = Vector3(0.0, 0.0, 0.0)
+	v.position = Vector3(0.0, BALL_SUNK, 0.0)
 	_ball = v
 	_ball_entry = entry
 	_round_k = 0.0
@@ -404,6 +473,11 @@ func _refresh_gaps() -> void:
 		var lit := next or hover == i
 		m.set_shader_parameter("strength", 1.0 if lit else 0.35)
 		m.set_shader_parameter("speed", 0.0 if less_motion else (0.9 if (next or hover == i) else 0.0))
+	for k in _cuts:
+		var cm: ShaderMaterial = _cuts[k].mat
+		var lit_cut: bool = (k == done or (k + 1) % 5 == done) or hover == k or hover == (k + 1) % 5
+		cm.set_shader_parameter("strength", 1.0 if lit_cut else 0.35)
+		cm.set_shader_parameter("speed", 0.0 if less_motion else (0.9 if lit_cut else 0.0))
 	_round_mat.set_shader_parameter("strength", 0.85 * _round_k)
 	_round_mat.set_shader_parameter("speed", 0.0 if less_motion or hover != ROUND else 0.9)
 
@@ -574,14 +648,10 @@ func hide_gift() -> void:
 func set_in(i: int, time := 0.9) -> void:
 	if i < 0 or i > 4 or _pieces[i] != null:
 		return
-	if _gaps[i]:
-		_gaps[i].queue_free()
-		_gaps[i] = null
-		_gap_mats[i] = null
 	done = maxi(done, i + 1)
 	var p := _make_piece(i)
 	_pieces[i] = p
-	_refresh_gaps()
+	_rebuild_gaps()
 	if less_motion:
 		piece_landed.emit(i)
 		return
@@ -612,7 +682,75 @@ func _nudge_neighbours(i: int) -> void:
 
 ## Frame the whole table. `time` 0 cuts.
 func frame_table(rig: CameraRig, time := 0.8) -> void:
-	rig.frame(Vector3(-0.19, Studio.TABLE_Y + 0.1, 0.52), FRAME_SIZE, -20.0, 38.0, 0.0 if less_motion else time)
+	fit_view(rig, -20.0, 38.0, 70.0, 850.0, 1.0, 0.0 if less_motion else time)
+
+
+## Frame the whole table so that all of it, and `height` metres above its top, lies between screen rows `top` and `bottom`
+## (of 1080): the lines of text then sit on the empty studio and never on clay. `bias` shifts the middle sideways in metres.
+func fit_view(rig: CameraRig, yaw_deg: float, pitch_deg: float, top: float, bottom: float, height: float, time: float, centre_local := Vector3.ZERO, max_size := 12.0) -> void:
+	if _probe == null:
+		_probe = Camera3D.new()
+		_probe.fov = CameraRig.FOV
+		_probe.keep_aspect = Camera3D.KEEP_HEIGHT
+		_probe.current = false
+		add_child(_probe)
+	var vs := get_viewport().get_visible_rect().size
+	top *= vs.y / 1080.0
+	bottom *= vs.y / 1080.0
+	var pts: Array[Vector3] = []
+	for k in 32:
+		var a := TAU * k / 32.0
+		var r := TableShape.rim(a) + 0.15
+		pts.append(Vector3(cos(a) * r, 0.0, sin(a) * r))
+		pts.append(Vector3(cos(a) * r, TableShape.THICK + height, sin(a) * r))
+	var tilt := deg_to_rad(pitch_deg)
+	var ty := deg_to_rad(yaw_deg)
+	var dir := Vector3(cos(tilt) * sin(ty), sin(tilt), cos(tilt) * cos(ty))
+	var base_c := to_global(centre_local)
+	var best_size := max_size
+	var best_c := base_c
+	var size := 3.5
+	while size <= max_size:
+		var dist := rig.fit_distance(size)
+		var c := base_c
+		for _pass in 2:
+			_probe.global_position = c + dir * dist
+			_probe.look_at(c, Vector3.UP)
+			var lo := 1e9
+			var hi := -1e9
+			for q in pts:
+				var y := _probe.unproject_position(to_global(q)).y
+				lo = minf(lo, y)
+				hi = maxf(hi, y)
+			# move the target along the ground so the middle of the table lands in the middle of the band
+			var want := (top + bottom) * 0.5
+			var mid := (lo + hi) * 0.5
+			var o := _probe.project_ray_origin(Vector2(vs.x * 0.5, mid))
+			var n := _probe.project_ray_normal(Vector2(vs.x * 0.5, mid))
+			var o2 := _probe.project_ray_origin(Vector2(vs.x * 0.5, want))
+			var n2 := _probe.project_ray_normal(Vector2(vs.x * 0.5, want))
+			var h1: Variant = Plane(Vector3.UP, base_c.y).intersects_ray(o, n)
+			var h2: Variant = Plane(Vector3.UP, base_c.y).intersects_ray(o2, n2)
+			if h1 != null and h2 != null:
+				c += (h1 as Vector3) - (h2 as Vector3)
+		_probe.global_position = c + dir * dist
+		_probe.look_at(c, Vector3.UP)
+		var lo2 := 1e9
+		var hi2 := -1e9
+		var xl := 1e9
+		var xh := -1e9
+		for q in pts:
+			var sp := _probe.unproject_position(to_global(q))
+			lo2 = minf(lo2, sp.y)
+			hi2 = maxf(hi2, sp.y)
+			xl = minf(xl, sp.x)
+			xh = maxf(xh, sp.x)
+		best_size = size
+		best_c = c
+		if hi2 - lo2 <= bottom - top and xh - xl <= vs.x * 0.958:
+			break
+		size += 0.1
+	rig.frame(best_c, best_size, yaw_deg, pitch_deg, time)
 
 
 ## Sink towards one gap or piece: frame size 6.2 down to 3.2. Used when the player picks an island.

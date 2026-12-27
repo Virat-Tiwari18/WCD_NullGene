@@ -104,7 +104,7 @@ func _initialize() -> void:
 	check(main.run_until(Main.S.RESULT), "second run plays to its end")
 	var rec2 := main.rec
 	check(rec2.mask == 1 and rec2.home >= Campaign.HEAVY and main.won, "eyes without legs win (%d got home)" % rec2.home)
-	check(main.hud.button == "Again", "a win offers Again")
+	check(main.hud.button == "Take it home", "a win offers Take it home")
 	check(main.lines[1] != "" and (main.lines[1].contains("arrived") or main.lines[1].begins_with("Without")), "line 2 after a win: %s" % main.lines[1])
 	if rec2.deaths[1] + rec2.deaths[2] + rec2.deaths[3] + rec2.deaths[4] + rec2.deaths[5] == 0:
 		check(main.lines[0] == "All fourteen made it.", "nobody died: %s" % main.lines[0])
@@ -112,8 +112,9 @@ func _initialize() -> void:
 		print("      ", main.lines)
 	check(main.game.made.size() == 2 and int(main.game.made[-1].home) == rec2.home, "both releases are remembered")
 	var again := main.rec.digest()
-	main.do_reshape()
-	check(main.state == Main.S.CREATE and main.creator.build.mask == 1, "Again returns to the creator with the winning build")
+	check(main.game.done == 1 and main.gift == Species.SHELL, "the win counted one piece and brought a shell")
+	main.start_island(0)
+	check(main.state == Main.S.CREATE and main.creator.build.mask == 1, "island 1 again opens the creator with the winning build")
 	check(main.creator.view.build.size == main.creator.build.size, "the view and the build agree")
 
 	# ---- the whole thing again from the file: same result

@@ -9,6 +9,7 @@ signal button_pressed
 signal ghost_clicked(gene: int)
 signal speed_pressed
 signal leave_answer(leave: bool)
+signal whistle_pressed
 
 const TEXT := Color("#2B2B2E")
 const CRIMSON := Color("#8E2F33")
@@ -28,10 +29,13 @@ var pips := PackedInt32Array([0, 0, 0, 0, 0])
 var beads: Array[Dictionary] = []       # per gene: {owned, worn, taken}
 var bead_colour := Color("2ba39b")
 var hint := ""
+var clay_line := ""
+const CLEAR_Y := 232.0
 var hint_bead := -1                     # when keyboard drives it, the hint stands over this bead
 var show_release := false
 var release_label := "Release"
 var running := false
+var show_whistle := false               # the word "Whistle", bottom centre, while a run can still be called
 var left := 14
 var speed := 1
 var lines: Array[String] = []
@@ -93,6 +97,12 @@ func _button_rect() -> Rect2:
 	return Rect2(sz.x * 0.5 - w * 0.5 - 12.0, sz.y - 82.0, w + 24.0, 56.0)
 
 
+func _whistle_rect() -> Rect2:
+	var w := font.get_string_size("Whistle", HORIZONTAL_ALIGNMENT_LEFT, -1, 34).x
+	var sz := _size()
+	return Rect2(sz.x * 0.5 - w * 0.5 - 12.0, sz.y - 82.0, w + 24.0, 56.0)
+
+
 func _speed_rect() -> Rect2:
 	var sz := _size()
 	return Rect2(sz.x - 48.0 - 90.0, 20.0, 100.0, 76.0)
@@ -119,6 +129,8 @@ func widget_at(p: Vector2) -> Dictionary:
 		return {"kind": "release", "id": 0}
 	if button != "" and _button_rect().has_point(p):
 		return {"kind": "button", "id": 0}
+	if running and show_whistle and _whistle_rect().has_point(p):
+		return {"kind": "whistle", "id": 0}
 	if running and _speed_rect().has_point(p):
 		return {"kind": "speed", "id": 0}
 	if show_creator:
@@ -146,6 +158,7 @@ func _gui_input(event: InputEvent) -> void:
 			"button": button_pressed.emit()
 			"ghost": ghost_clicked.emit(w.id)
 			"speed": speed_pressed.emit()
+			"whistle": whistle_pressed.emit()
 			"stay": leave_answer.emit(false)
 			"leave": leave_answer.emit(true)
 		accept_event()
@@ -199,12 +212,19 @@ func _draw() -> void:
 			var r := _release_rect()
 			_text(release_label, Vector2(r.position.x + 8.0, r.position.y + 38.0), 34)
 			var w := r.size.x - 16.0
+			if clay_line != "":
+				_text(clay_line, Vector2(sz.x - 48.0 - 600.0, r.position.y - 12.0), 22, TEXT, false, HORIZONTAL_ALIGNMENT_RIGHT, 600.0)
 			var ul := lerpf(w * 0.28, w, _release_k)
 			draw_line(Vector2(r.position.x + 8.0, r.position.y + 46.0), Vector2(r.position.x + 8.0 + ul, r.position.y + 46.0), TEXT, 2.0)
 	if running:
 		var r := _speed_rect()
 		_text("%d left" % left, Vector2(r.position.x + r.size.x - 8.0 - 200.0, 60.0), 22, TEXT, false, HORIZONTAL_ALIGNMENT_RIGHT, 200.0)
 		_text("%dx" % speed, Vector2(r.position.x + r.size.x - 8.0 - 200.0, 90.0), 22, faint, false, HORIZONTAL_ALIGNMENT_RIGHT, 200.0)
+	if running and show_whistle:
+		var wr := _whistle_rect()
+		_text("Whistle", Vector2(wr.position.x + 12.0, wr.position.y + 38.0), 34)
+		var ww := wr.size.x - 24.0
+		draw_line(Vector2(wr.position.x + 12.0, wr.position.y + 46.0), Vector2(wr.position.x + 12.0 + (ww if hover.kind == "whistle" else ww * 0.3), wr.position.y + 46.0), TEXT, 2.0)
 	if lines.size() > 0 and lines_alpha > 0.01:
 		var col := Color(TEXT, lines_alpha)
 		_centred(lines[0], sz.y - 150.0, 26, col)
@@ -228,9 +248,9 @@ func _draw() -> void:
 		var pos := _mouse + Vector2(26, 40)
 		if hint_bead >= 0:
 			var bp := _bead_pos(hint_bead)
-			pos = Vector2(bp.x - tw * 0.5, bp.y - 175.0)
+			pos = Vector2(bp.x - tw * 0.5, bp.y - 215.0)
 		pos.x = clampf(pos.x, 24.0, sz.x - tw - 24.0)
-		pos.y = clampf(pos.y, 40.0, sz.y - 24.0)
+		pos.y = clampf(pos.y, 40.0, sz.y - (CLEAR_Y if show_creator else 24.0))
 		_text(_hint_shown, pos, fs, Color(TEXT, _hint_alpha))
 	if prompt:
 		draw_rect(Rect2(Vector2.ZERO, sz), Color(0.906, 0.89, 0.859, 0.78))
@@ -308,7 +328,7 @@ func _draw_ghosts() -> void:
 			if h.size() < 3:
 				continue
 			var pts := Glyphs.resample(h, 5.0)
-			Glyphs.dash_poly(self, pts, col, _creep if hov else 0.0)
+			Glyphs.dash_poly(self, pts, col, _creep if hov else 0.0, 2.5, 9.0, 7.0, true, _size().y - CLEAR_Y - 6.0)
 			if gh.taken:
 				var c := Vector2.ZERO
 				for p in h:

@@ -1,12 +1,14 @@
 class_name Main
 extends Node3D
-## The game as a few states and one function that moves between them: go(state). Each state has an enter and a leave.
-## Parameterised by island index (Campaign.ISLANDS), using Game for what the player has done. Stage 1 plays island 0 only.
+## The whole game as a few states and one function that moves between them: go(state). Each state has an enter and a leave.
+##   TITLE -> CREATE -> RUN -> RESULT -> (won, "Take it home") TABLE -> CREATE ...; after the fifth TABLE -> ENDING -> TABLE.
+## Everything about an island comes from Campaign.ISLANDS[i]; Game holds what the player has done; Save writes it.
 ##
-## Public, for tests and for the table / title that come next:
-##   start_island(i), go(state), do_release(), toggle_part(gene), do_reshape(), reroll(text), step(dt), settle(seconds), run_until(state)
-##   signals: state_changed, released, result_ready, island_won
-##   hooks: handlers[state] = {"enter": Callable, "leave": Callable} for states added from outside; on_win Callable.
+## Public, for tests: start_island(i, arrive), go(state), do_release(), toggle_part(gene), do_reshape(), reroll(text), whistle(place),
+##   step(dt), settle(seconds), run_until(state), settings, table, title, ending, natives.
+## Signals: state_changed, released, result_ready, island_won.
+## Hooks: handlers[state] = {"enter": Callable, "leave": Callable} for states added from outside; on_win Callable.
+## Tests that drive the scene themselves set autostart = false; then nothing is saved or read unless save_path / settings_path are set.
 
 enum S { TITLE, CREATE, RUN, RESULT, TABLE, ENDING }
 
@@ -15,9 +17,13 @@ signal released(build: Build, looks: Looks, places: Dictionary)
 signal result_ready(index: int, rec: RunRecord, why: Explain, win: bool)
 signal island_won(index: int, rec: RunRecord, build: Build, looks: Looks)
 
-const SETTINGS := "user://settings.cfg"
+const DEFAULT_SAVE := "user://save.json"
+const DEFAULT_SETTINGS := "user://settings.cfg"
 
 @export var autostart := true
+var fullscreen_apply := true            # false when a test scene shares the window
+var save_path := DEFAULT_SAVE
+var settings_path := DEFAULT_SETTINGS
 var game := Game.new()
 var tuning := Tuning.new()
 var state := -1
@@ -29,13 +35,19 @@ var creator: Creator
 var run: RunView
 var layer: CanvasLayer
 var hud: Hud
+var settings: Settings
+var table: TableView
+var title: Title
+var ending: Ending
+var natives: Natives
+var natives_on := true
 var time_scale := 1.0
 var manual_time := false                 # tests drive step() themselves
 var species_seed_override := ""
 var less_motion := false
 var first_run := true
 var handlers := {}                       # extra states: {state: {"enter": Callable, "leave": Callable}}
-var on_win := Callable()                 # if valid, "Again" after a win calls it instead of returning to the creator
+var on_win := Callable()                 # if valid, "Take it home" calls it instead of going to the table
 
 var rec: RunRecord
 var why: Explain
@@ -46,16 +58,37 @@ var looks: Looks
 var places := {}
 var balls: Array = []
 var runs := 0
+var gift := 0                            # the part mask that came home with the last new piece
 
 var _built_index := -1
 var _why_id := -1
 var _why_box: Array = [null]
-var _focus_next := -1
+var _prev_why: Explain
 var _lines_alpha_goal := 0.0
-var _quit_prompt := false
+var _epoch := 0                          # every go() makes a new one; late callbacks compare it before they act
+var _fading := false
+var _cut_camera := false
+var _arrive_gene := -1
+var _table_fresh := -1                   # island whose piece is set in as the table opens
+var _whistle := Whistle.new()
+var _shot := ""
 
 
 func _ready() -> void:
+	var args := OS.get_cmdline_user_args()
+	var shot_at := args.find("--shot")
+	if shot_at >= 0 and shot_at + 1 < args.size():
+		_shot = args[shot_at + 1]
+		save_path = "user://shot_save.json"
+		settings_path = "user://shot_settings.cfg"
+		for p in [save_path, settings_path]:
+			if FileAccess.file_exists(p):
+				DirAccess.remove_absolute(p)
+	if not autostart:
+		if save_path == DEFAULT_SAVE:
+			save_path = ""
+		if settings_path == DEFAULT_SETTINGS:
+			settings_path = "user://settings_test.cfg"
 	studio = Studio.new()
 	studio.name = "Studio"
 	add_child(studio)
@@ -73,23 +106,55 @@ func _ready() -> void:
 	add_child(layer)
 	hud = Hud.new()
 	layer.add_child(hud)
+	settings = Settings.new(settings_path)
+	settings.name = "Settings"
+	settings.apply_display = fullscreen_apply and autostart and _shot == ""
+	add_child(settings)
 	creator.rig = studio.rig
 	creator.hud = hud
 	creator.tuning = tuning
 	run.rig = studio.rig
 	run.hud = hud
-	run.why_getter = ensure_why
+	run.why_getter = peek_why
 	hud.bead_clicked.connect(func(g: int) -> void: toggle_part(g))
 	hud.ghost_clicked.connect(func(g: int) -> void: toggle_part(g))
 	hud.release_pressed.connect(do_release)
 	hud.button_pressed.connect(do_reshape)
 	hud.speed_pressed.connect(func() -> void: run.cycle_speed())
+	hud.whistle_pressed.connect(func() -> void: whistle(Vector2.INF))
 	hud.leave_answer.connect(_on_leave_answer)
 	creator.released.connect(_on_released)
 	run.finished.connect(_on_run_finished)
-	_load_settings()
+	run.first_death.connect(func(_c: int, _w: int) -> void: Sfx.duck(-6.0, 1.2))
+	run.lifted.connect(func() -> void: Sfx.duck(-6.0, 1.2))
+	settings.changed.connect(_on_setting)
+	settings.title_requested.connect(_to_title)
+	_load_game()
+	set_less_motion(settings.less_motion)
+	Sfx.set_levels(settings.sound, settings.music)
+	Sfx.level("amb_table", -24.0, 0.0)
+	Sfx.level("music_table", -16.0, 0.0)
 	if autostart:
-		start_island.call_deferred(0)
+		go(S.TITLE)
+		if _shot != "":
+			_take_shots.call_deferred()
+
+
+func _load_game() -> void:
+	if save_path != "":
+		var g := Save.new(save_path).load_game()
+		if g != null:
+			game = g
+	first_run = game.made.is_empty() and game.done == 0
+
+
+func _save() -> void:
+	if save_path != "":
+		Save.new(save_path).write(game)
+
+
+func _has_save() -> bool:
+	return save_path != "" and FileAccess.file_exists(save_path)
 
 
 # ------------------------------------------------------------------------------------------------ states
@@ -98,7 +163,8 @@ func go(next: int) -> void:
 	if state == next:
 		return
 	var old := state
-	_leave(old)
+	_epoch += 1
+	_leave(old, next)
 	state = next
 	_enter(next)
 	state_changed.emit(next)
@@ -109,21 +175,31 @@ func _enter(s: int) -> void:
 		(handlers[s].enter as Callable).call()
 		return
 	match s:
+		S.TITLE: _enter_title()
 		S.CREATE: _enter_create()
 		S.RUN: _enter_run()
 		S.RESULT: _enter_result()
+		S.TABLE: _enter_table()
+		S.ENDING: _enter_ending()
 
 
-func _leave(s: int) -> void:
+func _leave(s: int, next := -1) -> void:
 	if handlers.has(s):
 		(handlers[s].leave as Callable).call()
 		return
 	match s:
+		S.TITLE:
+			_free_title()
 		S.CREATE:
 			creator.close()
 			hud.prompt = false
 		S.RUN:
-			pass
+			_whistle.cancel()
+			hud.show_whistle = false
+			if next != S.RESULT:
+				run.stop()
+				view.set_wind(0.0)
+				view.set_gaze(0.0, false)
 		S.RESULT:
 			hud.lines = []
 			hud.lines_alpha = 0.0
@@ -131,29 +207,157 @@ func _leave(s: int) -> void:
 			run.stop()
 			view.set_wind(0.0)
 			view.set_gaze(0.0, false)
+		S.TABLE:
+			if table:
+				table.input_enabled = false
+				table.say("")
+				table.hide_gift()
+				table.clear_residents()
+		S.ENDING:
+			_free_ending()
 
+
+## Island view, run and creator are shown in the island states, the table in TABLE and ENDING, none of them on the title.
+func _show_world(island_mode: bool, table_mode: bool) -> void:
+	view.visible = island_mode
+	run.visible = island_mode
+	creator.visible = island_mode
+	if natives:
+		natives.visible = island_mode
+	if table:
+		table.visible = table_mode
+		table.input_enabled = false
+	studio.rig.locked = not island_mode
+
+
+func _clear_hud() -> void:
+	hud.seed_text = ""
+	hud.lines = []
+	hud.lines_alpha = 0.0
+	hud.button = ""
+	hud.running = false
+	hud.show_whistle = false
+	hud.show_creator = false
+	hud.hint = ""
+
+
+## A short cover of paper while the views swap. `mid` runs when the screen is covered, unless the state has changed since.
+func _fade(mid: Callable, total := 0.7) -> void:
+	if less_motion:
+		total = 0.25
+	var ep := _epoch
+	_fading = true
+	PaperFade.run(self, func() -> void:
+		if ep == _epoch and is_inside_tree():
+			mid.call(), total)
+	get_tree().create_timer(total).timeout.connect(func() -> void: _fading = false)
+
+
+func _wait(seconds: float, ep: int) -> bool:
+	if seconds > 0.0:
+		await get_tree().create_timer(seconds).timeout
+	return ep == _epoch and is_inside_tree()
+
+
+# ------------------------------------------------------------------------------------------------ title
+
+func _enter_title() -> void:
+	_show_world(false, false)
+	_clear_hud()
+	if game.species_seed == "":
+		game.species_seed = species_seed_override if species_seed_override != "" else str(randi() % 9000 + 1000)
+	_free_title()
+	title = Title.new()
+	title.name = "Title"
+	add_child(title)
+	title.less_motion = less_motion
+	title.setup(studio.rig, Looks.roll(game.species_seed), _has_save())
+	title.begin()
+	title.started.connect(_on_title_started)
+	title.settings_requested.connect(_open_settings)
+	title.quit_requested.connect(func() -> void: get_tree().quit())
+	title.start_over.connect(_start_over)
+	Sfx.level("music_table", -16.0)
+
+
+func _free_title() -> void:
+	if title and is_instance_valid(title):
+		title.queue_free()
+	title = null
+
+
+func _on_title_started() -> void:
+	if state != S.TITLE:
+		return
+	if game.done >= 1:
+		_fade(func() -> void: go(S.TABLE), 0.9)
+	else:
+		_cut_camera = true
+		_fade(func() -> void: start_island(mini(game.done, 4)), 0.9)
+
+
+func _start_over() -> void:
+	if save_path != "":
+		if FileAccess.file_exists(save_path):
+			DirAccess.remove_absolute(save_path)
+	game = Game.new()
+	_built_index = -1
+	runs = 0
+	first_run = true
+	won = false
+	rec = null
+	if table:
+		table.build(0)
+		table.set_ending_ball({})
+		table.round_back()
+	if natives:
+		natives.queue_free()
+		natives = null
+	if state == S.TITLE:
+		_enter_title()
+	else:
+		go(S.TITLE)
+
+
+func _to_title() -> void:
+	_save()
+	if state == S.TITLE:
+		return
+	_fading = false
+	go(S.TITLE)
+
+
+# ------------------------------------------------------------------------------------------------ islands
 
 ## Arrive on island i: same species, its own clay, the last build or the starter. Goes to CREATE.
-func start_island(i: int) -> void:
+## `arrive`: coming from the table to a fresh island: the part that came home last is pressed on while the player watches.
+func start_island(i: int, arrive := false) -> void:
 	i = clampi(i, 0, 4)
 	game.island = i
 	island_index = i
 	isl = Campaign.island(i, tuning)
-	if _built_index != i:
-		view.build(isl)
-		run.clear_outlines()
-		_built_index = i
-		view.reveal(isl.nest, 5.0)
 	if species_seed_override != "":
 		game.species_seed = species_seed_override
 	elif game.species_seed == "":
 		game.species_seed = str(randi() % 9000 + 1000)
 	looks = Looks.roll(game.species_seed)
+	if _built_index != i:
+		view.build(isl)
+		run.clear_outlines()
+		_built_index = i
+		view.reveal(isl.nest, 5.0)
+		_make_natives()
 	var b := game.build_for(i)
 	balls = []
 	if game.last.has(i):
 		balls = (game.last[i].balls as Array).duplicate()
 		looks.apply_places(game.last[i].places)
+	_arrive_gene = -1
+	if arrive and i > 0 and not game.last.has(i):
+		var brings := int(Campaign.ISLANDS[i - 1].brings)
+		if brings & b.mask != 0 and brings & Campaign.wearable(i) != 0:
+			b = Build.of(b.mask & ~brings, b.form, b.size)
+			_arrive_gene = ResultText.gene_index(brings)
 	build = b
 	if state == S.CREATE:
 		_leave(S.CREATE)
@@ -163,12 +367,28 @@ func start_island(i: int) -> void:
 		go(S.CREATE)
 
 
+func _make_natives() -> void:
+	if natives:
+		natives.queue_free()
+		natives = null
+	if not natives_on:
+		return
+	natives = Natives.new()
+	natives.name = "Natives"
+	add_child(natives)
+	natives.setup(view, isl, looks, tuning)
+	natives.start()
+
+
 func _enter_create() -> void:
+	_show_world(true, false)
+	Sfx.level("music_table", -16.0)
 	hud.seed_text = "Seed " + str(Campaign.ISLANDS[island_index].seed)
 	hud.lines = []
 	hud.lines_alpha = 0.0
 	hud.button = ""
 	hud.running = false
+	hud.show_whistle = false
 	var c := Campaign.ISLANDS[island_index]
 	var b: Array[Vector4] = []
 	for k in 4:
@@ -179,10 +399,20 @@ func _enter_create() -> void:
 	creator.open(build, looks, int(c.owned), int(c.taken), int(c.clay), nest, Callable(view, "ground"), yaw, b, first_run)
 	creator.focus_gene = _focus_next
 	_focus_next = -1
-	creator.frame_camera(0.0 if runs == 0 else 1.0)
+	creator.frame_camera(0.0 if (runs == 0 or _cut_camera) else 1.0)
+	_cut_camera = false
 	view.set_wind(0.0)
 	if hud.prompt:
 		hud.prompt = false
+	if _arrive_gene >= 0:
+		var g := _arrive_gene
+		_arrive_gene = -1
+		var ep := _epoch
+		if await _wait(0.9, ep) and creator.active:
+			creator.press(g)
+
+
+var _focus_next := -1
 
 
 func _enter_run() -> void:
@@ -190,23 +420,32 @@ func _enter_run() -> void:
 	hud.show_creator = false
 	run.reduced_motion = less_motion
 	run.speed_mult = 1
+	_whistle = Whistle.new()
 	run.play(isl, rec, view, looks, build)
+	hud.show_whistle = true
+	Sfx.level("music_table", -26.0)
 
 
 func _enter_result() -> void:
 	why = ensure_why()
 	lines = ResultText.lines(rec, why)
 	won = rec.home >= Campaign.HEAVY
+	game.remember(build, looks, places, balls, rec.home)
+	if won and island_index == game.done and game.done < 5:
+		gift = game.win()
+		_table_fresh = island_index
 	hud.lines = lines
 	hud.lines_alpha = 0.0
 	hud.running = false
-	hud.button = "Again" if won else "Reshape"
+	hud.show_whistle = false
+	hud.button = "Take it home" if won else "Reshape"
 	_lines_alpha_goal = 1.0
 	if first_run:
 		first_run = false
 	if not won and rec.main_cause() > 0:
 		var bit := int(why.culprit.get(rec.main_cause(), 0))
 		_focus_next = ResultText.gene_index(bit) if bit != 0 else -1
+	_save()
 	result_ready.emit(island_index, rec, why, won)
 	if won:
 		island_won.emit(island_index, rec, build, looks)
@@ -234,7 +473,8 @@ func _on_released(b: Build, l: Looks, p: Dictionary) -> void:
 	runs += 1
 	ensure_why()
 	rec = Sim.run(isl, build.species(tuning), tuning, true)
-	game.remember(build, looks, places, balls, rec.home)
+	game.remember(build, looks, places, balls, 0)
+	_save()
 	_start_why()
 	released.emit(b, l, p)
 	go(S.RUN)
@@ -242,21 +482,21 @@ func _on_released(b: Build, l: Looks, p: Dictionary) -> void:
 
 func _on_run_finished() -> void:
 	if state == S.RUN:
+		_whistle.cancel()
 		go(S.RESULT)
 
 
+## The button under the result: "Reshape" after a loss, "Take it home" after a win.
 func do_reshape() -> void:
-	if state != S.RESULT:
+	if state != S.RESULT or _fading:
 		return
-	if won and on_win.is_valid():
-		on_win.call(island_index, rec, build, looks)
+	if won:
+		if on_win.is_valid():
+			on_win.call(island_index, rec, build, looks)
+			return
+		_fade(func() -> void: go(S.TABLE), 0.7)
 		return
 	go(S.CREATE)
-	_leave_result_cleanup()
-
-
-func _leave_result_cleanup() -> void:
-	pass
 
 
 func reroll(text: String) -> void:
@@ -267,39 +507,216 @@ func reroll(text: String) -> void:
 		hud.species_name = looks.name
 
 
+# ------------------------------------------------------------------------------------------------ the whistle
+
+## Once a run, the herd is called to `place` (island coordinates; INF = the missing piece) a few ticks ahead of the playback.
+## False if it is not possible now (not running, already used, too late in the run).
+func whistle(place := Vector2.INF) -> bool:
+	if state != S.RUN or _whistle.used or run.done or rec == null or settings.is_open:
+		return false
+	if int(run.tick_f) + 3 * run.speed_mult >= rec.ticks - 4:
+		return false
+	_whistle.used = true
+	hud.show_whistle = false
+	_whistle.place = place
+	_whistle_launch()
+	return true
+
+
+func _whistle_launch() -> void:
+	var at := int(run.tick_f) + 3 * run.speed_mult
+	_whistle.start(isl, build.species(tuning), tuning, rec.target, at, _whistle.place)
+
+
+func _whistle_poll() -> void:
+	if not _whistle.pending() or not _whistle.ready():
+		return
+	var place := _whistle.place
+	var at := _whistle.at
+	var new_rec := _whistle.take()
+	if new_rec == null:
+		return
+	if int(run.tick_f) < at and not run.done:
+		rec = new_rec
+		run.swap_record(new_rec)
+		ensure_why()
+		_start_why()
+	elif int(run.tick_f) + 3 * run.speed_mult < rec.ticks - 4 and not run.done:
+		_whistle.place = place
+		_whistle_launch()
+
+
+func _unhandled_input(ev: InputEvent) -> void:
+	if state == S.RUN and ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+		var cam := studio.rig.camera
+		var p := view.pick(cam.project_ray_origin(ev.position), cam.project_ray_normal(ev.position))
+		if p.is_finite():
+			whistle(p)
+
+
+# ------------------------------------------------------------------------------------------------ the table
+
+func _ensure_table() -> void:
+	if table and is_instance_valid(table):
+		return
+	table = TableView.new()
+	table.name = "Table"
+	table.done = game.done
+	add_child(table)
+	table.clicked.connect(_on_table_clicked)
+	table.set_less_motion(less_motion)
+	table.visible = false
+	table.input_enabled = false
+
+
+func _enter_table() -> void:
+	_ensure_table()
+	_show_world(false, true)
+	_clear_hud()
+	var fresh := _table_fresh
+	_table_fresh = -1
+	table.set_less_motion(less_motion)
+	table.build(game.done - 1 if fresh >= 0 else game.done)
+	table.set_labels(game.made)
+	table.set_residents(game.made)
+	if game.ended:
+		table.set_ending_ball(_final_entry())
+	else:
+		table.set_ending_ball({})
+		table.round_back()
+	table.frame_table(studio.rig, 0.0)
+	Sfx.level("music_table", -16.0)
+	table.input_enabled = fresh < 0
+	if fresh >= 0:
+		_set_in_piece(fresh, _epoch)
+
+
+func _final_entry() -> Dictionary:
+	if not game.final.is_empty():
+		return game.final
+	return {"seed": game.species_seed, "name": looks.name if looks else ""}
+
+
+## The piece comes down, the gift turns over it, and after the fifth one the ending follows.
+func _set_in_piece(i: int, ep: int) -> void:
+	if not await _wait(0.5, ep):
+		return
+	table.set_in(i)
+	if not await _wait(0.0 if less_motion else 1.25, ep):
+		return
+	table.set_residents(game.made)
+	table.set_labels(game.made)
+	table.announce(i, int(Campaign.ISLANDS[i].brings), looks)
+	table.input_enabled = true
+	if i >= 4:
+		if await _wait(1.2, ep):
+			_start_ending()
+
+
+func _on_table_clicked(i: int) -> void:
+	if state != S.TABLE or _fading:
+		return
+	if i == TableView.ROUND:
+		if game.done >= 5 and not game.ended:
+			_start_ending()
+		return
+	if i < 0 or i > 4 or i > game.done:
+		return
+	_fading = true
+	table.input_enabled = false
+	table.frame_piece(studio.rig, i, 1.1)
+	var ep := _epoch
+	get_tree().create_timer(0.0 if less_motion else 0.8).timeout.connect(func() -> void:
+		_fading = false
+		if ep != _epoch or state != S.TABLE:
+			return
+		_cut_camera = true
+		_fade(func() -> void: start_island(i, true), 0.5))
+
+
+func _start_ending() -> void:
+	if state != S.TABLE:
+		return
+	go(S.ENDING)
+
+
+func _enter_ending() -> void:
+	_ensure_table()
+	_show_world(false, true)
+	_clear_hud()
+	table.build(5)
+	var cur := {"seed": game.species_seed, "name": looks.name if looks else "", "key": build.key() if build else "3 000000 0,0,0",
+		"balls": balls, "island": 4, "home": rec.home if rec else 0}
+	_free_ending()
+	ending = Ending.new()
+	ending.name = "Ending"
+	add_child(ending)
+	ending.less_motion = less_motion
+	ending.setup(studio.rig, table, game.made, cur)
+	ending.chosen.connect(func(e: Dictionary) -> void:
+		game.final = {"seed": str(e.get("seed", "")), "name": str(e.get("name", ""))})
+	ending.finished.connect(_on_ending_finished)
+	ending.begin()
+
+
+func _on_ending_finished() -> void:
+	if state != S.ENDING:
+		return
+	game.ended = true
+	if game.final.is_empty():
+		game.final = {"seed": game.species_seed, "name": looks.name if looks else ""}
+	_save()
+	go(S.TABLE)
+
+
+func _free_ending() -> void:
+	if ending and is_instance_valid(ending):
+		ending.queue_free()
+	ending = null
+
+
+# ------------------------------------------------------------------------------------------------ settings
+
+func _open_settings() -> void:
+	settings.show_title = state != S.TITLE
+	settings.open()
+
+
+func _on_setting(key: String, value: Variant) -> void:
+	match key:
+		"less_motion": set_less_motion(bool(value))
+		"sound", "music": Sfx.set_levels(settings.sound, settings.music)
+
+
 func set_less_motion(on: bool) -> void:
 	less_motion = on
 	ClayJoin.mode = ClayJoin.Mode.COLLAR if on else ClayJoin.Mode.FULL
 	view.calm_motion = on
 	run.reduced_motion = on
-	var cf := ConfigFile.new()
-	cf.load(SETTINGS)
-	cf.set_value("game", "less_motion", on)
-	cf.save(SETTINGS)
+	if table:
+		table.set_less_motion(on)
+	if title and is_instance_valid(title):
+		title.less_motion = on
+	if ending and is_instance_valid(ending):
+		ending.less_motion = on
+	if settings and settings.less_motion != on:
+		settings.set_value("less_motion", on)
 
 
-func _load_settings() -> void:
-	var cf := ConfigFile.new()
-	if cf.load(SETTINGS) == OK:
-		set_less_motion(bool(cf.get_value("game", "less_motion", false)))
-
-
-func _on_leave_answer(leave: bool) -> void:
+func _on_leave_answer(_leave: bool) -> void:
 	hud.prompt = false
-	if leave:
-		get_tree().quit()
 
 
 func _unhandled_key_input(ev: InputEvent) -> void:
 	if not (ev is InputEventKey) or not ev.pressed or ev.echo:
 		return
+	if settings.is_open:
+		return
 	match ev.keycode:
 		KEY_ESCAPE:
-			if state == S.CREATE:
-				hud.prompt = not hud.prompt
+			_open_settings()
+			get_viewport().set_input_as_handled()
 		KEY_SPACE:
-			if hud.prompt:
-				return
 			match state:
 				S.CREATE: do_release()
 				S.RESULT: do_reshape()
@@ -307,8 +724,11 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 			match state:
 				S.CREATE: do_release()
 				S.RESULT: do_reshape()
+		KEY_W:
+			if state == S.RUN:
+				whistle(Vector2.INF)
 		KEY_M:
-			set_less_motion(not less_motion)
+			settings.set_value("less_motion", not less_motion)
 		KEY_N:
 			if state == S.CREATE and not first_run:
 				reroll(str(randi() % 9000 + 1000))
@@ -317,6 +737,7 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 # ------------------------------------------------------------------------------------------------ the explanation, on a worker
 
 func _start_why() -> void:
+	_prev_why = why
 	_why_box = [null]
 	var starter := int(Campaign.ISLANDS[island_index].starter)
 	_why_id = WorkerThreadPool.add_task(_why_job.bind(isl, rec, tuning, starter, _why_box), false, "why")
@@ -336,6 +757,13 @@ func ensure_why() -> Explain:
 	return why
 
 
+## For the dying animals: the new explanation if it is ready, the one before it if a new one is still being made.
+func peek_why() -> Explain:
+	if _why_id >= 0 and not WorkerThreadPool.is_task_completed(_why_id) and _prev_why != null:
+		return _prev_why
+	return ensure_why()
+
+
 # ------------------------------------------------------------------------------------------------ time
 
 func _process(delta: float) -> void:
@@ -343,11 +771,19 @@ func _process(delta: float) -> void:
 		return
 	step(delta * time_scale)
 	hud.lines_alpha = move_toward(hud.lines_alpha, _lines_alpha_goal if state == S.RESULT else 0.0, delta * 1.6)
+	if state == S.ENDING and ending and is_instance_valid(ending):
+		var rolling: bool = ending.state >= Ending.S.ROLL and ending.state <= Ending.S.CREDITS
+		Sfx.level("music_table", -12.0 if rolling else -16.0)
 
 
 func step(dt: float) -> void:
+	if settings and settings.is_open:
+		dt = 0.0
 	if state == S.RUN:
 		run.advance(dt)
+		_whistle_poll()
+	if natives and is_instance_valid(natives) and state in [S.CREATE, S.RUN, S.RESULT]:
+		natives.update(dt, run.living_positions() if state == S.RUN else PackedVector2Array(), view.wind_strength)
 	if manual_time:
 		hud.lines_alpha = _lines_alpha_goal if state == S.RESULT else 0.0
 
@@ -367,3 +803,27 @@ func run_until(target: int, dt := 0.1, limit := 400.0) -> bool:
 		step(dt)
 		t += dt
 	return state == target
+
+
+# ------------------------------------------------------------------------------------------------ the picture for the exported build
+
+## `-- --shot path.png`: the title after a few seconds, then island one, saved next to it; then the game quits.
+func _take_shots() -> void:
+	await get_tree().create_timer(3.0).timeout
+	_save_png(_shot)
+	if title and is_instance_valid(title):
+		title.start()
+	await get_tree().create_timer(4.5).timeout
+	_save_png(_shot.get_basename() + "_island.png")
+	get_tree().quit()
+
+
+func _save_png(path: String) -> void:
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	if img == null:
+		print("SHOT failed: no image")
+		return
+	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+	var err := img.save_png(path)
+	print("SHOT ", path, " ", img.get_size(), " ", "ok" if err == OK else "error %d" % err)

@@ -232,7 +232,7 @@ func update(delta: float, herd: PackedVector2Array, wind := 0.0) -> void:
 			if chirp_ready and a.rise >= 1.0:
 				chirp_ready = false
 				_chirp_at = _time
-				TableSound.play("sfx_chirp", 1.0 + (a.kind - 0.5) * 0.3, -12.0)
+				Sfx.play("sfx_chirp", 1.0 + (a.kind - 0.5) * 0.3, -12.0)
 				noticed.emit()
 		else:
 			a.attn = maxf(a.attn - delta * 2.0, 0.0)

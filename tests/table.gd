@@ -271,7 +271,7 @@ func run_ending(tag: String, made: Array, pick: int, by_mouse: bool) -> void:
 	check(log.in, tag + ": ball_in")
 	await until(func() -> bool: return e.state == Ending.S.CREDITS, 3000)
 	check(e.state == Ending.S.CREDITS, tag + ": credits shown")
-	check(absf(ball.position.x) < 0.01 and absf(ball.position.z) < 0.01 and absf(ball.position.y) < 0.02, tag + ": the ball sits in the gap: %s" % str(ball.position))
+	check(absf(ball.position.x) < 0.01 and absf(ball.position.z) < 0.01 and absf(ball.position.y - TableView.BALL_SUNK) < 0.02, tag + ": the ball sits in the gap (half sunk): %s" % str(ball.position))
 	await key(KEY_ENTER)
 	await until(func() -> bool: return log.fin, 600)
 	check(log.fin, tag + ": finished after Back to the table")

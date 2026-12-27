@@ -170,7 +170,7 @@ func _run() -> void:
 	_say("One gap left, and no island fits it.")
 	if not await _wait(4.0): return
 	# 2. the player chooses: a little further back, so that the whole ring is in the picture
-	_cam(Vector3(-0.2, 0.3, 0.55), 6.2, -20.0, 34.0, 1.4)
+	_cam_fit(-20.0, 34.0, 120.0, 860.0, 1.0, 1.4)
 	_spawn_ring()
 	_say("Pick one.")
 	state = S.CHOOSE
@@ -234,6 +234,14 @@ func _say(text: String) -> void:
 func _say_big(text: String) -> void:
 	_big.text = text
 	create_tween().tween_property(_big, "modulate:a", 1.0, 0.8)
+
+
+## The whole table between two screen rows, so the words above and below it sit on the empty studio, not on clay.
+func _cam_fit(yaw: float, pitch: float, top: float, bottom: float, height: float, time: float) -> void:
+	if less_motion:
+		PaperFade.run(self, func() -> void: table.fit_view(rig, yaw, pitch, top, bottom, height, 0.0), 0.25)
+	else:
+		table.fit_view(rig, yaw, pitch, top, bottom, height, time)
 
 
 func _cam(centre_local: Vector3, size: float, yaw: float, pitch: float, time: float) -> void:
@@ -732,7 +740,7 @@ func _roll() -> void:
 	_ball_roll = true
 	var start := _actor.pos as Vector3
 	var a0 := atan2(start.z, start.x)
-	_cam(Vector3.ZERO, 4.2, -20.0, 38.0, 1.6)
+	_cam_fit(-20.0, 38.0, 190.0, 860.0, 0.8, 1.6)
 	TableSound.play("sfx_press", 0.8, -10.0)
 	var path_time := 3.6
 	var turns := 1.25
@@ -743,7 +751,9 @@ func _roll() -> void:
 	ball.scale = Vector3.ONE
 	var tw := create_tween()
 	if less_motion:
-		ball.position = Vector3.ZERO
+		ball.position = Vector3(0.0, TableView.BALL_SUNK, 0.0)
+		_actor.scale = TableView.BALL_FIT
+		_actor.lift = TableView.BALL_SUNK
 		ball_in.emit()
 		TableSound.play("sfx_home", 1.0, -7.0)
 		_ball_roll = false
@@ -771,14 +781,17 @@ func _roll() -> void:
 	var rim := Vector3(ball.position.x, 0.0, ball.position.z)
 	var drop := create_tween()
 	drop.tween_property(ball, "position", Vector3(rim.x * 0.5, ground * 0.5, rim.z * 0.5), 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	drop.tween_property(ball, "position", Vector3(0, 0.0, 0), 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	drop.tween_property(ball, "position", Vector3(0, TableView.BALL_SUNK - 0.04, 0), 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	create_tween().tween_property(ball, "scale", Vector3.ONE * TableView.BALL_FIT, 0.35)
 	drop.tween_callback(func() -> void:
 		TableSound.play("sfx_press", 0.7, -5.0)
 		ball.kick(-0.5))
-	drop.tween_property(ball, "position:y", 0.05, 0.14).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	drop.tween_property(ball, "position:y", 0.0, 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	drop.tween_property(ball, "position:y", TableView.BALL_SUNK + 0.04, 0.14).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	drop.tween_property(ball, "position:y", TableView.BALL_SUNK, 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	drop.tween_callback(func() -> void: TableSound.play("sfx_home", 1.0, -7.0))
 	await drop.finished
+	_actor.scale = TableView.BALL_FIT
+	_actor.lift = TableView.BALL_SUNK
 	_ball_roll = false
 	_actor.pos = Vector3.ZERO
 	_actor.target = Vector3.ZERO

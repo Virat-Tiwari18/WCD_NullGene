@@ -273,7 +273,29 @@ class _Word extends Control:
 			xs.append(origin_x + font.get_string_size(WORD.substr(0, k), HORIZONTAL_ALIGNMENT_LEFT, -1, SIZE).x)
 			widths.append(font.get_string_size(WORD[k], HORIZONTAL_ALIGNMENT_LEFT, -1, SIZE).x)
 			fall_t.append(-1.0)
-		contours = _outline_of("e")
+		contours = _clean(_outline_of("e"))
+
+	## Only the outer contour of the letter; an inner counter only if it is big enough to stay clean as dashes.
+	func _clean(all: Array[PackedVector2Array]) -> Array[PackedVector2Array]:
+		var out: Array[PackedVector2Array] = []
+		var best := -1
+		var area := 0.0
+		for k in all.size():
+			var r := _bounds(all[k])
+			if r.get_area() > area:
+				area = r.get_area()
+				best = k
+		for k in all.size():
+			var r := _bounds(all[k])
+			if k == best or (r.size.x > 30.0 and r.size.y > 30.0):
+				out.append(all[k])
+		return out
+
+	func _bounds(poly: PackedVector2Array) -> Rect2:
+		var r := Rect2(poly[0], Vector2.ZERO)
+		for p in poly:
+			r = r.expand(p)
+		return r
 
 	func gap_rect() -> Rect2:
 		return Rect2(xs[MISSING], baseline - 160.0, widths[MISSING], 175.0)
@@ -406,7 +428,7 @@ class _Word extends Control:
 			var moved := PackedVector2Array()
 			for p in poly:
 				moved.append(p + at)
-			_dash_loop(moved, ink)
+			_dash_loop(moved, ink, 8.0, 6.0, 3.4)
 
 	func _circle(c: Vector2, r: float) -> PackedVector2Array:
 		var out := PackedVector2Array()
@@ -414,14 +436,14 @@ class _Word extends Control:
 			out.append(c + Vector2(cos(TAU * k / 48.0), sin(TAU * k / 48.0)) * r)
 		return out
 
-	func _dash_loop(poly: PackedVector2Array, ink: Color) -> void:
+	func _dash_loop(poly: PackedVector2Array, ink: Color, dash := DASH, gap := GAP, width := 4.5) -> void:
 		var total := 0.0
 		for k in poly.size():
 			total += poly[k].distance_to(poly[(k + 1) % poly.size()])
 		# a whole number of dashes round the loop; short loops (the eye of the e) get shorter dashes
-		var count := maxf(roundf(total / (DASH + GAP)), 5.0)
+		var count := maxf(roundf(total / (dash + gap)), 5.0)
 		var period := total / count
-		var on := period * DASH / (DASH + GAP)
+		var on := period * dash / (dash + gap)
 		var pos := -fposmod(_phase, period)       # creeps when hovered
 		var n := poly.size()
 		for k in n:
@@ -436,7 +458,7 @@ class _Word extends Control:
 				var ph := fposmod(pos + s, period)
 				if ph < on:
 					var e := minf(l, s + maxf(on - ph, 0.05))
-					draw_line(a + d * s, a + d * e, ink, 4.5, true)
+					draw_line(a + d * s, a + d * e, ink, width, true)
 					s = e
 				else:
 					s += maxf(period - ph, 0.05)

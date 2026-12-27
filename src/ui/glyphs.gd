@@ -57,7 +57,7 @@ static func draw(ci: CanvasItem, kind: int, c: Vector2, s: float, col: Color, w 
 
 
 ## A closed outline drawn as dashes: `dash` on, `gap` off, shifted by `offset` so it can creep.
-static func dash_poly(ci: CanvasItem, pts: PackedVector2Array, col: Color, offset := 0.0, w := 2.5, dash := 9.0, gap := 7.0, closed := true) -> void:
+static func dash_poly(ci: CanvasItem, pts: PackedVector2Array, col: Color, offset := 0.0, w := 2.5, dash := 9.0, gap := 7.0, closed := true, clip_y := INF) -> void:
 	var n := pts.size()
 	if n < 2:
 		return
@@ -76,7 +76,16 @@ static func dash_poly(ci: CanvasItem, pts: PackedVector2Array, col: Color, offse
 			var ph := fposmod(run + pos, period)
 			if ph < dash:
 				var e := minf(len, pos + (dash - ph))
-				ci.draw_line(a + dir * pos, a + dir * e, col, w, true)
+				var p0 := a + dir * pos
+				var p1 := a + dir * e
+				if p0.y > clip_y and p1.y > clip_y:
+					pass
+				else:
+					if p0.y > clip_y:
+						p0 = p0.lerp(p1, (p0.y - clip_y) / (p0.y - p1.y))
+					elif p1.y > clip_y:
+						p1 = p0.lerp(p1, (clip_y - p0.y) / (p1.y - p0.y))
+					ci.draw_line(p0, p1, col, w, true)
 				pos = maxf(e, pos + 0.01)
 			else:
 				pos += maxf(period - ph, 0.01)

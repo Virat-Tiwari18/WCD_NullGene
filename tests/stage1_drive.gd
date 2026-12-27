@@ -185,7 +185,9 @@ func _drive() -> void:
 	add_child(main)
 	await frames(2)
 	main.start_island(0)
-	await wait(1.8)
+	await wait(0.5)
+	await snap("01_first_start_outline")
+	await wait(4.0)
 	check(main.state == Main.S.CREATE and main.creator.simple, "first start: creator with only Release")
 	await snap("01_first_start")
 
@@ -338,7 +340,8 @@ func _drive() -> void:
 		main.manual_time = true
 		check(main.run_until(Main.S.RESULT), "second run ends")
 	check(main.won, "the herd without legs wins (%d got home)" % main.rec.home)
-	check(main.hud.button == "Again", "Again is offered")
+	check(main.hud.button == "Take it home", "Take it home is offered")
 	await click(main.hud._button_rect().get_center())
-	check(main.state == Main.S.CREATE, "Again returns to the creator")
+	await get_tree().create_timer(1.3).timeout
+	check(main.state == Main.S.TABLE, "Take it home opens the table")
 	main.queue_free()

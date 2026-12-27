@@ -59,6 +59,13 @@ var _fallen: Array[Dictionary] = []
 var _outline_yaw := 0.0
 var _all_outlines: Array[MultiMeshInstance3D] = []
 var _gale_rng := RandomNumberGenerator.new()
+var _slots: Array[Vector2] = []
+var _slot_of := PackedInt32Array()
+var _slot_taken := PackedByteArray()
+var _home_t := PackedFloat32Array()
+var _off := PackedVector2Array()
+var _probe: Camera3D
+var _look_up := 0.0                      # the whistle: every living animal looks at the camera for this long
 
 
 # ---------------------------------------------------------------------------------------------- start and stop
@@ -114,6 +121,7 @@ func play(p_isl: Island, p_rec: RunRecord, p_view: IslandView, p_looks: Looks, p
 	if _goal_node:
 		_goal_y = _goal_node.position.y
 	_make_outline()
+	_make_slots()
 	_outline_yaw = rig.yaw
 	playing = true
 	if hud:
@@ -136,6 +144,9 @@ func stop() -> void:
 		_goal_node.position.y = _goal_y
 	_goal_node = null
 	_outline_mm = null
+	if _probe:
+		_probe.queue_free()
+		_probe = null
 
 
 func clear_outlines() -> void:
@@ -178,6 +189,7 @@ func advance(dt: float) -> void:
 	if not playing or rec == null:
 		return
 	_clock += dt
+	_look_up = maxf(_look_up - dt, 0.0)
 	var slow := 1.0
 	if _slow > 0.0:
 		_slow -= dt
@@ -209,6 +221,7 @@ func advance(dt: float) -> void:
 	var do_reveal := _reveal_t <= 0.0
 	if do_reveal:
 		_reveal_t = 0.2
+	_spread_walkers(k, fr, dt)
 	var eyes := rec.mask & Species.EYES != 0
 	var ants := rec.mask & Species.ANTENNAE != 0
 	_alive = 0
@@ -222,6 +235,11 @@ func advance(dt: float) -> void:
 		var f1 := _frame(mini(k + 1, rec.ticks - 1), i)
 		var pos := Vector2(lerpf(f0[0], f1[0], fr), lerpf(f0[1], f1[1], fr))
 		var st := int(f0[3])
+		pos += _off[i]
+		var at_piece := false
+		if st == RunRecord.State.HOME and _dead_t[i] < 0.0 and not _slots.is_empty():
+			pos = _gather(i, pos, dt)
+			at_piece = true
 		if not a.visible:
 			a.visible = true
 			_appear[i] = 0.0
@@ -236,11 +254,17 @@ func advance(dt: float) -> void:
 		var want := f0[2]
 		var turn := 6.0 * maxf(sim_dt, 0.0001)
 		_head[i] = rotate_toward(_head[i], want, turn) if absf(angle_difference(_head[i], want)) > 0.0 else want
+		if at_piece:
+			var dd := isl.goal - pos
+			var face := -atan2(-dd.x, -dd.y) - PI * 0.5
+			_head[i] = lerp_angle(_head[i], face, 1.0 - exp(-maxf(dt, 0.0001) * 7.0))
 		var moved_w := pos.distance_to(_prev[i])
 		_prev[i] = pos
 		var gy := island_view.ground(pos)
 		var wpos := Vector3(pos.x, gy, pos.y)
 		a.position = wpos
+		if at_piece and _lift_t >= 0.0 and _home_t[i] >= 1.0:
+			a.position.y += 0.09 * absf(sin(_clock * 6.0 + float(i) * 1.7)) * clampf(_lift_t, 0.0, 1.0)
 		a.rotation.y = -_head[i] - PI * 0.5
 		var pose_state := RunRecord.State.WALK
 		var dead := _dead_t[i] >= 0.0
@@ -253,6 +277,9 @@ func advance(dt: float) -> void:
 			RunRecord.State.HOME, RunRecord.State.REST, RunRecord.State.WAIT:
 				pose_state = RunRecord.State.WAIT
 				moved_b = 0.0
+		if at_piece and _home_t[i] < 1.0 and not dead:
+			pose_state = RunRecord.State.WALK
+			moved_b = moved_w / HERD_SCALE
 		if dead:
 			_dead_t[i] += dt * float(speed_mult) * (slow if slow < 1.0 else 1.0)
 			var t := _dead_t[i]
@@ -279,6 +306,8 @@ func advance(dt: float) -> void:
 			if st == RunRecord.State.HOME:
 				_alive -= 1
 		var wnow := rec.wind_now[k] if k < rec.wind_now.size() else 0.0
+		if _look_up > 0.0 and not dead:
+			a.look_at_point(rig.camera.global_position)
 		a.pose({"dt": maxf(dt, 0.001), "time": _clock, "moved": moved_b, "speed": moved_b / maxf(dt, 0.001), "state": pose_state, "sink": sink, "wind": wnow,
 			"ground": Callable(island_view, "ground"), "axis": (a.global_transform.basis.inverse() * wind_axis).normalized(), "death": death})
 		if do_reveal and not dead and st != RunRecord.State.WAIT:
@@ -321,6 +350,156 @@ func advance(dt: float) -> void:
 				_finish()
 
 
+# ---------------------------------------------------------------------------------------------- the piece, and the herd round it
+
+## Places for the survivors on rings round the piece's dashed outline (0.9 m outside it, then 2 m and 3.1 m if the first ring is
+## full or runs off the island), only on dry land, never closer than 1.2 m to each other, so bodies never meet.
+func _make_slots() -> void:
+	_slots.clear()
+	var n := clampi(rec.home, 0, Tuning.HERD)
+	_slot_of.resize(Tuning.HERD)
+	_slot_of.fill(-1)
+	_slot_taken.resize(maxi(n, 1))
+	_slot_taken.fill(0)
+	_home_t.resize(Tuning.HERD)
+	_home_t.fill(0.0)
+	_off.resize(Tuning.HERD)
+	_off.fill(Vector2.ZERO)
+	if n == 0:
+		return
+	var yaw := island_view._view_yaw
+	var c := cos(yaw)
+	var sn := sin(yaw)
+	var toward := Vector2(sin(deg_to_rad(island_view.best_yaw())), cos(deg_to_rad(island_view.best_yaw())))
+	for off in [0.55, 1.75, 2.95]:
+		var ring := PackedVector2Array()
+		for deg in 360:
+			var d := Vector2.from_angle(deg_to_rad(deg))
+			var r := 9.0
+			while r > 0.5 and IslandView._plan(d * r) < off:
+				r -= 0.04
+			var l := d * (r + 0.04)
+			ring.append(isl.goal + Vector2(l.x * c + l.y * sn, -l.x * sn + l.y * c))
+		# start on the side facing the camera, so the near half fills first
+		var start := 0
+		var best := -9.0
+		for i in ring.size():
+			var sc := (ring[i] - isl.goal).normalized().dot(toward)
+			if sc > best:
+				best = sc
+				start = i
+		var cands: Array[Vector2] = []
+		var carry := 0.0
+		for j in ring.size():
+			var a := ring[(start + j) % ring.size()]
+			var b := ring[(start + j + 1) % ring.size()]
+			var seg := a.distance_to(b)
+			var t := carry
+			while t < seg:
+				cands.append(a.lerp(b, t / maxf(seg, 0.0001)))
+				t += 0.2
+			carry = t - seg
+		for q in cands:
+			if _slots.size() >= n:
+				break
+			if not _dry(q):
+				continue
+			var free := true
+			for o in _slots:
+				if o.distance_to(q) < 1.15:
+					free = false
+					break
+			if free:
+				_slots.append(q)
+		if _slots.size() >= n:
+			break
+
+
+func _dry(p: Vector2) -> bool:
+	var cx := roundi(p.x + Island.HX)
+	var cz := roundi(p.y + Island.HZ)
+	if cx < 1 or cz < 1 or cx >= Island.NX - 1 or cz >= Island.NZ - 1:
+		return false
+	var k := cz * Island.NX + cx
+	return isl.land[k] == 1 and isl.coast[k] > 0.2 and isl.bog[k] < 0.02
+
+
+## Where this homed animal is drawn: it walks from where it arrived to the free slot nearest to it, and then stays.
+func _gather(i: int, pos: Vector2, dt: float) -> Vector2:
+	if _slot_of[i] < 0:
+		var best := -1
+		var bd := 1e9
+		for k in _slots.size():
+			if _slot_taken[k] == 0 and _slots[k].distance_to(pos) < bd:
+				bd = _slots[k].distance_to(pos)
+				best = k
+		if best < 0:
+			return pos
+		_slot_of[i] = best
+		_slot_taken[best] = 1
+	_home_t[i] = minf(_home_t[i] + dt / 1.1, 1.0)
+	var u := _home_t[i]
+	var e := u * u * (3.0 - 2.0 * u)
+	return pos.lerp(_slots[_slot_of[i]], e)
+
+
+## Walking animals that overlap heavily are drawn a little apart. Drawing only: the simulation never sees this.
+func _spread_walkers(k: int, fr: float, dt: float) -> void:
+	var live: Array[int] = []
+	var at := PackedVector2Array()
+	at.resize(animals.size())
+	for i in animals.size():
+		if _gone[i] == 1 or _dead_t[i] >= 0.0 or tick_f < float(_spawn[i]):
+			_off[i] = _off[i].lerp(Vector2.ZERO, 0.3)
+			continue
+		var f0 := _frame(k, i)
+		if int(f0[3]) == RunRecord.State.HOME:
+			_off[i] = _off[i].lerp(Vector2.ZERO, 0.2)
+			continue
+		var f1 := _frame(mini(k + 1, rec.ticks - 1), i)
+		at[i] = Vector2(lerpf(f0[0], f1[0], fr), lerpf(f0[1], f1[1], fr))
+		live.append(i)
+	var push := PackedVector2Array()
+	push.resize(animals.size())
+	var gap := 0.95
+	for a in live.size():
+		for b in range(a + 1, live.size()):
+			var ia := live[a]
+			var ib := live[b]
+			var d := (at[ia] + _off[ia]) - (at[ib] + _off[ib])
+			var len := d.length()
+			if len < gap:
+				var dir := d / len if len > 0.01 else Vector2.from_angle(float(ia * 7 + ib) * 2.399)
+				var m := (gap - len) * 0.5
+				push[ia] += dir * m
+				push[ib] -= dir * m
+	var ease := 1.0 - exp(-maxf(dt, 0.0001) * 5.0)
+	for i in live:
+		_off[i] = (_off[i] * 0.985 + push[i] * ease * 1.6).limit_length(0.9)
+
+
+## Where the living animals are, island coordinates (for the natives, who turn to look).
+func living_positions() -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for i in animals.size():
+		if _gone[i] == 0 and animals[i].visible and _dead_t[i] < 0.0:
+			out.append(Vector2(animals[i].position.x, animals[i].position.z))
+	return out
+
+
+## The whistle was answered: play on from the same tick with a new record that is identical up to it. Only the tick is kept,
+## never an index into the old frames; the event cursor is found again by tick.
+func swap_record(new_rec: RunRecord) -> void:
+	rec = new_rec
+	_lift_at = rec.lifted_at()
+	var k := clampi(int(tick_f), 0, maxi(rec.ticks - 1, 0))
+	_ev_i = 0
+	while _ev_i < rec.events.size() and int(rec.events[_ev_i].t) <= k:
+		_ev_i += 1
+	done = false
+	_end_hold = 0.0
+
+
 func _dead_count() -> int:
 	var n := 0
 	for i in Tuning.HERD:
@@ -338,10 +517,54 @@ func _finish() -> void:
 		if _gone[i] == 0 and animals[i].visible:
 			c += animals[i].position
 			n += 1
-	if n > 0 and follow:
-		c /= float(n)
-		rig.frame(c + Vector3(0, 0.3, 0), 20.0, island_view.best_yaw() + 12.0, 26.0, 1.2)
+	if follow:
+		# the camera steps back so the island ends above the result text: the words sit on the empty studio, not on the clay
+		var focus := Vector3(isl.goal.x, island_view.ground(isl.goal), isl.goal.y)
+		if rec.home == 0 and n > 0:
+			focus = c / float(n)
+		var v := _fit_end(focus, island_view.best_yaw() + 8.0, 31.0)
+		rig.frame(v.centre, v.size, island_view.best_yaw() + 8.0, 31.0, 1.4)
 	finished.emit()
+
+
+## The tightest framing that keeps `focus` in the upper half and the whole island above the lines of the result (y 850 of 1080).
+func _fit_end(focus: Vector3, yaw_deg: float, pitch_deg: float) -> Dictionary:
+	if _probe == null:
+		_probe = Camera3D.new()
+		_probe.fov = CameraRig.FOV
+		_probe.keep_aspect = Camera3D.KEEP_HEIGHT
+		_probe.current = false
+		add_child(_probe)
+	var edge: Array[Vector3] = []
+	for z in range(0, Island.NZ, 2):
+		for x in range(0, Island.NX, 2):
+			if isl.land[z * Island.NX + x] == 1:
+				edge.append(Vector3(x - Island.HX, -1.5, z - Island.HZ))
+	var want := Vector2(rig.get_viewport().get_visible_rect().size.x * 0.5, rig.get_viewport().get_visible_rect().size.y * 0.37)
+	var floor_y := rig.get_viewport().get_visible_rect().size.y * 0.79
+	var centre := focus
+	var size := 54.0
+	var ty := deg_to_rad(yaw_deg)
+	var tp := deg_to_rad(pitch_deg)
+	var dir := Vector3(cos(tp) * sin(ty), sin(tp), cos(tp) * cos(ty))
+	for sz in range(22, 56, 2):
+		size = float(sz)
+		var dist := rig.fit_distance(size)
+		centre = focus
+		for _pass in 2:
+			_probe.global_position = centre + dir * dist
+			_probe.look_at(centre, Vector3.UP)
+			var hit: Variant = Plane(Vector3.UP, focus.y).intersects_ray(_probe.project_ray_origin(want), _probe.project_ray_normal(want))
+			if hit != null:
+				centre += focus - (hit as Vector3)
+		_probe.global_position = centre + dir * dist
+		_probe.look_at(centre, Vector3.UP)
+		var bottom := 0.0
+		for q in edge:
+			bottom = maxf(bottom, _probe.unproject_position(q).y)
+		if bottom <= floor_y:
+			break
+	return {"centre": centre, "size": size}
 
 
 func _antenna_reveal(pos: Vector2) -> void:
@@ -365,6 +588,10 @@ func _event(e: Dictionary) -> void:
 		RunRecord.Ev.HOME:
 			_homed += 1
 			Sfx.play("sfx_home", 1.0, -7.0 if _homed == Campaign.HEAVY else -16.0)
+		RunRecord.Ev.WHISTLE:
+			Sfx.play("sfx_chirp", 1.6, -12.0)
+			get_tree().create_timer(0.16).timeout.connect(func() -> void: Sfx.play("sfx_chirp", 1.6, -12.0))
+			_look_up = 0.4
 		RunRecord.Ev.SPAWN:
 			if int(e.who) % 3 == 0:
 				Sfx.play("sfx_chirp", randf_range(0.85, 1.25), -12.0)

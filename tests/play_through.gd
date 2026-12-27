@@ -1,0 +1,402 @@
+extends SceneTree
+## The whole game, headless, through the real scenes/main.tscn: title, five islands (starter loses, winner wins, take it home, the table,
+## the next gap), the whistle, save and load, settings, the ending with a species that has parts and with a bare one, and a reload.
+## Own save and settings files (user://test_play.*), never the player's.
+##   godot --headless --path . -s tests/play_through.gd      prints PLAY ok
+const SAVE := "user://test_play.json"
+const CFG := "user://test_play.cfg"
+const WINNERS := [1, 3, 10, 11, 35]            # eyes; eyes legs; legs fins; eyes legs fins; eyes legs antennae
+const GIFTS := [Species.SHELL, Species.FINS, Species.ANTENNAE, Species.SPIKES, 0]
+
+var bad := 0
+var main: Main
+var t0 := 0
+
+
+func check(ok: bool, text: String) -> void:
+	print(("PASS  " if ok else "FAIL  ") + text)
+	if not ok:
+		bad += 1
+
+
+func frames(n := 3) -> void:
+	for _i in n:
+		await process_frame
+
+
+func until(cond: Callable, max_frames: int, fast := 1.0) -> bool:
+	Engine.time_scale = fast
+	for _i in max_frames:
+		if cond.call():
+			Engine.time_scale = 1.0
+			return true
+		await process_frame
+	Engine.time_scale = 1.0
+	return cond.call()
+
+
+func state_is(s: int) -> Callable:
+	return func() -> bool: return main.state == s
+
+
+# --------------------------------------------------------------------------------------------- real input
+
+func motion(p: Vector2) -> void:
+	var e := InputEventMouseMotion.new()
+	e.position = p
+	e.global_position = p
+	main.hud.test_mouse = p
+	root.push_input(e, true)
+	await frames(2)
+
+
+func click(p: Vector2) -> void:
+	await motion(p)
+	for down in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.position = p
+		e.global_position = p
+		e.button_index = MOUSE_BUTTON_LEFT
+		e.pressed = down
+		e.button_mask = MOUSE_BUTTON_MASK_LEFT if down else 0
+		root.push_input(e, true)
+		await frames(2)
+
+
+func key(code: Key) -> void:
+	for down in [true, false]:
+		var e := InputEventKey.new()
+		e.keycode = code
+		e.physical_keycode = code
+		e.pressed = down
+		root.push_input(e, true)
+		await frames(2)
+
+
+func screen_of(world: Vector3) -> Vector2:
+	return root.get_viewport().get_camera_3d().unproject_position(world)
+
+
+func find_part(e: Ending) -> Vector2:
+	var cam := root.get_viewport().get_camera_3d()
+	var c := screen_of(e._view.global_position + Vector3(0, 0.5, 0))
+	for r in range(0, 520, 20):
+		for k in 24 if r > 0 else 1:
+			var ang := TAU * k / 24.0
+			var p: Vector2 = c + Vector2(cos(ang), sin(ang)) * r
+			var h := e._view.part_at(cam.project_ray_origin(p), cam.project_ray_normal(p))
+			if h.kind == "part":
+				return p
+	return Vector2.INF
+
+
+# --------------------------------------------------------------------------------------------- the game
+
+func clean() -> void:
+	for p in [SAVE, CFG, "user://test_play.tmp", "user://test_play.broken"]:
+		if FileAccess.file_exists(p):
+			DirAccess.remove_absolute(p)
+
+
+func new_main() -> void:
+	main = (load("res://scenes/main.tscn") as PackedScene).instantiate()
+	main.save_path = SAVE
+	main.settings_path = CFG
+	main.species_seed_override = "playtest"
+	root.add_child(main)
+	main.manual_time = true
+	await frames(3)
+
+
+func free_main() -> void:
+	main.queue_free()
+	await frames(3)
+
+
+func _initialize() -> void:
+	Input.use_accumulated_input = false
+	root.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_KEEP
+	t0 = Time.get_ticks_msec()
+	clean()
+	await play_all()
+	clean()
+	print("%d ms" % (Time.get_ticks_msec() - t0))
+	print("PLAY ", "ok" if bad == 0 else "FAILED %d" % bad)
+	quit(bad)
+
+
+func play_all() -> void:
+	# ---- title, with no save
+	await new_main()
+	check(main.state == Main.S.TITLE and main.title != null, "the game opens on the title")
+	check(main.game.done == 0 and not main.title.has_save, "no save: the title offers no Start over")
+	check(not main.view.visible and not main.run.visible, "the island is not shown behind the title")
+	# esc opens settings here too, and closes it
+	await key(KEY_ESCAPE)
+	check(main.settings.is_open and not main.settings.show_title, "Esc opens settings on the title, without a Title line")
+	await key(KEY_ESCAPE)
+	check(not main.settings.is_open, "Esc closes it")
+	# the real click on the gap in the word
+	var gap := main.title.gap_rect().get_center()
+	await click(gap)
+	check(await until(state_is(Main.S.CREATE), 1500, 10.0), "a click on the gap in the title opens island 1")
+	check(main.island_index == 0 and main.title == null, "island 1, the title is gone")
+	await frames(3)
+	main.settle(1.6)
+	check(main.creator.simple and main.hud.show_release, "first start: only Release")
+
+	for i in 5:
+		await play_island(i)
+		if bad > 0 and i < 4 and main.state != Main.S.CREATE:
+			print("stopping: island ", i + 1, " went wrong")
+			return
+		if i == 2:
+			await save_checks()
+		if i == 4:
+			break
+
+	# ---- the ending
+	await ending_from_win()
+	await settings_checks()
+	await reload_checks()
+	await bare_ending()
+
+
+func play_island(i: int) -> void:
+	var c := Campaign.ISLANDS[i]
+	print("-- island ", i + 1)
+	check(main.state == Main.S.CREATE and main.island_index == i, "island %d: the creator is open" % (i + 1))
+	main.settle(1.6)
+	check(main.creator.cap == int(c.clay) and main.creator.owned == int(c.owned) and main.creator.taken == int(c.taken), "island %d: clay %d, owned %d, taken %d" % [i + 1, c.clay, c.owned, c.taken])
+	if i > 0:
+		var brings := int(Campaign.ISLANDS[i - 1].brings)
+		check(main.creator.build.mask & brings == brings, "island %d: the part that came home (%d) was pressed on" % [i + 1, brings])
+	check(main.creator.build.mask == int(c.starter), "island %d: the starter wears %d" % [i + 1, int(c.starter)])
+	check(main.creator.clay_left() == 0, "island %d: the starter uses all the clay (%d of %d)" % [i + 1, main.creator.clay_used(), main.creator.cap])
+	# a part that is not owned is refused
+	var not_owned := -1
+	for g in 6:
+		if int(c.owned) & (1 << g) == 0:
+			not_owned = g
+			break
+	if not_owned >= 0:
+		check(not main.toggle_part(not_owned), "island %d: a part not owned cannot be put on" % (i + 1))
+	if i == 4:
+		check(not main.toggle_part(3), "island 5: the fins are taken and cannot be put on")
+		check(main.creator.can_wear(3) == false, "island 5: the creator says fins are not wearable")
+
+	# release the starter
+	if i == 0:
+		await click(main.hud._release_rect().get_center())
+	else:
+		main.do_release()
+	check(main.state == Main.S.RUN, "island %d: Release starts the run" % (i + 1))
+	if i == 0:
+		await whistle_checks()
+	check(main.run_until(Main.S.RESULT), "island %d: the run ends" % (i + 1))
+	check(main.rec.home < Campaign.HEAVY and not main.won, "island %d: the starter loses (%d got home)" % [i + 1, main.rec.home])
+	check(main.hud.button == "Reshape", "island %d: a loss offers Reshape" % (i + 1))
+	if i == 0:
+		var cause := main.rec.main_cause()
+		var why := main.ensure_why()
+		check(why != null and ResultText.gene_index(int(why.culprit.get(cause, 0))) == 1, "island 1: the legs are blamed")
+		await click(main.hud._button_rect().get_center())
+	else:
+		main.do_reshape()
+	check(main.state == Main.S.CREATE, "island %d: Reshape returns to the creator" % (i + 1))
+	main.settle(1.2)
+
+	# the winner
+	var want: int = WINNERS[i]
+	for g in 6:
+		var worn := main.creator.worn(g)
+		var should := want & (1 << g) != 0
+		if worn != should:
+			check(main.toggle_part(g), "island %d: part %d toggled" % [i + 1, g])
+			main.settle(1.6)
+	check(main.creator.build.mask == want, "island %d: the winner wears %d" % [i + 1, want])
+	main.do_release()
+	check(main.state == Main.S.RUN, "island %d: the winner is released" % (i + 1))
+	check(main.run_until(Main.S.RESULT), "island %d: the winner's run ends" % (i + 1))
+	check(main.won and main.rec.home >= Campaign.HEAVY, "island %d: the winner wins (%d got home)" % [i + 1, main.rec.home])
+	check(main.hud.button == "Take it home", "island %d: a win offers Take it home" % (i + 1))
+	check(main.game.done == i + 1, "island %d: the piece counts (done %d)" % [i + 1, main.game.done])
+	if i < 4:
+		check(main.gift == int(GIFTS[i]), "island %d: the gift is right (%d)" % [i + 1, main.gift])
+	# take it home: the real button
+	await click(main.hud._button_rect().get_center())
+	check(await until(state_is(Main.S.TABLE), 1500, 10.0), "island %d: Take it home opens the table" % (i + 1))
+	if i == 4:
+		check(await until(state_is(Main.S.ENDING), 2500, 10.0), "island 5: the ending follows the last piece")
+		return
+	await until(func() -> bool: return main.table.input_enabled, 1500, 10.0)
+	check(main.table.done == i + 1, "island %d: %d pieces are set in" % [i + 1, main.table.done])
+	check(main.table.resident(i) != null, "island %d: the species that carried it stands on it" % (i + 1))
+	# the real click on the next gap
+	var at := screen_of(main.table.stand_world(i + 1))
+	await motion(at)
+	check(main.table.hover == i + 1, "island %d: hovering the next gap (hover %d)" % [i + 1, main.table.hover])
+	await click(at)
+	check(await until(state_is(Main.S.CREATE), 2500, 10.0), "island %d: a click on the next gap opens island %d" % [i + 1, i + 2])
+	check(main.island_index == i + 1, "island %d is open" % (i + 2))
+	await until(func() -> bool: return main.creator.worn(ResultText.gene_index(int(Campaign.ISLANDS[i].brings))), 600, 10.0)
+
+
+func whistle_checks() -> void:
+	print("-- whistle")
+	var t := 0
+	while main.run.tick_f < 20.0 and t < 500:
+		main.step(0.05)
+		t += 1
+	var rec0 := main.rec
+	check(main.hud.show_whistle, "the word Whistle is shown while running")
+	check(main.whistle(Vector2.INF), "one whistle is accepted")
+	check(not main.whistle(Vector2.INF), "a second whistle is refused")
+	check(not main.hud.show_whistle, "the word goes away and does not come back")
+	var n := 0
+	while main.rec == rec0 and n < 400 and main.state == Main.S.RUN:
+		main.step(0.02)
+		OS.delay_msec(5)
+		n += 1
+	check(main.rec != rec0 and main.rec.whistle_tick >= 20, "the new record is swapped in (whistle at tick %d)" % main.rec.whistle_tick)
+	check(main.state == Main.S.RUN or main.state == Main.S.RESULT, "the run goes on")
+
+
+func save_checks() -> void:
+	print("-- save")
+	var g := Save.new(SAVE).load_game()
+	check(g != null and g.done == 3, "the save on disk says 3 pieces (%s)" % (str(g.done) if g else "none"))
+	var d := Save.to_dict(main.game)
+	var g2 := Save.from_dict(JSON.parse_string(JSON.stringify(d)))
+	check(g2.done == main.game.done and g2.made.size() == main.game.made.size() and g2.last.size() == main.game.last.size() and g2.species_seed == main.game.species_seed, "write, load into a new Game: the same (made %d, last %d)" % [g2.made.size(), g2.last.size()])
+	var bp := "user://test_play_b.json"
+	var f := FileAccess.open(bp, FileAccess.WRITE)
+	f.store_string("{ not json")
+	f.close()
+	check(Save.new(bp).load_game() == null and FileAccess.file_exists("user://test_play_b.broken"), "a broken file is moved aside, no error")
+	f = FileAccess.open(bp, FileAccess.WRITE)
+	f.store_string('{"v":1,"done":99,"ended":true,"island":9,"made":[{"seed":3}]}')
+	f.close()
+	var g3 := Save.new(bp).load_game()
+	check(g3 != null and g3.done == 5 and g3.island == 4 and g3.made.is_empty(), "done 99 becomes 5, island clamps, a bad entry is dropped")
+	for p in [bp, "user://test_play_b.broken", "user://test_play_b.tmp"]:
+		if FileAccess.file_exists(p):
+			DirAccess.remove_absolute(p)
+
+
+func ending_from_win() -> void:
+	print("-- ending with a species that has parts")
+	var e: Ending = main.ending
+	check(main.state == Main.S.ENDING and e != null, "the ending is running")
+	var log := {"off": 0, "fin": false, "in": false}
+	e.part_off.connect(func(_g: int) -> void: log.off += 1)
+	e.ball_in.connect(func() -> void: log.in = true)
+	check(await until(func() -> bool: return e.state == Ending.S.CHOOSE, 2500, 10.0), "it waits for the player to choose")
+	await frames(30)
+	check(e.entries.size() == mini(main.game.made.size(), 12) and e.entries.size() > 1, "the ring holds the species made (%d)" % e.entries.size())
+	await key(KEY_RIGHT)
+	await key(KEY_ENTER)
+	check(await until(func() -> bool: return e.state == Ending.S.STRIP or e.state == Ending.S.MORPH, 2500, 10.0), "the chosen one is stripped")
+	var mask := Build.from_key(str(e.picked.get("key", ""))).mask
+	check(mask != 0, "it has parts (%d)" % mask)
+	await frames(20)
+	var want := 0
+	for g in 6:
+		if mask & (1 << g):
+			want += 1
+	var guard := 0
+	Engine.time_scale = 10.0
+	while e._view != null and e._view.shown != 0 and guard < 40:
+		guard += 1
+		var before: int = log.off
+		var hit := find_part(e)
+		if hit == Vector2.INF:
+			await frames(10)
+			continue
+		await click(hit)
+		await until(func() -> bool: return log.off > before, 400, 10.0)
+		await frames(6)
+	Engine.time_scale = 1.0
+	check(log.off == want, "every part comes off one by one (%d of %d)" % [log.off, want])
+	check(await until(func() -> bool: return e.state == Ending.S.WAIT_ROLL, 3000, 10.0), "the bare ball waits for the roll")
+	await frames(10)
+	await click(screen_of(e.to_global(e._view.position + Vector3(0, 0.55, 0))))
+	check(await until(func() -> bool: return e.state == Ending.S.CREDITS, 4000, 10.0), "the ball rolls in, the credits show")
+	check(log.in, "ball_in was emitted")
+	await key(KEY_ENTER)
+	check(await until(state_is(Main.S.TABLE), 1500, 10.0), "Back to the table")
+	check(main.game.ended and not main.game.final.is_empty(), "ended is set and the species that went in is kept (%s)" % str(main.game.final))
+	check(main.table._ball != null, "the table shows the ball in the hole")
+	var g := Save.new(SAVE).load_game()
+	check(g != null and g.ended and g.done == 5 and not g.final.is_empty(), "ended is saved")
+
+
+func settings_checks() -> void:
+	print("-- settings")
+	await key(KEY_ESCAPE)
+	check(main.settings.is_open and main.settings.show_title, "Esc opens settings on the table, with a Title line")
+	main.settings.set_value("less_motion", true)
+	check(main.less_motion and ClayJoin.mode == ClayJoin.Mode.COLLAR and main.table.less_motion, "less motion applies everywhere")
+	main.settings.set_value("less_motion", false)
+	main.settings.set_value("sound", 3)
+	main.settings.set_value("music", 0)
+	check(Sfx.sound == 3 and Sfx.music == 0, "sound and music levels reach Sfx")
+	main.settings.set_value("sound", 8)
+	main.settings.set_value("music", 6)
+	await key(KEY_ESCAPE)
+	check(not main.settings.is_open, "Esc closes settings")
+	var cf := ConfigFile.new()
+	check(cf.load(CFG) == OK and int(cf.get_value("game", "sound", -1)) == 8, "settings are kept in their own file")
+	main.settings.open()
+	main.settings._sel = 5
+	main.settings._confirm("title")
+	check(await until(state_is(Main.S.TITLE), 300), "the Title line goes to the title")
+	check(main.title != null and main.title.has_save, "the title now offers Start over")
+
+
+func reload_checks() -> void:
+	print("-- reload")
+	await free_main()
+	await new_main()
+	check(main.state == Main.S.TITLE and main.game.done == 5 and main.game.ended, "a reload finds the finished game")
+	check(main.title.has_save, "the title offers Start over")
+	await click(main.title.gap_rect().get_center())
+	check(await until(state_is(Main.S.TABLE), 1500, 10.0), "with pieces on the table the title goes to the table")
+	await frames(5)
+	check(main.table.done == 5 and main.table._ball != null, "the ball is in the hole after a reload")
+	# Start over, asked and answered
+	main.go(Main.S.TITLE)
+	await frames(3)
+	main.title.start_over.emit()
+	await frames(3)
+	check(main.game.done == 0 and not FileAccess.file_exists(SAVE) and main.table._ball == null, "Start over forgets everything")
+	await free_main()
+
+
+func bare_ending() -> void:
+	print("-- ending with a bare species")
+	var g := Game.new()
+	g.done = 5
+	g.island = 4
+	g.species_seed = "barespecies"
+	g.made.append({"seed": "barespecies", "name": "Zelly", "key": "0 000000 0,0,0", "balls": [], "places": {}, "island": 0, "home": 8})
+	check(Save.new(SAVE).write(g), "a save with five pieces and one bare species")
+	await new_main()
+	await click(main.title.gap_rect().get_center())
+	check(await until(state_is(Main.S.TABLE), 1500, 10.0), "to the table")
+	await frames(10)
+	var round_at := screen_of(main.table.round_gap_world())
+	await click(round_at)
+	check(await until(state_is(Main.S.ENDING), 600, 10.0), "a click on the round gap starts the ending")
+	var e: Ending = main.ending
+	check(await until(func() -> bool: return e.state == Ending.S.CHOOSE, 2500, 10.0), "choose")
+	await frames(20)
+	await key(KEY_ENTER)
+	check(await until(func() -> bool: return e.state == Ending.S.WAIT_ROLL, 3500, 10.0), "a bare species skips the strip and waits for the roll")
+	await frames(10)
+	await click(screen_of(e.to_global(e._view.position + Vector3(0, 0.55, 0))))
+	check(await until(func() -> bool: return e.state == Ending.S.CREDITS, 4000, 10.0), "the bare ball rolls in")
+	await key(KEY_ENTER)
+	check(await until(state_is(Main.S.TABLE), 1500, 10.0), "back to the table")
+	check(main.game.ended and Save.new(SAVE).load_game().ended, "ended, and saved")
+	await free_main()

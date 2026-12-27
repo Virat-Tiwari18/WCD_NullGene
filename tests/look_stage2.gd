@@ -1,8 +1,8 @@
 extends Node3D
 ## Windowed capture of the table, ending, title, settings and natives. PNGs go to .local/shots/table/ and .local/shots/title/.
 ##   python tools/gpu_run.py --timeout 300 -- res://tests/look_stage2.tscn [-- only=table|ending|title|settings|natives]
-const TABLE_OUT := "res://.local/shots/table/"
-const TITLE_OUT := "res://.local/shots/title/"
+var TABLE_OUT := "res://.local/shots/table/"
+var TITLE_OUT := "res://.local/shots/title/"
 
 var studio: Studio
 var only := ""
@@ -13,6 +13,9 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("only="):
 			only = a.get_slice("=", 1)
+		elif a == "out=fix":
+			TABLE_OUT = "res://.local/shots/fix/"
+			TITLE_OUT = "res://.local/shots/fix/"
 	get_window().borderless = true
 	get_window().size = Vector2i(1920, 1080)
 	get_window().position = Vector2i(0, 0)
