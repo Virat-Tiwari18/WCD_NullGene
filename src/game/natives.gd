@@ -242,6 +242,7 @@ func update(delta: float, herd: PackedVector2Array, wind := 0.0) -> void:
 				a.t = maxf(a.t, 0.8)
 			match a.state:
 				"stand":
+					_face_camera(a, delta)
 					if a.t <= 0.0 and not windy:
 						var g := _pick_spot(a.home)
 						a.goal = g
@@ -265,7 +266,18 @@ func update(delta: float, herd: PackedVector2Array, wind := 0.0) -> void:
 		v.rotation.y = a.yaw
 		v.scale = Vector3.ONE * maxf(s, 0.0001)
 		v.pose({"dt": delta, "time": _time, "moved": moved, "speed": moved / maxf(delta, 0.001), "wind": wind,
+			"axis": (v.global_transform.basis.orthonormalized().inverse() * Vector3(-isl.wind_dir.y, 0.0, isl.wind_dir.x)).normalized(),
 			"state": RunRecord.State.WALK if moved > 0.0 else RunRecord.State.WAIT, "ground": ground})
+
+
+## At rest they turn their face more or less towards the player.
+func _face_camera(a: Dictionary, delta: float) -> void:
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var c := to_local(cam.global_position)
+	var want: float = atan2(-(c.x - a.pos.x), -(c.z - a.pos.y)) + (a.kind - 0.5) * 1.2
+	a.yaw = lerp_angle(a.yaw, want, 1.0 - exp(-2.5 * delta))
 
 
 func _rise_curve(t: float) -> float:

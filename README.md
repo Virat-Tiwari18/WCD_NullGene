@@ -1,0 +1,100 @@
+# Null Gene
+
+Null Gene is a 3D creature game made in Godot 4.8 for the Digis brief, where the theme is The Missing Piece. You shape a clay species out of limited points, send a herd of fourteen across a blank seeded island, and find out which part is getting them killed so you can pull it off.
+
+![A green clay species called Borro with eyes and four legs standing on a pale dish in the creator](docs/captures/03_creator_starter.png)
+
+## How to play
+
+The game opens on its title with one letter missing, drawn as a dashed outline. Click the gap (or press Enter or Space) to put the letter in and begin.
+
+On each island you shape a single species at the nest using a fixed lump of clay. Every part you wear and every step you stretch or widen the body costs clay, and taking a part off gives its clay back. When you press Release, fourteen animals hatch and find their own way to the missing piece on the far side of the island. As they move and look around, unworked pale clay rises into terrain and colour.
+
+Seven of the fourteen must arrive to carry the piece home. After a run, the island shows dashed outlines where animals fell, and two short lines explain what killed them and what leaving a part off saved them from. Winning sets the island piece into a five-piece table and brings home a new part plus extra clay for the next island.
+
+When all five pieces are set into the table, a round gap remains in the middle with no island to fill it. You pick any species you made, pull off its parts one by one, and watch the bare clay ball it started as roll into place.
+
+## Controls
+
+| Where | Input | Action |
+| --- | --- | --- |
+| Title | Click the dashed "e", Enter, or Space | Put the letter in and start |
+| Creator | Click a body part, or keys 1 to 6 | Pull a part off or press it on |
+| Creator | Drag a body part over the skin | Slide it to a new position (mirrored pair) |
+| Creator | Drag a body part away from the body | Stretch its clay neck until it snaps off |
+| Creator | Click a dashed ghost outline or bead | Put a removed part back on |
+| Creator | Scroll over a part, or Up / Down | Resize the part (small, normal, large) |
+| Creator | Drag the body | Mould the clay shape |
+| Creator | Scroll over the body, or W / S | Fatten or thin the body ball |
+| Creator | Q / E, A / D, R / F | Select tail or head ball, move along spine, move up or down |
+| Creator | Left / Right | Move keyboard selection across owned beads |
+| Creator | N | Re-roll the species seed (colours, shapes, name) after the first run |
+| Creator | Space, Enter, or click Release | Hatch and release the herd |
+| Run | Left-click the island | Whistle once per run to call the herd there |
+| Run | W, or click Whistle | Whistle once per run to call the herd to the missing piece |
+| Run | Space, or click 1x / 4x | Toggle playback speed between 1x and 4x |
+| Result | Space, Enter, or click the button | Reshape after a loss, or Take it home after a win |
+| Table | Click the next dashed gap, or Enter | Open the next island (or replay a set piece by clicking it) |
+| Ending | Click a species, or Left / Right and Enter | Choose which species enters the round gap |
+| Ending | Click a part, or drag it away | Pull parts off until only the bare body remains |
+| Ending | Click the ball, drag it, or Enter | Let the bare ball roll into the gap |
+| Island camera | Right or middle mouse drag, scroll wheel | Orbit and zoom (stops auto-follow during a run) |
+| Anywhere | Esc | Open or close settings (pauses playback during a run) |
+| Anywhere | F11 | Toggle full screen |
+| Anywhere | M | Toggle less motion (when settings are closed) |
+
+## The Missing Piece
+
+The theme is not only the puzzle piece at the end of each island. It is the rule of the game:
+
+- **One visual word for missing.** Dashed outlines mark the missing letter in the title, removed body parts, empty beads, fallen animals, missing table pieces, and the round gap at the centre.
+- **Clay as a zero-sum budget.** Adding a part or stretching the body spends clay that cannot be spent elsewhere.
+- **Each gift is the next trap.** Carrying a piece home rewards a new part that the next island punishes: legs catch wind on island 1, the shell sinks in bog on island 2, eyes draw the stalker on island 3.
+- **Progress by taking away.** Surviving means removing what hurts you, and the ending finishes the idea when a bare ball turns out to be the final missing piece.
+
+## Open and export
+
+1. Install Godot 4.8 (the project uses the Forward Plus renderer with OpenGL 3 fallback).
+2. Open `project.godot` in Godot and run the main scene (`res://scenes/main.tscn`), or press F5.
+3. To export the Windows executable headless (output goes to `build/NullGene.exe`, using the `Windows` preset in `export_presets.cfg`):
+
+```text
+godot --headless --path . --export-release "Windows" build/NullGene.exe
+```
+
+Save data is written to `user://save.json` and settings to `user://settings.cfg`.
+
+## Run tests headless
+
+All core logic, balance checks, shaders, save handling, and a full campaign play-through can run without a GPU:
+
+```text
+godot --headless --path . -s tests/balance.gd
+godot --headless --path . -s tests/balance.gd -- --clay
+godot --headless --path . -s tests/body.gd
+godot --headless --path . -s tests/motion.gd
+godot --headless --path . -s tests/shaders.gd
+godot --headless --path . -s tests/creature.gd
+godot --headless --path . -s tests/flow.gd
+godot --headless --path . -s tests/run_core.gd
+godot --headless --path . -s tests/save.gd
+godot --headless --path . -s tests/stage2.gd
+godot --headless --path . -s tests/table.gd
+godot --headless --path . -s tests/play_through.gd
+```
+
+`tests/balance.gd -- --clay` runs the moulded-build search and takes a few minutes. The other scripts finish quickly.
+
+## How assets were made and credits
+
+Creature bodies, limbs, shells, islands, table pieces, and all animations are built by code at run time. Small sculpted end pieces (feet, lids, fins, spikes, antenna tips) and island props are `.glb` meshes made with Blender 5.3. Clay textures, sound effects, and music were made with local AI models.
+
+From `assets/credits.txt`:
+
+- Made with Godot 4.8 and Blender 5.3
+- Clay textures: Qwen-Image 2.1, run locally in ComfyUI
+- Sounds: Stable Audio 3 Small. Music: ACE-Step 1.5
+- Type: DM Mono and Bagel Fat One, SIL Open Font License
+- Inspired by Spore (Maxis, 2008)
+
+For how the game is designed, balanced, and built, see [docs/DESIGN.md](docs/DESIGN.md).

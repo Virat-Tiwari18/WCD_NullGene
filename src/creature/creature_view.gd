@@ -403,6 +403,8 @@ func pose(p: Dictionary) -> void:
 				squash_walk = true
 			else:
 				_roll -= moved / maxf(half, 0.2)
+				if on < 0.05 and not dead:         # standing: rock back until the face is up
+					_roll = lerpf(_roll, roundf(_roll / TAU) * TAU, 1.0 - exp(-dt * 3.0))
 	if kind != "roll" or not squash_walk:
 		var g := Gait.body(kind, phase, 2.0 * half, on)
 		move = g[0]
@@ -484,8 +486,11 @@ func pose(p: Dictionary) -> void:
 	if kit.legs.is_empty() or not (kit.worn & Species.LEGS):
 		origin.y -= 0.0
 	var rot := Basis.from_euler(Vector3(turn.x + _lean + eat_pitch, turn.y, turn.z)) * death_rot
+	if wind > 0.02 and not tumbling and not dead and p.has("axis"):      # the gust pushes at whoever still stands
+		rot = Basis(axis, wind * (0.16 + 0.05 * sin(_time * 11.0))) * rot
 	rot = tumble_rot * rot
 	body.transform = Transform3D(rot * Basis.from_scale(scale_all), origin)
+	skin_mi.set_instance_shader_parameter("asleep", 0.0 if shown & Species.EYES else 1.0)
 	if kind == "roll" and not creeping and skin_mi:
 		var rb := Basis(Vector3.RIGHT, _roll)
 		skin_mi.transform = Transform3D(rb, Vector3.ZERO)

@@ -196,7 +196,7 @@ func _game() -> void:
 	await click(main.hud._release_rect().get_center())
 	main.run.first_death.connect(func(_c: int, _w: int) -> void: _first_death = true)
 	var rec := main.rec
-	var gust := first_event(RunRecord.Ev.GUST)
+	var gust := first_event(RunRecord.Ev.GUST, int(rec.ticks * 0.2))   # a later one: more land is out by then
 	await play_to(float(gust) + 14.0 if gust >= 0 else rec.ticks * 0.3)
 	await snap("07_gust")
 	main.time_scale = 1.6

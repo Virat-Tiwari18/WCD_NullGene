@@ -79,7 +79,7 @@ func _initialize() -> void:
 		check((dust != null) == (isl.wind > 0.0), "island %d: wind streaks only where there is a wind dial (dial %.2f, streaks %s)" % [i + 1, isl.wind, str(dust != null)])
 		if dust != null:
 			var nn: int = dust.multimesh.instance_count
-			check(nn >= 12 and nn <= 18, "island %d: %d wind streaks" % [i + 1, nn])
+			check(nn >= 20 and nn <= 36, "island %d: %d wind streaks" % [i + 1, nn])
 		root.remove_child(view)
 		view.free()
 	print("%s" % ("ALL PASS" if bad == 0 else "%d FAILED" % bad))

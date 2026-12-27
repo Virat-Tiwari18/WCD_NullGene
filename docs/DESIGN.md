@@ -1,0 +1,176 @@
+# Null Gene design notes
+
+Null Gene is a 3D creature game built around subtraction. You shape a clay species out of a tight clay budget, release a herd of fourteen on an open seeded island, and watch what survives. The interface stays quiet so the creature and the island carry the meaning.
+
+## 1. The idea and the core loop
+
+Each island starts as blank, pale clay. You sit at the nest with one creature wearing the starter set of parts for that island. You pull parts off, press owned parts on, resize them, or mould the body itself. When you press Release, fourteen animals hatch and walk toward the missing piece on their own.
+
+As the herd moves and looks around, the island takes its real shape and colour around them. Sight radius is 7.0 m with eyes and 1.8 m without. Antennae also reveal small patches (1.5 m radius) up to 6.0 m away where the wind is strong. The reveal is purely visual and never changes the simulation.
+
+When animals die, the part that doomed them shines warm for a moment and a small icon rises over them. A dashed outline stays on the ground where each one fell. After the run, two lines tell you what killed most of them and how many more arrived because you left a part off (or how many of fourteen reached the piece).
+
+Half the herd (7 of 14) must arrive to lift and carry the missing piece home. Winning places that piece into the five-piece studio table, introduces a new part, and increases the clay budget for the next island.
+
+## 2. The six parts
+
+Every part has a benefit, a cost, a clay price at normal size, and an upkeep cost in energy per second. Food is limited (11 spots, 3 portions each, 22.0 energy per portion), and each creature starts from a base pool of 100.0 energy scaled by body volume (`vol^0.6`). A creature with all six parts carries too much upkeep and cost to finish the campaign.
+
+All values below come from `src/core/tuning.gd` and `src/core/species.gd`.
+
+| Part | Key | Clay (small / normal / large) | Gives | Costs | Upkeep per second |
+| --- | --- | --- | --- | --- | --- |
+| Eyes | 1 | 1 / 2 / 3 | Sees food up to 8.0 m (instead of smelling at 1.4 m), routes around slopes and bog, reveals 7.0 m | Draws stalker lock and extra heat (`heat_eyes` 0.75, `heat_lock` 1.10 vs `heat_plain` 0.17) | 0.55 |
+| Legs | 2 | 2 / 3 / 4 | Faster stride (`+0.50` speed) and climbs steeper slopes (`+0.70` climb) | Tall (`+0.75` height) and catches wind (`+1.00` sail); adds `0.18` mass | 0.65 |
+| Shell | 3 | 2 / 3 / 4 | Cuts damage taken (`vuln_shell` 0.30, so 70 percent less damage at normal size) | Heavy (`0.95 * skin` mass), so it sinks faster in bog | 0.60 |
+| Fins | 4 | 1 / 2 / 3 | Swims through bog (`bog_v_fins` 1.30 vs `0.42`) and adds buoyancy (`0.75` lift) | Slower on dry ground (`-0.22` speed), acts as a sail in wind (`+0.65` sail), adds `0.10` mass | 0.55 |
+| Spikes | 5 | 2 / 3 / 4 | Anchors against wind (`+1.05` hold) and adds grip on slopes (`+0.25` climb) | Slows movement in bog (`* 0.50` bog speed), adds `0.28` mass, highest upkeep | 0.75 |
+| Antennae | 6 | 1 / 2 / 3 | Senses gusts early and ducks (`duck_sail` 0.38 of sail); routes around wind and gaze | Hums and pulls the stalker's sweep toward the closest creature (`hum_pull` 0.95); adds `0.06` sail and `0.04` mass | 0.55 |
+
+Part size (small, normal, large) multiplies a part's gene strength in the simulation by `0.9`, `1.0`, or `1.1`, affecting both benefit and cost alike.
+
+The worn parts also pick the creature's gait in `Species.gait()`: legs use `stride`, fins without legs use `glide`, spikes or antennae without either use `hop`, and a bare body uses `roll`.
+
+## 3. The five islands
+
+All island parameters are defined in `src/core/campaign.gd`. Each island has two native species living on it (four animals total, two of each) that are built with genomes proven to win on that ground. They are view-only hints: the simulation does not know they exist.
+
+| Island | Seed | Wind / water / slope | Stalker | Clay | Parts owned | Starter | What dooms the starter | Natives | Brings home |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 53 | 0.85 / 0.00 / 0.70 | no | 5 | eyes, legs | eyes, legs | legs (knocks) | shell, bare | shell |
+| 2 | 148 | 0.00 / 0.85 / 0.25 | no | 8 | eyes, legs, shell | eyes, legs, shell | shell (bog) | fins, legs+fins | fins |
+| 3 | 81 | 0.00 / 0.00 / 0.70 | yes | 10 | eyes, legs, shell, fins | eyes, legs, shell, fins | eyes (stalker) | legs+antennae, bare | antennae |
+| 4 | 178 | 0.85 / 0.55 / 0.55 | no | 12 | eyes, legs, shell, fins, antennae | eyes, legs, shell, fins, antennae | antennae (hunger) | fins, legs+fins | spikes |
+| 5 | 72 | 1.00 / 0.65 / 0.70 | yes | 13 | all six | eyes, legs, shell, spikes, antennae (fins taken) | shell (hunger; needs shell and spikes off to clear easily) | eyes+antennae, eyes | the last piece |
+
+On island 5, fins are owned but marked as taken by the island. Their bead and ghost outlines appear in crimson with a cross and cannot be put back on.
+
+## 4. Clay as points
+
+Every island gives a fixed lump of clay, shown as small pale clay balls resting beside the nest dish and as a short count above Release.
+
+- Parts cost `Tuning.CLAY[g] + size[g]`, where size is `-1` (small), `0` (normal), or `+1` (large).
+- Moulding the body uses `abs(form.x) + abs(form.y) + abs(form.z)` clay, where `form` measures length (`x`), height (`y`), and width (`z`) in whole steps from `-2` to `+2`.
+- Each starter wears a combination that uses up its island's entire clay budget, so the first move is always to take something away or shrink it.
+
+When you drag or scroll the body, `Creator` moves four clay balls along the spine (tail to head). `BodyField.measure()` compares the bounding span and weighted width against the resting lump in log steps of `1.22` (with a hysteresis band of `0.62` so steps do not flicker while dragging).
+
+Each step changes the simulation inputs (`src/core/tuning.gd`):
+
+- **Length (`x`):** `+0.08` volume factor and `+0.035` speed per step.
+- **Height (`y`):** `+0.08` volume factor and `+0.15` sight with eyes per step, while making the body taller (more wind sail and stalker visibility) and lowering wind hold (`mass / h^2`).
+- **Width (`z`):** `+0.08` volume factor, `+0.05` buoyancy lift, `+0.03` wind hold, `-0.04` speed, and `-0.05` slope climb per step.
+- **Volume (`length * height * width`):** scales mass, energy capacity (`vol^0.6`), and base upkeep (`1.40 * vol^0.6`).
+
+Under the species name in the creator, five rows of pips summarise these stats in plain words: **speed**, **grip**, **float**, **toughness**, and **senses** (`src/core/traits.gd`). Hovering a part or finishing a moulding step shows only what changes and how much clay it costs or returns.
+
+## 5. Parts that melt together
+
+The visual heart of Null Gene is how creatures are built and edited. We were inspired by Spore, whose developer Chris Hecker describes a "metaball skin system" in [My Liner Notes for Spore](https://www.chrishecker.com/My_Liner_Notes_for_Spore), paired with pre-made deformable parts called Rigblocks documented in the [SIGGRAPH 2007 Maxis sketches](https://www.cs.cmu.edu/~ajw/s2007/). We took the feeling of clay parts melting smoothly into one body and wrote our own method. We do not use Spore's algorithm.
+
+The body is a smooth-union signed distance field (a function that returns how far any point in 3D space is from the nearest surface, negative inside and positive outside) made from four clay balls connected along a spine, tail to head, plus up to twelve optional collar balls (`joint[12]`) where limbs and stalks meet the body.
+
+Instead of running marching cubes or rebuilding geometry when the player drags clay, every creature renders **one fixed unit sphere mesh** (an icosphere generated once at startup: subdivision level 4 for the herd and level 5 in the creator). On every frame, the vertex shader in `src/creature/shaders/clay_body.gdshader` and `clay_lib.gdshaderinc` maps each vertex to a home point on the spine and an outward direction, then slides it along that ray for 16 steps until it meets the merged surface, plus gentle hand-made bumps. Normals are estimated from two tiny nearby samples on the same surface.
+
+The exact smoothing function in `src/creature/shaders/clay_lib.gdshaderinc` (mirrored line for line in `src/creature/body_field.gd` so ray picking and part sockets agree with what is drawn) is:
+
+```glsl
+float smin(float a, float b, float k) {
+	float h = max(k - abs(a - b), 0.0) / k;
+	return min(a, b) - h * h * k * 0.25;
+}
+```
+
+The four spine links blend with `K_LINK = 0.26`, and limb collars blend into the body with `K_JOINT = 0.17`. When two spine balls are pulled far apart, the link between them automatically thins into a neck.
+
+```mermaid
+flowchart LR
+    A["Four spine balls + 12 collar balls"] --> B["Smooth-union distance field (smin)"]
+    C["Fixed unit icosphere (never rebuilt)"] --> D["Vertex shader marches 16 steps"]
+    B --> D
+    D --> E["Displaced clay skin + finite-difference normals"]
+    B --> F["CPU mirror (BodyField) for picking and sockets"]
+```
+
+Pulling and pressing parts is handled by `src/creature/clay_join.gd`, which updates numbers only (no rebuilt meshes):
+
+- **Pulling:** as a part root moves away from its anchor, a tube shader (`clay_tube.gdshader`) stretches a taffy-like neck between the body and the part, flaring and matching the body's normal where it touches the surface. The collar ball leans toward the pull and thins.
+- **Snapping:** past `0.55` m (`ClayJoin.SNAP`), the neck breaks. Both cut ends curl back into the clay over `0.22` s, and the collar heals flat on a damped spring.
+- **Pressing:** bringing a detached part within `0.26` m (`ClayJoin.REACH`) raises a collar ball out of the skin to meet it. Below `0.06` m (after `0.25` s), it fuses back into the body with a small swell.
+
+With Less motion enabled, `ClayJoin.mode` switches to `COLLAR`, skipping the stretching neck and reaching collar.
+
+![Borro with its four legs pulled outward, showing thin stretching clay necks connecting the legs to the body](captures/04_pull_neck.png)
+
+![Five creatures moulded from the same four-ball system into different silhouettes: long, swan neck, tail, flat pancake, and humped back](captures/05_moulded_five.png)
+
+A body without eyes shows two shut lids pressed into its front, drawn by the same shader. It gives a bare ball a face, and it is honest: that species cannot see.
+
+## 6. How a run works
+
+The core simulation (`src/core/sim.gd`, `flow.gd`, `island.gd`, `species.gd`) uses no Godot scene nodes, no global state, and a fixed time step of `0.1` s up to `1500` ticks. Given the same island seed, species build, and tuning values, it always produces the same `RunRecord`.
+
+Because the run is deterministic and fast, `Explain` (`src/core/explain.gd`) can figure out why a herd died by re-running the same herd on a worker thread with each single gene flipped (one run per gene, plus the original). A worn part is only blamed for a death cause if taking it off actually gets more animals home.
+
+Steering runs on a **flow field**: for every grid cell on the `45 x 33` island map (1 m spacing), `Flow` computes the cheapest travel distance to the goal using Dial's bucket queue (an integer-cost shortest-path pass with no heap). Each cell's cost depends on what the species can sense:
+
+- Every species pays extra near the coastline (`coast < 1.4` m).
+- **Eyes** add cost for steep slopes (avoiding cliffs above `sp.climb`) and for bog depth and sink risk. Without eyes, a species cannot see bog ahead and walks straight into it, and it wavers more while walking (`0.62` rad vs `0.10` rad).
+- **Antennae** add cost for wind exposure (accounting for lee shelter behind ridges and boulders) and for the stalker's gaze zone. When a gust approaches, a species with antennae ducks to shrink its sail.
+
+Two species on the same island therefore take visibly different routes from one simple system.
+
+## 7. How balance was tested
+
+Balance is checked by `tests/balance.gd`, which runs all 64 plain genomes across the 5 campaign seeds (14 animals each) and checks deterministic replay, fossil reachability, route separation, and native honesty. With `-- --clay`, it also tests moulded builds and part sizes within each island's clay budget.
+
+Key measured results:
+
+- **Best plain genome:** `eyes` alone clears 3 of 5 islands (3 of 64 genomes reach 3).
+- **All six parts on:** clears 0 of 5 islands (home counts: 2, 0, 1, 0, 0).
+- **Bare ball (no parts):** clears 2 of 5 islands.
+- **Per-island winners (all 64 genomes):** 19, 10, 15, 5, and 5.
+- **Starters fail, small fixes work:** starters get home 1, 1, 1, 1, and 2 of 14.
+- **Moulded builds keeping the doomed part (rule 11):**
+  - Island 1: 0 of 131 builds win (full search; best near miss 3 of 14).
+  - Island 2: 0 of 1,344 builds win (full search; best near miss 5 of 14).
+  - Island 3: 0 of 6,000 sampled builds win (best near miss 6 of 14).
+- **No build clears all five islands (rule 12):** 0 of 6,000 sampled builds up to 13 clay across all six parts.
+- **Moulding matters (rule 13):** two body steps move survival by 3 or more for 11 of 33 tested species.
+- **Route separation (rule 10):** at least 3 distinct routes per island at 2.5 m apart (at 4 m apart, the counts are 3, 2, 4, 10, and 4).
+- **Winning share of in-budget moulded builds:** 69 percent (island 1), 28 percent (island 2), 25 percent (island 3), 11 percent (island 4), and 12 percent (island 5).
+
+| Island | Starter home | Main cause, part blamed | Winning builds with owned parts (home count) |
+| --- | --- | --- | --- |
+| 1 | 1 | knocks, legs | eyes (14), bare (12) |
+| 2 | 1 | bog, shell | eyes+legs (13), eyes (9) |
+| 3 | 1 | stalker, eyes | bare (11), legs (11), shell (11), legs+fins (11), legs+shell (10) |
+| 4 | 1 | hunger, antennae | eyes+legs+fins (14), fins (13), legs+fins (12), eyes+legs (10), eyes+fins (8) |
+| 5 | 2 | hunger, shell | eyes+antennae (14), eyes+legs+antennae (14), eyes (12) |
+
+**Known soft spot:** every genome that wins one island and puts the newly brought gift on loses the next island, so the gift-as-trap lesson holds. However, without putting the gift on, one winning species from the previous island still passes unchanged on two transitions: on island 2, `eyes` alone still wins (9 of 14), and on island 4, `legs+fins` still wins (12 of 14). On islands 3 and 5, all previous winners fail unchanged.
+
+Also note that rules 11 (island 3) and 12 are random samples of 6,000 builds rather than exhaustive searches, so a rare exception could exist.
+
+## 8. The ending and the whistle
+
+During a run, the player gets **one whistle**. Clicking the island (or pressing W / clicking Whistle to call them to the missing piece) asks a worker thread to re-run `Sim.run()` from a tick just ahead of current playback (`tick + 3 * speed_mult`). Up to that tick, the new record is identical to the old one. `RunView.swap_record()` switches seamlessly to the new record, the animals look up toward the camera, two high chirps play, and the Whistle button disappears for the rest of the run.
+
+After island 5 is placed into the studio table, there are no dashed piece gaps left except the round hole in the centre (`GAP = 0.60` in `src/table/table_shape.gd`):
+
+1. The camera sinks toward the round gap: "One gap left, and no island fits it."
+2. Up to twelve species you made walk out in a ring (those that carried pieces first, then the newest). You pick one.
+3. It hops forward to the front of the table and you pull off its parts one by one, with no clay counter, no beads, and no putting parts back. Each removed part flies aside to rest on the table in a row.
+4. Once bare, the body eases over `1.6` s into a smooth sphere (`radius 0.46`, `lump 0.008`, pale unworked clay `#E9DFCF`) small enough to fit inside the `0.60` gap.
+5. You click it, drag it, or press Enter. It rolls around the hole and drops in, a soft ripple runs across the five table pieces while the other species hop, and the last dashed line fades away.
+6. The line "It was the missing piece." appears, followed by the credits. Afterwards, the ball remains seated in the gap on the table and hovering it shows its species name.
+
+## 9. Known limits
+
+A few planned ideas were cut or left rough to keep the game finished and reliable:
+
+- **Dropped features:** placing a pre-release heading flag, fossils as collectible gameplay pickups (fossils exist in the core generator and balance proof, but are not shown or collected in the playable UI), the specimen shelf, loose-seed custom islands, the clay roll-in animation on arrival, and the footstep sound effect (`sfx_step` is listed in rate limits in `sfx.gd` but never triggered).
+- **Audio review:** all sound effects and music were generated with local AI models and wired in, but have not yet been audited by ear.
+- **Visual rough edges:** the top-left `Seed` label can overlap the stalker on some camera angles, and arriving animals on island 1 tend to queue near the missing piece.
+- **Island 5 single-part feedback:** island 5's starter needs two parts removed (shell and spikes) to comfortably clear. Removing only the blamed part (shell) lifts survival from 2 to 4 of 14 rather than winning outright, so the player has to take the hint one step further.
+- **Platform:** Windows Forward Plus build only (no web export).

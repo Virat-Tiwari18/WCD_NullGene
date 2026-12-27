@@ -8,8 +8,9 @@ uniform vec2 grid = vec2(45.0, 33.0);
 uniform vec2 hf_size = vec2(177.0, 129.0);
 uniform float blank_y = 0.8;
 uniform float strength = 0.0;
+uniform float clock = 0.0;           // runs faster in a gust; summed up on the CPU so a change of speed never makes the ribbons jump
 uniform vec2 wind_dir = vec2(0.0, 1.0);
-uniform vec3 paint : source_color = vec3(0.97, 0.95, 0.90);
+uniform vec3 paint : source_color = vec3(1.0, 0.99, 0.96);
 varying float along;
 varying float fade;
 varying float amt;
@@ -22,7 +23,7 @@ float ground_at(vec2 q) {
 
 void vertex() {
 	vec3 o = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
-	float t = fract(TIME * INSTANCE_CUSTOM.y * (0.4 + 0.6 * strength) + INSTANCE_CUSTOM.x);
+	float t = fract(clock * INSTANCE_CUSTOM.y + INSTANCE_CUSTOM.x);
 	vec2 dir = normalize(wind_dir);
 	vec2 side = vec2(-dir.y, dir.x);
 	float reach = 12.0;
@@ -44,8 +45,8 @@ void vertex() {
 }
 
 void fragment() {
-	float e = pow(sin(along * PI), 1.5);
-	float w = sin(UV.y * PI);
-	ALPHA = e * w * fade * amt * strength * 0.55;
-	ALBEDO = paint;
+	float e = pow(max(sin(along * PI), 0.0), 1.5);   // sin(PI) lands just under 0 and pow of that is a black pixel
+	float w = max(sin(UV.y * PI), 0.0);
+	ALPHA = clamp(e * w * fade * amt * mix(0.22, 0.95, strength), 0.0, 1.0);
+	ALBEDO = paint * 1.5;   // lifted like the backdrop, so the tone mapper lands it on white
 }

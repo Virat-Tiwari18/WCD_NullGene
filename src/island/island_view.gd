@@ -51,6 +51,7 @@ var _outline := PackedFloat32Array()     # slab radius per angle
 
 var _prop_mats: Array[ShaderMaterial] = []
 var _wind_mat: ShaderMaterial
+var _wind_clock := 0.0
 var _food_mm: MultiMesh
 var _food_base: Array[Transform3D] = []
 var _food_left := PackedInt32Array()
@@ -252,6 +253,9 @@ func pick(from: Vector3, dir: Vector3) -> Vector2:
 
 func _process(delta: float) -> void:
 	_clock += delta
+	if _wind_mat:
+		_wind_clock += delta * (0.6 + 2.6 * wind_strength)
+		_wind_mat.set_shader_parameter("clock", _wind_clock)
 	if not _active:
 		return
 	var busy := false
@@ -1108,7 +1112,7 @@ func _build_wind() -> void:
 	if cells.size() < 6:
 		return
 	var r := Island.stream(isl.seed_text, "dust")
-	var want := 12 + int(6.0 * isl.wind)
+	var want := 22 + int(12.0 * isl.wind)
 	var chosen: Array[Vector3] = []
 	for _try in 600:
 		if chosen.size() >= want:
@@ -1116,7 +1120,7 @@ func _build_wind() -> void:
 		var c: Vector3 = cells[r.randi_range(0, cells.size() - 1)]
 		var ok := true
 		for o in chosen:
-			if Vector2(o.x - c.x, o.y - c.y).length() < 4.0:
+			if Vector2(o.x - c.x, o.y - c.y).length() < 2.6:
 				ok = false
 				break
 		if ok:
@@ -1130,7 +1134,7 @@ func _build_wind() -> void:
 	var verts := PackedVector3Array()
 	var uvs := PackedVector2Array()
 	var idx := PackedInt32Array()
-	var half_w := 0.05
+	var half_w := 0.09
 	for s in seg + 1:
 		var f := float(s) / seg
 		var x := (f - 0.5) * 7.0
