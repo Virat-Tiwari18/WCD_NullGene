@@ -12,6 +12,10 @@ On each island you shape a single species at the nest using a fixed lump of clay
 
 Seven of the fourteen must arrive to carry the piece home. After a run, the island shows dashed outlines where animals fell, and two short lines explain what killed them and what leaving a part off saved them from. Winning sets the island piece into a five-piece table and brings home a new part plus extra clay for the next island.
 
+Each of the five islands also hides a fossil away from the main route, marked by a dashed ring on the ground. To dig it up, put on a part that hurts you there and whistle the herd over. The herd that does it will probably not get home, but you keep what it finds: a new shape for that part. Shapes only change how a part looks. A win brings the whole island to life, so you can see where a fossil is still buried and go back for it.
+
+![Two green creatures on a teal hill watch a clay frog leg rise out of a dashed ring in the ground](docs/captures/22_dig_up.png)
+
 When all five pieces are set into the table, a round gap remains in the middle with no island to fill it. You pick any species you made, pull off its parts one by one, and watch the bare clay ball it started as roll into place.
 
 After the ending, a dashed outline lies beside the table for loose seeds. Click it (or press Enter), type any word up to 16 characters or accept the suggested one, and that word becomes a fair island. Islands you win stay beside the table as clay pebbles with the species that won them on top (up to 12, replacing the oldest), and clicking a pebble lets you play that island again with that species.
@@ -26,6 +30,7 @@ After the ending, a dashed outline lies beside the table for loose seeds. Click 
 | Creator | Drag a body part away from the body | Stretch its clay neck until it snaps off |
 | Creator | Click a dashed ghost outline or bead | Put a removed part back on |
 | Creator | Scroll over a part, or Up / Down | Resize the part (small, normal, large) |
+| Creator | Right-click a part or its bead, or C with a bead selected | Change the part's shape, once its fossil is found |
 | Creator | Drag the body | Mould the clay shape |
 | Creator | Scroll over the body, or W / S | Fatten or thin the body ball |
 | Creator | Q / E, A / D, R / F | Select tail or head ball, move along spine, move up or down |
@@ -51,7 +56,7 @@ After the ending, a dashed outline lies beside the table for loose seeds. Click 
 
 The theme is not only the puzzle piece at the end of each island. It is the rule of the game:
 
-- **One visual word for missing.** Dashed outlines mark the missing letter in the title, removed body parts, empty beads, fallen animals, missing table pieces, and the round gap at the centre.
+- **One visual word for missing.** Dashed outlines mark the missing letter in the title, removed body parts, empty beads, fallen animals, buried fossils, missing table pieces, and the round gap at the centre.
 - **Clay as a zero-sum budget.** Adding a part or stretching the body spends clay that cannot be spent elsewhere.
 - **Each gift is the next trap.** Carrying a piece home rewards a new part that the next island punishes: legs catch wind on island 1, the shell sinks in bog on island 2, eyes draw the stalker on island 3.
 - **Progress by taking away.** Surviving means removing what hurts you, and the ending finishes the idea when a bare ball turns out to be the final missing piece.
@@ -70,7 +75,7 @@ Save data is written to `user://save.json` and settings to `user://settings.cfg`
 
 ## Run tests headless
 
-All core logic, balance checks, shaders, save handling, and a full campaign play-through can run without a GPU:
+The 13 test scripts cover all core logic, balance checks, shaders, save handling, fossils, and a full campaign play-through, and run without a GPU:
 
 ```text
 godot --headless --path . -s tests/balance.gd
@@ -85,6 +90,7 @@ godot --headless --path . -s tests/save.gd
 godot --headless --path . -s tests/stage2.gd
 godot --headless --path . -s tests/table.gd
 godot --headless --path . -s tests/loose.gd
+godot --headless --path . -s tests/fossils.gd
 godot --headless --path . -s tests/play_through.gd
 ```
 

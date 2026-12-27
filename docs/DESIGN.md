@@ -192,17 +192,46 @@ Winning a loose island sets a small irregular clay pebble (`0.34` m radius, `0.1
 
 Saves keep the loose word, attempt, starter, and natives instead of trusting stored dials. On load, `Save` recomputes the dials through `Loose.dials()` and drops any pebble whose build exceeds 13 clay. Old saves without loose fields still load unchanged.
 
-## 10. Sound and performance
+## 10. Fossils
+
+Winning teaches you to take off the part that hurts. Fossils give you a reason to put it back on. The part that dooms you is the one that finds something.
+
+Each campaign island hides one fossil away from the main route, marked by a dashed ring on the ground. In the balance check, no plain species that wins an island also reaches its fossil. A species wearing the matching part can get there when you whistle the herd to the spot, and one creature is enough to dig it up. Some herds stumble on it without a whistle on islands 1, 2 and 4.
+
+| Island | Part to wear | Shape it gives |
+| --- | --- | --- |
+| 1 | Legs | Frog legs |
+| 2 | Shell | Plated shell |
+| 3 | Eyes | Sleepy eyes |
+| 4 | Antennae | Leaf antennae |
+| 5 | Spikes | Flat spikes |
+
+Finding all five also gives the fins a wing shape. Loose islands have no fossils.
+
+![Two green creatures on a teal hill watch a clay frog leg rise out of a dashed ring in the ground](captures/22_dig_up.png)
+
+**Looks only.** A shape costs no clay and changes no attribute, and the simulation never reads it. In the creator, a right click on the part or its bead (or `C` with a bead selected) steps through its three shapes, and small dots under the bead show which one is on. A species keeps the places and shapes of its parts from island to island and on the table.
+
+![The creator with the new frog legs on the green species](captures/23_frog_legs.png)
+
+**Knowing where to look.** A win now reveals the whole island, including a fossil that is still buried. On the table, a small dashed outline stays on a set piece until its fossil is found, then the part itself lies there. Hovering a piece with a buried fossil says "Something is still buried there."
+
+![The five-piece table with small dashed outlines on some pieces and a clay eye lying on the red one](captures/24_still_buried.png)
+
+A herd that waits where you called it is reported that way after the run, instead of as "None of them made it." A fossil is saved the moment it is found, so losing the run does not lose the find.
+
+## 11. Sound and performance
 
 - **Looping beds:** `src/game/sfx.gd` cross-fades the music (`music_table`) and room sound (`amb_table`) into their own beginnings using equal-power (`sin`/`cos`) overlaps of `4.0` s and `2.5` s, since neither track ends on a beat. After measuring loudness, the beds were raised by `7.0` dB (`music_table`) and `10.0` dB (`amb_table`) to sit just under the effects.
 - **Table shadows:** On the table and ending screens, `Studio.small_things()` (`src/studio/studio.gd`) switches the key light from a widening shadow (`light_angular_distance` `2.2`, `shadow_blur` `1.6`) to a plain soft-edge shadow (`light_angular_distance` `0.0`, `shadow_blur` `3.0`) because small casters speckled under the widening filter.
-- **Measured performance:** On an RTX 3050 6 GB laptop at 1080p with no frame cap, island 5 runs at 75 fps, the ending at 189 fps, and the finished table with 17 species at 165 fps. Video memory is 229 MB by Godot's count.
+- **Measured performance:** On an RTX 3050 6 GB laptop at 1080p with no frame cap, island 5 runs at 78 fps, the ending at 209 fps, and the finished table with 17 species at 201 fps. Video memory is 229 MB by Godot's count.
 
-## 11. Known limits
+## 12. Known limits
 
 A few planned ideas were cut or left rough to keep the game finished and reliable:
 
-- **Dropped features:** placing a pre-release heading flag, fossils as collectible gameplay pickups (fossils exist in the core generator and balance proof, but are not shown or collected in the playable UI), and the clay roll-in animation on arrival.
+- **Dropped features:** placing a pre-release heading flag, and the clay roll-in animation on arrival.
+- **Second fossil:** the generator places two fossils on every island and the balance check proves both can be reached, but the game only uses the first.
 - **Audio review:** all sound effects and music were generated with local AI models and wired in (including the cross-fades and level trims above), but have not yet been audited by ear.
 - **Island 5 single-part feedback:** island 5's starter needs two parts removed (shell and spikes) to comfortably clear. Removing only the blamed part (shell) lifts survival from 2 to 4 of 14 rather than winning outright, so the player has to take the hint one step further.
 - **Platform:** Windows Forward Plus build only (no web export).
