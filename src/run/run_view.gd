@@ -553,6 +553,10 @@ func swap_record(new_rec: RunRecord) -> void:
 	_end_hold = 0.0
 
 
+func is_lifted() -> bool:
+	return _lift_t >= 0.0
+
+
 func _dead_count() -> int:
 	var n := 0
 	for i in Tuning.HERD:
@@ -598,7 +602,7 @@ func _fit_end(yaw_deg: float, pitch_deg: float) -> Dictionary:
 	for sz in range(36, 92, 2):
 		size = float(sz)
 		var dist := rig.fit_distance(size)
-		var per_px := size / screen.x
+		var per_px := 2.0 * dist * tan(deg_to_rad(CameraRig.FOV) * 0.5) / screen.y
 		var box := Rect2()
 		for _pass in 4:
 			_probe.global_position = centre + dir * dist

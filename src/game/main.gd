@@ -127,7 +127,9 @@ func _ready() -> void:
 	creator.released.connect(_on_released)
 	run.finished.connect(_on_run_finished)
 	run.first_death.connect(func(_c: int, _w: int) -> void: Sfx.duck(-6.0, 1.2))
-	run.lifted.connect(func() -> void: Sfx.duck(-6.0, 1.2))
+	run.lifted.connect(func() -> void:
+		Sfx.duck(-6.0, 1.2)
+		hud.show_whistle = false)            # they are there: nothing left to call them to
 	settings.changed.connect(_on_setting)
 	settings.title_requested.connect(_to_title)
 	_load_game()
@@ -513,7 +515,7 @@ func reroll(text: String) -> void:
 ## Once a run, the herd is called to `place` (island coordinates; INF = the missing piece) a few ticks ahead of the playback.
 ## False if it is not possible now (not running, already used, too late in the run).
 func whistle(place := Vector2.INF) -> bool:
-	if state != S.RUN or _whistle.used or run.done or rec == null or settings.is_open:
+	if state != S.RUN or _whistle.used or run.done or rec == null or settings.is_open or run.is_lifted():
 		return false
 	if int(run.tick_f) + 3 * run.speed_mult >= rec.ticks - 4:
 		return false

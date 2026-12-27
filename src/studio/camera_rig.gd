@@ -44,7 +44,7 @@ func fit_distance(size: float) -> float:
 	if vp:
 		var r := vp.get_visible_rect().size
 		if r.y > 0.0:
-			aspect = r.x / r.y
+			aspect = minf(r.x / r.y, 16.0 / 9.0)      # a wider screen shows more at the sides, it does not cut off the top
 	var half_v := tan(deg_to_rad(FOV) * 0.5)
 	var half_h := half_v * aspect
 	return size * 0.5 / half_h

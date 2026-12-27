@@ -217,6 +217,11 @@ func play_island(i: int) -> void:
 	check(main.creator.build.mask == want, "island %d: the winner wears %d" % [i + 1, want])
 	main.do_release()
 	check(main.state == Main.S.RUN, "island %d: the winner is released" % (i + 1))
+	var steps := 0
+	while main.state == Main.S.RUN and not main.run.is_lifted() and steps < 3000:
+		main.step(0.05)
+		steps += 1
+	check(main.run.is_lifted() and not main.hud.show_whistle and not main.whistle(Vector2.INF), "island %d: no whistle once the piece is lifted" % (i + 1))
 	check(main.run_until(Main.S.RESULT), "island %d: the winner's run ends" % (i + 1))
 	check(main.won and main.rec.home >= Campaign.HEAVY, "island %d: the winner wins (%d got home)" % [i + 1, main.rec.home])
 	check(main.hud.button == "Take it home", "island %d: a win offers Take it home" % (i + 1))
@@ -249,7 +254,7 @@ func whistle_checks() -> void:
 		main.step(0.05)
 		t += 1
 	var rec0 := main.rec
-	check(main.hud.show_whistle, "the word Whistle is shown while running")
+	check(main.hud.show_whistle and not main.run.is_lifted(), "the word Whistle is shown while running")
 	check(main.whistle(Vector2.INF), "one whistle is accepted")
 	check(not main.whistle(Vector2.INF), "a second whistle is refused")
 	check(not main.hud.show_whistle, "the word goes away and does not come back")
