@@ -8,9 +8,13 @@ Each island starts as blank, pale clay. You sit at the nest with one creature we
 
 As the herd moves and looks around, the island takes its real shape and colour around them. Sight radius is 7.0 m with eyes and 1.8 m without. Antennae also reveal small patches (1.5 m radius) up to 6.0 m away where the wind is strong. The reveal is purely visual and never changes the simulation.
 
-When animals die, the part that doomed them shines warm for a moment and a small icon rises over them. A dashed outline stays on the ground where each one fell. After a loss, two lines tell you what killed most of them and how many of fourteen made it home. After a win, they tell you how many made it home, what happened to the rest, and how many you saved by leaving a part off.
+When animals die, the part that doomed them shines warm for a moment and a small icon rises over them. Each one melts into a low drop of its own clay that stays where it fell (nothing stays when it was blown off the edge). After a loss, two lines tell you what killed most of them and how many of fourteen made it home. After a win, they tell you how many made it home, what happened to the rest, and how many you saved by leaving a part off.
 
 Half the herd (7 of 14) must arrive to lift and carry the missing piece home. Winning places that piece into the five-piece studio table, introduces a new part, and increases the clay budget for the next island.
+
+**One clay from start to end.** After a loss, Reshape brings that clay home: a small ball rolls from every drop to the nest and is taken in by the creature there, and a thin stain stays behind to remember where it went wrong (`RunView.start_gather`). It runs while the camera moves and never holds up the player. The moulded body also travels: on a new island the species keeps its shape, fitted to that island's starter form so its clay and attributes are exactly the starter's (`Creator.fit_form`, `Game.latest_balls`).
+
+![Small balls of green clay roll across the island towards the creature in its dish](captures/27_clay_comes_home.png)
 
 ![Fourteen legless creatures gathered round the yellow puzzle piece as it lifts off the sand on island 1](captures/18_win_lift.png)
 
@@ -64,15 +68,21 @@ Each step changes the simulation inputs (`src/core/tuning.gd`):
 - **Width (`z`):** `+0.08` volume factor, `+0.05` buoyancy lift, `+0.03` wind hold, `-0.04` speed, and `-0.05` slope climb per step.
 - **Volume (`length * height * width`):** scales mass, energy capacity (`vol^0.6`), and base upkeep (`1.40 * vol^0.6`).
 
+**Moulding with no clay left.** A pull that would need more clay than there is does not stop. The pulled part keeps its change and the rest of the body gives way until the form is back in a step the player can pay for. Only changes inside the budget ever reach the simulation.
+
+**Free shaping.** Two tools change only the look, so they cost no clay and the simulation never reads them. Shift and drag on the body pulls out one of up to six mirrored bumps (horns, humps, snouts, tails). Shift and drag on a part changes its length and thickness between `0.6` and `1.6`. Both are saved with the species. `Ctrl+Z` undoes up to 40 steps.
+
+All creator text stands in one place, under the creature and above its name.
+
 Under the species name in the creator, five rows of pips summarise these stats in plain words: **speed**, **grip**, **float**, **toughness**, and **senses** (`src/core/traits.gd`). Hovering a part says what changes with or without it, such as "Without legs: catches less wind, slower, climbs less", and how much clay it costs or gives back. A hint only mentions dangers the island has: nothing about the stalker, bog or wind where there is none.
 
 ## 5. Parts that melt together
 
 The visual heart of Null Gene is how creatures are built and edited. We were inspired by Spore, whose developer Chris Hecker describes a "metaball skin system" in [My Liner Notes for Spore](https://www.chrishecker.com/My_Liner_Notes_for_Spore), paired with pre-made deformable parts called Rigblocks documented in the [SIGGRAPH 2007 Maxis sketches](https://www.cs.cmu.edu/~ajw/s2007/). We took the feeling of clay parts melting smoothly into one body and wrote our own method. We do not use Spore's algorithm.
 
-The body is a smooth-union signed distance field (a function that returns how far any point in 3D space is from the nearest surface, negative inside and positive outside) made from four clay balls connected along a spine, tail to head, plus up to twelve optional collar balls (`joint[12]`) where limbs and stalks meet the body.
+The body is a smooth-union signed distance field (a function that returns how far any point in 3D space is from the nearest surface, negative inside and positive outside) made from four clay balls connected along a spine, tail to head, plus up to twelve optional collar balls (`joint[12]`) where limbs and stalks meet the body and up to six tapered capsules (`bump_a`, `bump_b`) for the bumps the player pulls out, joined with the same `smin` (`K_BUMP = 0.18`) and mirrored left and right.
 
-Instead of running marching cubes or rebuilding geometry when the player drags clay, every creature renders **one fixed unit sphere mesh** (an icosphere generated once at startup: subdivision level 4 for the herd and level 5 in the creator). On every frame, the vertex shader in `src/creature/shaders/clay_body.gdshader` and `clay_lib.gdshaderinc` maps each vertex to a home point on the spine and an outward direction, then slides it along that ray for 16 steps until it meets the merged surface, plus gentle hand-made bumps. Normals are estimated from two tiny nearby samples on the same surface.
+Instead of running marching cubes or rebuilding geometry when the player drags clay, every creature renders **one fixed unit sphere mesh** (an icosphere generated once at startup: subdivision level 4 for the herd and level 5 in the creator). On every frame, the vertex shader in `src/creature/shaders/clay_body.gdshader` and `clay_lib.gdshaderinc` maps each vertex to a home point on the spine and an outward direction, then slides it along that ray for 24 steps until it meets the merged surface, plus a gentle hand-made unevenness. Normals come from the gradient of the same field.
 
 The exact smoothing function in `src/creature/shaders/clay_lib.gdshaderinc` (mirrored line for line in `src/creature/body_field.gd` so ray picking and part sockets agree with what is drawn) is:
 
@@ -88,9 +98,9 @@ The four spine links blend with `K_LINK = 0.26`, and limb collars blend into the
 ```mermaid
 flowchart LR
     A["Four spine balls + 12 collar balls"] --> B["Smooth-union distance field (smin)"]
-    C["Fixed unit icosphere (never rebuilt)"] --> D["Vertex shader marches 16 steps"]
+    C["Fixed unit icosphere (never rebuilt)"] --> D["Vertex shader marches 24 steps"]
     B --> D
-    D --> E["Displaced clay skin + finite-difference normals"]
+    D --> E["Displaced clay skin + field-gradient normals"]
     B --> F["CPU mirror (BodyField) for picking and sockets"]
 ```
 
@@ -105,6 +115,8 @@ With Less motion enabled, `ClayJoin.mode` switches to `COLLAR`, skipping the str
 ![Borro with its four legs pulled outward, showing thin stretching clay necks connecting the legs to the body](captures/04_pull_neck.png)
 
 ![Five creatures moulded from the same four-ball system into different silhouettes: long, swan neck, tail, flat pancake, and humped back](captures/05_moulded_five.png)
+
+![Six species shaped with balls and bumps: long neck, hump, big belly, thin waist, horns with a snout, and a small tail](captures/26_shaped_six.png)
 
 A body without eyes shows two shut lids pressed into its front, drawn by the same shader. It gives a bare ball a face, and it is honest: that species cannot see.
 
@@ -212,7 +224,7 @@ Finding all five also gives the fins a wing shape. Loose islands have no fossils
 
 ![Two green creatures on a teal hill watch a clay frog leg rise out of a dashed ring in the ground](captures/22_dig_up.png)
 
-**Looks only.** A shape costs no clay and changes no attribute, and the simulation never reads it. In the creator, a right click on the part or its bead (or `C` with a bead selected) steps through its three shapes, and small dots under the bead show which one is on. A species keeps the places and shapes of its parts from island to island and on the table.
+**Looks only.** A shape costs no clay and changes no attribute, and the simulation never reads it. In the creator, a right click on the part or its bead (or `C` with a bead selected) steps through its three shapes, and small dots under the bead show which one is on. A species keeps its body, bumps, and the places and shapes of its parts from island to island and on the table.
 
 ![The creator with the new frog legs on the green species](captures/23_frog_legs.png)
 
@@ -225,8 +237,8 @@ A herd that waits where you called it is reported that way after the run, instea
 ## 11. Sound and performance
 
 - **Looping beds:** `src/game/sfx.gd` cross-fades the music (`music_table`) and room sound (`amb_table`) into their own beginnings using equal-power (`sin`/`cos`) overlaps of `4.0` s and `2.5` s, since neither track ends on a beat. After measuring loudness, the beds were raised by `7.0` dB (`music_table`) and `10.0` dB (`amb_table`) to sit just under the effects.
-- **Table shadows:** On the table and ending screens, `Studio.small_things()` (`src/studio/studio.gd`) switches the key light from a widening shadow (`light_angular_distance` `2.2`, `shadow_blur` `1.6`) to a plain soft-edge shadow (`light_angular_distance` `0.0`, `shadow_blur` `3.0`) because small casters speckled under the widening filter.
-- **Measured performance:** On an RTX 3050 6 GB laptop at 1080p with no frame cap, island 5 runs at 78 fps, the ending at 209 fps, and the finished table with 17 species at 201 fps. Video memory is 229 MB by Godot's count.
+- **Table shadows:** On the table and ending screens, `Studio.small_things()` (`src/studio/studio.gd`) switches the key light from a widening shadow (`light_angular_distance` `1.6`, `shadow_blur` `1.6`) to a plain soft-edge shadow (`light_angular_distance` `0.0`, `shadow_blur` `3.0`) because small casters speckled under the widening filter.
+- **Measured performance:** On an RTX 3050 6 GB laptop at 1080p with no frame cap, island 5 runs at 91 fps, the ending at 187 fps, and the finished table with 17 species at 178 fps. Video memory is 229 MB by Godot's count.
 
 ## 12. Known limits
 
@@ -235,5 +247,6 @@ A few planned ideas were cut or left rough to keep the game finished and reliabl
 - **Dropped features:** placing a pre-release heading flag, and the clay roll-in animation on arrival.
 - **Second fossil:** the generator places two fossils on every island and the balance check proves both can be reached, but the game only uses the first.
 - **Audio review:** all sound effects and music were generated with local AI models and wired in (including the cross-fades and level trims above), but have not yet been audited by ear.
+- **Extreme shapes:** a sharply folded neck or six long bumps can still show a few flat or creased spots in the skin.
 - **Island 5 single-part feedback:** island 5's starter needs two parts removed (shell and spikes) to comfortably clear. Removing only the blamed part (shell) lifts survival from 2 to 4 of 14 rather than winning outright, so the player has to take the hint one step further.
 - **Platform:** Windows Forward Plus build only (no web export).

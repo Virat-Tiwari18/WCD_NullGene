@@ -273,7 +273,7 @@ func _spikes_transforms(k: float) -> void:
 func _apply_shell() -> void:
 	if shell_mi == null:
 		return
-	kit.push_shell(looks.shell_axis, kit.shell_reach() * shell_reach_k, shell_lift)
+	kit.push_shell(looks.shell_axis, kit.shell_reach() * shell_reach_k, shell_lift * kit.lng(2))
 
 
 func _set_tint() -> void:
@@ -457,14 +457,14 @@ func pose(p: Dictionary) -> void:
 				lid_state = 2.4 * clampf(t / 0.4, 0.0, 1.0)
 			RunRecord.Cause.GAZE:
 				set_tint(lerpf(_tint, 0.25, clampf(t / 0.8, 0.0, 1.0)))
-				death_scale = Vector3(1.0 + 0.2 * melt, 1.0 - 0.3 * melt, 1.0 + 0.2 * melt)
+				death_scale = Vector3(1.0 + 0.1 * melt, 1.0 - 0.97 * melt, 1.0 + 0.1 * melt)      # melts flat like the others, so the drop it leaves takes over without a pop
 				lid_state = 1.0
 			RunRecord.Cause.BOG:
 				lid_state = -0.3
 			_:
 				lid_state = 1.0
 		if cause != RunRecord.Cause.GAZE:
-			death_scale *= Vector3(1.0 + 0.4 * melt, 1.0 - 0.95 * melt, 1.0 + 0.4 * melt) if cause == RunRecord.Cause.KNOCKS or cause == RunRecord.Cause.HUNGER else Vector3.ONE
+			death_scale *= Vector3(1.0 + 0.12 * melt, 1.0 - 0.97 * melt, 1.0 + 0.12 * melt) if cause == RunRecord.Cause.KNOCKS or cause == RunRecord.Cause.HUNGER else Vector3.ONE
 		_moving = 0.0
 
 	# lean with the slope, from the ground in front and behind
@@ -649,15 +649,16 @@ func _apply_parts(dt: float, time: float, kind: String, wind: float, lid_state: 
 			var A: Dictionary = kit.ants[i]
 			var a := away[6 + i]
 			var k: float = A.k * gs
+			var kw: float = k * float(A.w)
 			var p0: Vector3 = A.p0
 			var sway := Vector3(0.02 * sin(_time * 2.3 + i * 2.0) + 0.03 * wind * sin(_time * 14.0 + i), 0.0, 0.015 * sin(_time * 1.7 + i))
 			var p1: Vector3 = p0 + (A.p1 - p0) * gs + a + sway * 0.4
 			var p2: Vector3 = p0 + (A.p2 - p0) * gs + a + sway
 			var q0 := p0 + a
-			_tube(_ant_t[i], q0, 0.065 * k, p1, 0.045 * k, p2, 0.040 * k, 0.0 if a.length() > 0.01 else 0.10)
+			_tube(_ant_t[i], q0, 0.065 * kw, p1, 0.045 * kw, p2, 0.040 * kw, 0.0 if a.length() > 0.01 else 0.10)
 			var y := (p2 - p1).normalized()
 			var x := y.cross(Vector3(0, 0, 1)).normalized()
-			_tip_mi[i].transform = Transform3D(Basis(x, y, x.cross(y)).scaled(Vector3.ONE * k), p2)
+			_tip_mi[i].transform = Transform3D(Basis(x, y, x.cross(y)).scaled(Vector3.ONE * kw), p2)
 	# fins
 	if not _fin_mi.is_empty():
 		var vis: bool = (shown & Species.FINS) != 0 and float(gscale[FINS]) > 0.01
@@ -672,11 +673,15 @@ func _apply_parts(dt: float, time: float, kind: String, wind: float, lid_state: 
 			var ang := Gait.fin(kind, phase, side, _time, wind) * side
 			var lay: Vector3 = (F.lay as Vector3).rotated(Vector3.BACK, ang)
 			var x: Vector3 = lay.cross(Vector3(0, 0.75, 0.65)).normalized()
+			var fl: float = F.long
+			var fw: float = F.wide
+			x *= fw
+			lay *= fl
 			var at: Vector3 = F.at
 			var n := _fin_mi[i]
 			n.set_instance_shader_parameter("at", Vector4(at.x + a.x, at.y + a.y, at.z + a.z, float(F.k) * gs))
 			n.set_instance_shader_parameter("ax", Vector4(x.x, x.y, x.z, 0.0 if a.length() > 0.01 else 0.13))
-			n.set_instance_shader_parameter("ay", Vector4(lay.x, lay.y, lay.z, 0.0))
+			n.set_instance_shader_parameter("ay", Vector4(lay.x, lay.y, lay.z, 1.0 / (fl * fw)))
 	# shell and spikes
 	if shell_mi:
 		shell_mi.visible = (shown & Species.SHELL) != 0 and float(gscale[SHELL]) > 0.01
@@ -813,7 +818,7 @@ func part_at(from: Vector3, dir: Vector3) -> Dictionary:
 	if shown & Species.FINS and not _fin_mi.is_empty():
 		for i in 2:
 			var F: Dictionary = kit.fins[i]
-			var t := _ray_ball(o, d, (F.at as Vector3) + (F.lay as Vector3) * 0.35, 0.3 * float(F.k))
+			var t := _ray_ball(o, d, (F.at as Vector3) + (F.lay as Vector3) * 0.35 * float(F.long), 0.3 * float(F.k) * maxf(float(F.long), float(F.wide)))
 			if t < INF:
 				cand.call(FINS, 4 + i, t, F.side, 0)
 	if shown & Species.ANTENNAE and not _ant_t.is_empty():
@@ -826,7 +831,7 @@ func part_at(from: Vector3, dir: Vector3) -> Dictionary:
 				tt = s1.y
 			if s2.x < 0.12:
 				tt = minf(tt, s2.y)
-			tt = minf(tt, _ray_ball(o, d, A.p2, 0.16 * float(A.k)))
+			tt = minf(tt, _ray_ball(o, d, A.p2, 0.16 * float(A.k) * float(A.w)))
 			if tt < INF:
 				cand.call(ANTENNAE, 6 + i, tt, A.side, 0)
 	var best_t: float = best["tp"]
@@ -897,6 +902,178 @@ func _hull(cam: Camera3D, pts: PackedVector3Array) -> PackedVector2Array:
 	return Geometry2D.convex_hull(flat)
 
 
+static var _tri_cache := {}
+const SHELL_RINGS := 7
+const SHELL_AROUND := 20
+var _shell_key := ""
+var _shell_pts := PackedVector3Array()
+
+
+## Triangles of a part mesh: [PackedVector3Array vertices, PackedInt32Array indices].
+static func _mesh_tris(name: String) -> Array:
+	if _tri_cache.has(name):
+		return _tri_cache[name]
+	var arr := SpeciesKit.part_mesh(name).surface_get_arrays(0)
+	var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX] if arr[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
+	var out := [arr[Mesh.ARRAY_VERTEX], idx]
+	_tri_cache[name] = out
+	return out
+
+
+## The triangles of part mesh `name`, placed by `at` (mesh space to body space), onto the screen.
+func _add_mesh(o: Outline, cam: Camera3D, name: String, at: Transform3D) -> void:
+	var m := _mesh_tris(name)
+	var verts: PackedVector3Array = m[0]
+	var idx: PackedInt32Array = m[1]
+	var xf := body.global_transform * at
+	var sp := PackedVector2Array()
+	sp.resize(verts.size())
+	var seen := PackedByteArray()
+	seen.resize(verts.size())
+	for i in verts.size():
+		var w := xf * verts[i]
+		if not cam.is_position_behind(w):
+			sp[i] = cam.unproject_position(w)
+			seen[i] = 1
+	for i in verts.size():
+		if seen[i] == 1:
+			o.add_dot(sp[i])
+	for t in floori(idx.size() / 3.0):                    # the vertices are close together on a fine mesh; the edges that are long get a line
+		var a := idx[t * 3]
+		var b := idx[t * 3 + 1]
+		var c := idx[t * 3 + 2]
+		if seen[a] == 1 and seen[b] == 1 and seen[c] == 1:
+			if sp[a].distance_squared_to(sp[b]) > 100.0:
+				o.add_line(sp[a], sp[b])
+			if sp[b].distance_squared_to(sp[c]) > 100.0:
+				o.add_line(sp[b], sp[c])
+			if sp[c].distance_squared_to(sp[a]) > 100.0:
+				o.add_line(sp[c], sp[a])
+
+
+func _add_ball(o: Outline, cam: Camera3D, centre: Vector3, r: float) -> void:
+	var w := body.global_transform * centre
+	if cam.is_position_behind(w):
+		return
+	var c := cam.unproject_position(w)
+	var side := cam.unproject_position(w + cam.global_transform.basis.x * r * body.global_transform.basis.get_scale().x)
+	o.add_disc(c, c.distance_to(side))
+
+
+## A bent tube through three points (a quadratic curve) with a radius at each, as a rope of discs.
+func _add_tube(o: Outline, cam: Camera3D, a: Vector3, ra: float, b: Vector3, rb: float, c: Vector3, rc: float) -> void:
+	var prev := Vector2.INF
+	var prev_r := 0.0
+	for i in 8:
+		var t := i / 7.0
+		var p := a * (1 - t) * (1 - t) + b * 2.0 * t * (1 - t) + c * t * t
+		var r := ra * (1 - t) * (1 - t) + rb * 2.0 * t * (1 - t) + rc * t * t
+		var w := body.global_transform * p
+		if cam.is_position_behind(w):
+			prev = Vector2.INF
+			continue
+		var q := cam.unproject_position(w)
+		var pr := q.distance_to(cam.unproject_position(w + cam.global_transform.basis.x * r * body.global_transform.basis.get_scale().x))
+		o.add_disc(q, pr)
+		if prev.is_finite():
+			o.add_capsule(prev, prev_r, q, pr)
+		prev = q
+		prev_r = pr
+
+
+func _add_outline(out: Array[PackedVector2Array], o: Outline) -> void:
+	for poly in o.polygons():
+		out.append(poly)
+
+
+## The smooth outline of what a part looks like on the screen, as if it were worn: a real silhouette, not the hull, rounded and evenly spaced.
+## One or more closed polygons per piece. (part_outline has the generous hulls for hitting.)
+func part_silhouette(gene: int, cam: Camera3D) -> Array[PackedVector2Array]:
+	var out: Array[PackedVector2Array] = []
+	match gene:
+		LEGS:
+			var fname: String = "foot_" + Looks.SHAPES["legs"][looks.shape[1]]
+			for L in kit.legs:
+				var o := Outline.new()
+				var hip: Vector3 = L.hip
+				var an: Vector3 = L.ankle
+				var kn: Vector3 = (hip + an) * 0.5 + Vector3(float(L.side) * looks.knee_out, looks.knee_out * 0.5, 0.0)
+				_add_tube(o, cam, hip, 0.13, kn, 0.10, an, 0.10 * float(L.w))
+				var w: float = L.w
+				var fb := Basis(Vector3.UP, -float(L.side) * 0.25).scaled(Vector3.ONE * w)
+				_add_mesh(o, cam, fname, Transform3D(fb, an))
+				_add_outline(out, o)
+		EYES:
+			for E in kit.eyes:
+				var o := Outline.new()
+				_add_ball(o, cam, E.pos, float(E.r))
+				if E.stalk:
+					_add_tube(o, cam, E.root, 0.09 * float(E.k), E.mid, 0.055 * float(E.k), E.pos, 0.09 * float(E.k))
+				_add_outline(out, o)
+		FINS:
+			var fname: String = "fin_" + Looks.SHAPES["fins"][looks.shape[3]]
+			for F in kit.fins:
+				var o := Outline.new()
+				var lay: Vector3 = F.lay
+				var x: Vector3 = F.x
+				var bs := Basis(x * float(F.wide), lay * float(F.long), x.cross(lay)) * float(F.k)
+				_add_mesh(o, cam, fname, Transform3D(bs, F.at))
+				_add_outline(out, o)
+		ANTENNAE:
+			var tname: String = "tip_" + Looks.SHAPES["antennae"][looks.shape[5]]
+			for A in kit.ants:
+				var o := Outline.new()
+				var k: float = float(A.k) * float(A.w)
+				_add_tube(o, cam, A.p0, 0.065 * k, A.p1, 0.045 * k, A.p2, 0.04 * k)
+				var y: Vector3 = ((A.p2 as Vector3) - (A.p1 as Vector3)).normalized()
+				var x := y.cross(Vector3(0, 0, 1)).normalized()
+				var bs := Basis(x, y, x.cross(y)).scaled(Vector3.ONE * k)
+				_add_mesh(o, cam, tname, Transform3D(bs, A.p2))
+				_add_outline(out, o)
+		SPIKES:
+			var sname: String = "spike_" + Looks.SHAPES["spikes"][looks.shape[4]]
+			for side in [1.0, -1.0]:
+				var o := Outline.new()
+				o.grow = 9.0                    # a row of spikes is one shape
+				for t in kit.spikes:
+					if signf(t.origin.x) == side:
+						_add_mesh(o, cam, sname, t)
+				if not o.is_empty():
+					_add_outline(out, o)
+		SHELL:
+			var o := Outline.new()
+			var rch := kit.shell_reach()
+			var key := "%s|%s|%s|%s" % [str(looks.shell_axis), str(rch), str(kit.shell_lift()), str(field.ball)]
+			if key != _shell_key:                 # the dome of the shell on the skin: where it is does not depend on the camera
+				_shell_key = key
+				_shell_pts.clear()
+				var ax := looks.shell_axis
+				var u := ax.cross(Vector3.RIGHT).normalized()
+				var v := ax.cross(u)
+				for ri in SHELL_RINGS:
+					var th := rch * float(ri) / float(SHELL_RINGS - 1)
+					for k in SHELL_AROUND:
+						var g := TAU * k / float(SHELL_AROUND)
+						_shell_pts.append(field.skin((ax * cos(th) + (u * cos(g) + v * sin(g)) * sin(th)).normalized(), kit.shell_lift()))
+			var xf := body.global_transform
+			var sp := PackedVector2Array()
+			for q in _shell_pts:
+				var w := xf * q
+				sp.append(Vector2(INF, INF) if cam.is_position_behind(w) else cam.unproject_position(w))
+			for ri in SHELL_RINGS - 1:
+				for k in SHELL_AROUND:
+					var k2 := (k + 1) % SHELL_AROUND
+					var p00 := sp[ri * SHELL_AROUND + k]
+					var p01 := sp[ri * SHELL_AROUND + k2]
+					var p10 := sp[(ri + 1) * SHELL_AROUND + k]
+					var p11 := sp[(ri + 1) * SHELL_AROUND + k2]
+					if p00.is_finite() and p01.is_finite() and p10.is_finite() and p11.is_finite():
+						o.add_tri(p00, p01, p10)
+						o.add_tri(p01, p11, p10)
+			_add_outline(out, o)
+	return out
+
+
 ## Screen hulls of a part as if it were worn: one per piece, for the dashed ghosts.
 func part_outline(gene: int, cam: Camera3D) -> Array[PackedVector2Array]:
 	var out: Array[PackedVector2Array] = []
@@ -930,12 +1107,12 @@ func part_outline(gene: int, cam: Camera3D) -> Array[PackedVector2Array]:
 				var z := x.cross(lay)
 				var pts := PackedVector3Array()
 				for p in fp:
-					pts.append((F.at as Vector3) + (x * p.x + lay * p.y + z * p.z) * float(F.k))
+					pts.append((F.at as Vector3) + (x * p.x * float(F.wide) + lay * p.y * float(F.long) + z * p.z) * float(F.k))
 				out.append(_hull(cam, pts))
 		ANTENNAE:
 			var tp := _mesh_points("tip_" + Looks.SHAPES["antennae"][looks.shape[5]], 3)
 			for A in kit.ants:
-				var k: float = A.k
+				var k: float = float(A.k) * float(A.w)
 				var pts := _tube_points(A.p0, 0.065 * k, A.p1, 0.045 * k, A.p2, 0.04 * k)
 				var y: Vector3 = ((A.p2 as Vector3) - (A.p1 as Vector3)).normalized()
 				var x := y.cross(Vector3(0, 0, 1)).normalized()
@@ -964,6 +1141,6 @@ func part_outline(gene: int, cam: Camera3D) -> Array[PackedVector2Array]:
 				for k in 12:
 					var g := TAU * k / 12.0
 					var q := (ax * cos(th) + (u * cos(g) + v * sin(g)) * sin(th)).normalized()
-					pts.append(field.skin(q, SpeciesKit.SHELL_LIFT))
+					pts.append(field.skin(q, kit.shell_lift()))
 			out.append(_hull(cam, pts))
 	return out

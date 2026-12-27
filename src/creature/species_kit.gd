@@ -283,6 +283,8 @@ func push_body() -> void:
 	for m in body_mats:
 		m.set_shader_parameter("ball", b)
 		m.set_shader_parameter("joint", j)
+		m.set_shader_parameter("bump_a", field.bump_a)
+		m.set_shader_parameter("bump_b", field.bump_b)
 
 
 func push_joints(j: PackedVector4Array) -> void:
@@ -299,7 +301,21 @@ func push_shell(axis: Vector3, reach: float, lift: float) -> void:
 
 func set_balls(balls: Array[Vector4]) -> void:
 	field.ball.assign(balls)
+	field.set_bumps(looks.bumps)
 	push_body()
+
+
+## How long and how thick a part is by hand (Looks.part_long / part_wide), 1 = as rolled.
+func lng(gene: int) -> float:
+	return looks.part_long[gene]
+
+
+func thk(gene: int) -> float:
+	return looks.part_wide[gene]
+
+
+func shell_lift() -> float:
+	return SHELL_LIFT * lng(2)
 
 
 # --------------------------------------------------------------------- places
@@ -309,7 +325,7 @@ func has_shell() -> bool:
 
 
 func shell_reach() -> float:
-	return looks.shell_reach * SHELL_REACH[build.size[2] + 1]
+	return minf(looks.shell_reach * SHELL_REACH[build.size[2] + 1] * thk(2), 1.75)
 
 
 func under_shell(q: Vector3) -> bool:
@@ -346,15 +362,16 @@ func _n(q: Vector3, p: Vector3) -> Vector3:
 
 func layout(with_spikes := true) -> void:
 	var f := field
+	f.set_bumps(looks.bumps)
 	low = _lowest()
 	var lk := looks
 	var kl := k_of(1)
-	height = -low + (0.30 * lk.leg_long * kl if worn & Species.LEGS else -0.02)
+	height = -low + (0.30 * lk.leg_long * lng(1) * kl if worn & Species.LEGS else -0.02)
 	var ground_y := -height
 
 	# legs
 	legs.clear()
-	var w := 0.8 * lk.leg_thick * kl
+	var w := 0.8 * lk.leg_thick * thk(1) * kl
 	for pair in 2:
 		var hd: Vector3 = lk.hip_front if pair == 0 else lk.hip_back
 		for s in SIDES:
@@ -367,7 +384,9 @@ func layout(with_spikes := true) -> void:
 
 	# eyes
 	eyes.clear()
-	var ke := k_of(0) * lk.eye_size
+	var ke := k_of(0) * lk.eye_size * thk(0)
+	var sl := lng(0)
+	var lift_on := 0.10 * maxf(1.0, lng(2))
 	var stalk: bool = Looks.SHAPES["eyes"][lk.shape[0]] == "stalk"
 	var cyclops := absf(lk.eye.x) < 0.10
 	for s in ([1.0] if cyclops else SIDES):
@@ -375,7 +394,7 @@ func layout(with_spikes := true) -> void:
 		if cyclops:
 			q.x = 0.0
 			q = q.normalized()
-		var sh := 0.10 if under_shell(q) else 0.0
+		var sh := lift_on if under_shell(q) else 0.0
 		var sp := f.skin(q, sh)
 		var n := _n(q, sp)
 		var e := {"q": q, "side": s, "n": n, "k": ke, "stalk": stalk, "anchor": sp}
@@ -383,36 +402,39 @@ func layout(with_spikes := true) -> void:
 			var u := (n + Vector3.UP * 0.9).normalized()
 			var root := sp - n * 0.03
 			e["root"] = root
-			e["mid"] = root + u * 0.25 * ke + n * 0.04
-			e["pos"] = root + u * 0.5 * ke
+			e["mid"] = root + u * 0.25 * ke * sl + n * 0.04
+			e["pos"] = root + u * 0.5 * ke * sl
 			e["r"] = 0.144 * ke
 		else:
-			e["pos"] = sp + n * 0.075 * ke
+			e["pos"] = sp + n * maxf(0.075 * ke + (sl - 1.0) * 0.12, 0.02)
 			e["r"] = 0.18 * ke
 		eyes.append(e)
 
 	# fins
 	fins.clear()
 	var kf := k_of(3)
+	var fl := lng(3)
+	var fw := thk(3)
 	for s in SIDES:
 		var q := Vector3(lk.fin.x * s, lk.fin.y, lk.fin.z).normalized()
 		var sp := f.skin(q)
 		var n := _n(q, sp)
 		var lay := (n + Vector3(0, lk.fin_droop, 0.25)).normalized()
 		var x := lay.cross(Vector3(0, 0.75, 0.65)).normalized()
-		fins.append({"q": q, "side": s, "n": n, "lay": lay, "x": x, "at": sp - n * 0.01, "anchor": sp, "k": kf})
+		fins.append({"q": q, "side": s, "n": n, "lay": lay, "x": x, "at": sp - n * 0.01, "anchor": sp, "k": kf, "long": fl, "wide": fw})
 
 	# antennae
 	ants.clear()
 	var ka := k_of(5)
+	var al := lng(5)
 	for s in SIDES:
 		var q := Vector3(lk.antenna.x * s, lk.antenna.y, lk.antenna.z).normalized()
-		var sp := f.skin(q, 0.10 if under_shell(q) else 0.0)
+		var sp := f.skin(q, lift_on if under_shell(q) else 0.0)
 		var n := (_n(q, sp) + Vector3.UP * 0.5).normalized()
 		var p0 := sp - n * 0.03
-		var p1 := p0 + n * 0.34 * ka + Vector3(0, 0, 0.05)
-		var p2 := p1 + (n + Vector3(-s * 0.25, 0.3, -0.35)).normalized() * 0.26 * ka
-		ants.append({"q": q, "side": s, "n": n, "anchor": sp, "p0": p0, "p1": p1, "p2": p2, "k": ka})
+		var p1 := p0 + n * 0.34 * ka * al + Vector3(0, 0, 0.05)
+		var p2 := p1 + (n + Vector3(-s * 0.25, 0.3, -0.35)).normalized() * 0.26 * ka * al
+		ants.append({"q": q, "side": s, "n": n, "anchor": sp, "p0": p0, "p1": p1, "p2": p2, "k": ka, "w": thk(5)})
 
 	# the collars at rest, in joint order
 	rest_joints = PackedVector4Array()
@@ -437,6 +459,7 @@ func layout_spikes() -> void:
 	spikes.clear()
 	var gold := PI * (3.0 - sqrt(5.0))
 	var ks := k_of(4) * 0.9
+	var sb := Basis.from_scale(Vector3(thk(4), lng(4), thk(4))) * ks
 	var avoid: Array[Vector3] = []
 	for e in eyes:
 		avoid.append(e.q)
@@ -459,4 +482,4 @@ func layout_spikes() -> void:
 			continue
 		var p := field.skin(q)
 		var n := _n(q, p)
-		spikes.append(Transform3D(_frame(n).scaled(Vector3.ONE * ks), p))
+		spikes.append(Transform3D(_frame(n) * sb, p))

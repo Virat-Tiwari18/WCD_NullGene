@@ -39,6 +39,14 @@ func latest_places(seed_text: String) -> Dictionary:
 	return {}
 
 
+## The moulded body (16 floats) of the newest species made from this seed, or []: the same species walks on to the next island with the same shape.
+func latest_balls(seed_text: String) -> Array:
+	for k in range(made.size() - 1, -1, -1):
+		if made[k].seed == seed_text and made[k].get("balls", null) is Array and (made[k].balls as Array).size() == 16:
+			return (made[k].balls as Array).duplicate()
+	return []
+
+
 ## Parts the player owns now: those of the island they stand on, or of the last one once the game is won.
 func owned() -> int:
 	return int(Campaign.ISLANDS[mini(done, 4)].owned)

@@ -18,6 +18,20 @@ const KIND_TAIL := "Right click: change shape"     # on the second line, after t
 const SAY: Array[String] = ["eyes", "legs", "a shell", "fins", "spikes", "antennae"]   # in a sentence, after "with"
 const BARE: Array[String] = ["eyes", "legs", "shell", "fins", "spikes", "antennae"]    # after "bigger"
 const CLICK_MS := 300                    # a right press shorter than this and moving less than DRAG_PX is a click, not the camera
+const FOLLOW := 0.35                     # how much of a pull the neighbouring balls follow
+const BODY_HINT := "Drag to mould, wheel for fatter or thinner\nShift and drag pulls out a bump"
+const SHAPE_TAIL := "Shift and drag: longer or thicker"
+const SQUEEZE_MORE := "No clay left: the rest gets thinner"
+const SQUEEZE_LESS := "No clay left: the rest gets thicker"
+const SIX := "Six bumps is the most"
+const HINT_FIT := 1392.0                 # the widest a line of hover text may be, in pixels
+const UNDO_MAX := 40
+const MERGE_MS := 600                    # wheel notches and key presses on the same thing within this are one undo step
+const KEY_STEP := 0.08                   # longer or thicker by key
+const PX_SHAPE := 0.005                  # per pixel of a Shift drag on a part
+const BUMP_R := 0.16                     # the radius a new bump starts with
+
+static var shift_dragged := false        # a Shift drag was done this session: the hint about it fades
 const HEAP: Array[Vector3] = [
 	Vector3(0, 0, 0), Vector3(0.27, 0, 0), Vector3(-0.27, 0, 0), Vector3(0.13, 0, 0.24), Vector3(-0.13, 0, 0.24), Vector3(0.13, 0, -0.24), Vector3(-0.13, 0, -0.24),
 	Vector3(0.0, 1, 0.14), Vector3(0.14, 1, -0.07), Vector3(-0.14, 1, -0.07), Vector3(0.0, 1, -0.2), Vector3(0.0, 1, 0.3),
@@ -58,6 +72,7 @@ var _heap_root: Node3D
 var _heap_shake := 0.0
 var _ghost_t := 0.0
 var _ghost_dirty := true
+var _ghost_sig: Array = []                # camera and creature when the ghosts were last drawn: nothing moved, nothing to redo
 var _msg := ""
 var _msg_t := 0.0
 var _hover_gene := -1
@@ -71,6 +86,14 @@ var _nest_hidden: Node3D
 var _spot := Vector3.ZERO
 var _intro_gen := 0
 var _right := {}                         # a right press that may still turn out to be a click: {pos, at}
+var _undo: Array[Dictionary] = []
+var _undo_key := ""
+var _undo_ms := 0
+var _pend := {}
+var _pend_key := ""
+var _drag_serial := 0
+var _body_t := 0.0                       # how long the cursor has rested on the body with nothing said
+var _kb_ball := 3
 
 
 func _ready() -> void:
@@ -92,6 +115,9 @@ func open(p_build: Build, p_looks: Looks, p_owned: int, p_taken: int, p_cap: int
 	cam_yaw = p_yaw_deg
 	simple = first
 	focus_gene = -1
+	_undo.clear()
+	_undo_key = ""
+	_pend = {}
 	_want.clear()
 	for b in (balls if balls.size() == 4 else BodyField.REST):
 		_want.append(b)
@@ -123,7 +149,6 @@ func close() -> void:
 	if hud:
 		hud.ghosts = []
 		hud.hint = ""
-		hud.hint_bead = -1
 		hud.clay_line = ""
 		hud.show_creator = false
 
@@ -356,6 +381,7 @@ func toggle(g: int) -> bool:
 func pull(g: int) -> void:
 	if not worn(g) or busy(g):
 		return
+	_begin_edit("part%d" % Time.get_ticks_usec())
 	build.mask &= ~(1 << g)
 	build.size[g] = 0
 	view.build.mask = build.mask
@@ -366,6 +392,7 @@ func pull(g: int) -> void:
 		view.joint_slot(s).take(true)
 	_anims.append(a)
 	_after_change()
+	_end_edit()
 
 
 func press(g: int) -> bool:
@@ -375,6 +402,7 @@ func press(g: int) -> bool:
 		_say(NO_CLAY)
 		_heap_shake = 0.35
 		return false
+	_begin_edit("part%d" % Time.get_ticks_usec())
 	build.mask |= 1 << g
 	build.size[g] = 0
 	view.build.mask = build.mask
@@ -392,6 +420,7 @@ func press(g: int) -> bool:
 		view.set_shell_amount(0.0)
 	_anims.append(a)
 	_after_change()
+	_end_edit()
 	return true
 
 
@@ -406,6 +435,7 @@ func resize(g: int, dir: int) -> bool:
 		_heap_shake = 0.35
 		return false
 	var before := species()
+	_begin_edit("size%d" % g)
 	build.size[g] = ns
 	view.build.size[g] = ns
 	view.refresh()
@@ -413,6 +443,7 @@ func resize(g: int, dir: int) -> bool:
 	var head := "%s %s" % ["Bigger" if dir > 0 else "Smaller", BARE[g]]
 	_say("%s: %s. %d clay" % [head, ch, Tuning.CLAY[g] + ns] if ch != "" else "%s. %d clay" % [head, Tuning.CLAY[g] + ns])
 	_after_change()
+	_end_edit()
 	return true
 
 
@@ -450,7 +481,9 @@ func next_shape(g: int) -> bool:
 	if not shape_open(g) or any_busy() or not _drag.is_empty():
 		return false
 	var count := mini(Fossils.SHAPE + 1, (Looks.SHAPES.values()[g] as Array).size())
+	_begin_edit("shape%d" % Time.get_ticks_usec())
 	looks.shape[g] = (looks.shape[g] + 1) % count
+	_end_edit()
 	_make_view()
 	_glow_gene = -1
 	view.kick(-0.12)
@@ -470,6 +503,8 @@ func reroll(text: String) -> void:
 	if not active or any_busy():
 		return
 	looks = Looks.roll(text)
+	_undo.clear()
+	_undo_key = ""
 	_make_view()
 	_ghost_dirty = true
 	_sync_hud()
@@ -482,6 +517,7 @@ func _body_basis_inv() -> Basis:
 
 
 func mould(ball: int, d: Vector3, sym := true) -> void:
+	_begin_edit(String(_drag.get("key", "mould")))
 	var cand := _want.duplicate()
 	var b := (cand[ball] as Vector4)
 	var hx := 1.0
@@ -492,26 +528,40 @@ func mould(ball: int, d: Vector3, sym := true) -> void:
 	for k in [ball - 1, ball + 1]:
 		if k >= 0 and k < 4:
 			var nb := (cand[k] as Vector4)
-			nb.x += d.y * GAIN * 0.5
-			nb.y += d.z * GAIN * 0.5
+			nb.x += d.y * GAIN * FOLLOW
+			nb.y += d.z * GAIN * FOLLOW
 			cand[k] = nb
-	_set_wanted(cand)
+	_set_wanted(cand, [ball])
 
 
 func fatten(ball: int, steps: float) -> void:
+	_begin_edit(String(_drag.get("key", "fat%d" % ball)))
 	var cand := _want.duplicate()
 	var b := (cand[ball] as Vector4)
 	b.z *= pow(1.06, steps)
 	cand[ball] = b
-	_set_wanted(cand)
+	_set_wanted(cand, [ball])
 
 
-## Limits, then the clay check. If it costs too much only a quarter of the way is taken.
-func _set_wanted(cand: Array) -> void:
+## Limits, then the clay check. A form that costs too much is not blocked: what the player did stays, and the rest of the body gives way
+## until it is affordable (see _fit). Only when that cannot be done is the change cut to a quarter of the way, or refused.
+## `held` is the ball the player is moulding.
+func _set_wanted(cand: Array, held: Array = []) -> void:
 	_limit(cand)
 	var form := _measure(cand)
 	var cost := _cost_of(form)
-	if cost > cap and cost > _cost_of(build.form):
+	if cost > maxi(cap, _cost_of(build.form)):
+		var work := cand.duplicate()
+		var dir := _fit(work, held)
+		if dir != 0:
+			cand.assign(work)
+			form = _measure(cand)
+			cost = _cost_of(form)
+			if not _drag.get("squeezed", false):
+				_say(SQUEEZE_MORE if dir > 0 else SQUEEZE_LESS)
+			if not _drag.is_empty():
+				_drag["squeezed"] = true
+	if cost > maxi(cap, _cost_of(build.form)):
 		for i in 4:
 			cand[i] = (_form_ok[i] as Vector4).lerp(cand[i], 0.25)
 		_limit(cand)
@@ -540,6 +590,83 @@ func _set_wanted(cand: Array) -> void:
 		_after_change()
 	else:
 		_form_ok = _want.duplicate() if _cost_of(form) <= cap else _form_ok
+	_end_edit()
+
+
+## The candidate is too dear. Take it back from the other balls (never the one in the hand, until the last rounds): along each axis that went
+## past the form it has now, scale what is left of the body about its middle until the step is back inside. Works on `work` in place.
+## Returns 1 when the rest got smaller, -1 when it got bigger, 0 when it did not work (work is then rubbish).
+func _fit(work: Array, held: Array) -> int:
+	var cur := build.form
+	var allowed := maxi(cap, _cost_of(cur))
+	var dir := 0
+	for rd in 10:
+		var f := BodyField.new()
+		f.ball.assign(work)
+		var form := f.measure(cur)
+		if _cost_of(form) <= allowed:
+			return dir if dir != 0 else 1
+		var s := f.steps()
+		var mean := _mean_of(work)
+		for k in 3:
+			if absi(form[k]) <= absi(cur[k]):
+				continue
+			var sg := 1.0 if s[k] > cur[k] else -1.0
+			var over := absf(s[k] - (float(cur[k]) + sg * 0.45))
+			dir = int(sg)
+			_scale_axis(work, k, pow(1.22, -sg * maxf(over, 0.06)), mean, held if rd < 6 else [])
+		_limit(work)
+	return 0
+
+
+## The balls of a species moulded on another island, squeezed (both ways) until the body measures exactly `form`, the form of the build that is
+## waiting here: so its clay, cost and attributes stay what they are, and the long neck or the hump that the player made still shows.
+## Empty when it cannot be done (the resting lump is used then).
+static func fit_form(balls: Array, form: Vector3i) -> Array:
+	if balls.size() != 4:
+		return []
+	var work: Array = []
+	for b in balls:
+		work.append(Vector4(b.x, b.y, b.z, b.w))
+	_limit(work)
+	for rd in 24:
+		var f := BodyField.new()
+		f.ball.assign(work)
+		if f.measure(form) == form:
+			return work
+		var s := f.steps()
+		var mean := _mean_of(work)
+		for k in 3:
+			if absf(s[k] - float(form[k])) < 0.3:
+				continue
+			_scale_axis(work, k, pow(1.22, float(form[k]) - s[k]), mean, [])
+		_limit(work)
+	return []
+
+
+static func _mean_of(work: Array) -> Vector3:
+	var mean := Vector3.ZERO
+	for b in work:
+		mean += Vector3(b.x, b.y, 0.0) / 4.0
+	return mean
+
+
+## Axis 0 (long), 1 (tall) or 2 (wide) of the body gets `fct` times as big, about `mean`; balls in `held` are left as they are.
+static func _scale_axis(work: Array, k: int, fct: float, mean: Vector3, held: Array) -> void:
+	for i in 4:
+		if i in held:
+			continue
+		var b := work[i] as Vector4
+		match k:
+			0:
+				b.y = mean.y + (b.y - mean.y) * fct
+				b.z *= fct
+			1:
+				b.x = mean.x + (b.x - mean.x) * fct
+				b.z *= fct
+			2:
+				b.w *= fct
+		work[i] = b
 
 
 func _cost_of(form: Vector3i) -> int:
@@ -554,12 +681,12 @@ func _measure(cand: Array) -> Vector3i:
 	return f.measure(build.form)
 
 
-func _limit(cand: Array) -> void:
+static func _limit(cand: Array) -> void:
 	for i in 4:
 		var b := cand[i] as Vector4
-		b.z = clampf(b.z, 0.13, 0.75)
-		b.w = clampf(b.w, 0.6, 2.0)
-		b.x = clampf(b.x, -1.2, 1.4)
+		b.z = clampf(b.z, 0.10, 0.85)
+		b.w = clampf(b.w, 0.45, 2.4)
+		b.x = clampf(b.x, -1.3, 1.6)
 		cand[i] = b
 	# order along the spine: each ball further forward (smaller y) than the one behind it
 	for i in range(1, 4):
@@ -571,7 +698,7 @@ func _limit(cand: Array) -> void:
 	for i in range(1, 4):
 		var a := cand[i - 1] as Vector4
 		var b := cand[i] as Vector4
-		var reach := 1.15 * (a.z + b.z)
+		var reach := 1.45 * (a.z + b.z)
 		var dv := Vector2(b.x - a.x, b.y - a.y)
 		if dv.length() > reach:
 			dv = dv.normalized() * reach
@@ -591,6 +718,79 @@ func _limit(cand: Array) -> void:
 		var b := cand[i] as Vector4
 		b.y -= mean
 		cand[i] = b
+
+
+# ---------------------------------------------------------------------------------------------- undo
+
+## What undo brings back: the parts and their sizes, the form, the balls, and every place, bump and part shape.
+func _snapshot() -> Dictionary:
+	return {"mask": build.mask, "size": build.size.duplicate(), "form": build.form, "want": _want.duplicate(), "looks": looks.keep()}
+
+
+## Call before changing something. `key` says what is being changed: the same key again (a drag, or notches of the wheel within MERGE_MS)
+## is the same step. A step is only kept when something really changed (see _end_edit).
+func _begin_edit(key: String) -> void:
+	if not active or simple or build == null:
+		return
+	var now := Time.get_ticks_msec()
+	var same := key == _undo_key and (key.begins_with("drag") or now - _undo_ms <= MERGE_MS)
+	_pend = {} if same else _snapshot()
+	_pend_key = key
+	if same:
+		_undo_ms = now
+
+
+func _end_edit() -> void:
+	if _pend_key == "":
+		return
+	var now := Time.get_ticks_msec()
+	if not _pend.is_empty():
+		if _pend != _snapshot():
+			_undo.append(_pend)
+			if _undo.size() > UNDO_MAX:
+				_undo.pop_front()
+			_undo_key = _pend_key
+			_undo_ms = now
+		_pend = {}
+	elif _pend_key == _undo_key:
+		_undo_ms = now
+	_pend_key = ""
+
+
+## The end of a drag that changed nothing in the end leaves no step behind.
+func _trim_undo() -> void:
+	if not _undo.is_empty() and _undo.back() == _snapshot():
+		_undo.pop_back()
+		_undo_key = ""
+
+
+func can_undo() -> bool:
+	return active and not simple and not any_busy() and _drag.is_empty() and not _undo.is_empty()
+
+
+## Take back the last shaping or part change. Silent about clay.
+func undo() -> bool:
+	if not can_undo():
+		return false
+	var s: Dictionary = _undo.pop_back()
+	_undo_key = ""
+	_pend = {}
+	_pend_key = ""
+	build.mask = int(s.mask)
+	build.size = (s.size as PackedInt32Array).duplicate()
+	build.form = s.form
+	looks.put_back(s.looks)
+	_want.assign(s.want)
+	_make_view()
+	_form_ok = _want.duplicate()
+	_moulding = false
+	_glow_gene = -1
+	_msg_t = 0.0
+	_ghost_dirty = true
+	_sync_heap()
+	_sync_hud()
+	changed.emit(build)
+	return true
 
 
 # ---------------------------------------------------------------------------------------------- frame
@@ -792,6 +992,7 @@ func _update_hud(delta: float) -> void:
 	var gene := -1
 	var about := -1                      # the part the hint is about
 	var parts_on := not simple and _drag.is_empty()
+	var over_body := false
 	if parts_on:
 		if hover.kind == "ghost":
 			text = part_hint(int(hover.id), true)
@@ -809,32 +1010,59 @@ func _update_hud(delta: float) -> void:
 				gene = int(pk.gene)
 				text = part_hint(gene, false)
 				about = gene
+			elif pk.kind == "body":
+				over_body = true
 	if _kb_bead >= 0 and hover.kind == "" and gene < 0 and not simple:
 		text = part_hint(_kb_bead, not worn(_kb_bead)) if not hud.beads[_kb_bead].taken else taken_text(_kb_bead)
 		about = _kb_bead if not hud.beads[_kb_bead].taken else -1
-	if about >= 0 and shape_open(about) and text != "":
+	if gene >= 0 and text != "":
+		text = _part_text(text, about)                  # what the mouse is over on the body: it can also be shaped by hand
+	elif about >= 0 and shape_open(about) and text != "":
 		text += (". " if text.contains("\n") else "\n") + KIND_TAIL
+	_body_t = _body_t + delta if over_body and _msg_t <= 0.0 else 0.0
+	if text == "" and _body_t > 0.7 and not shift_dragged:
+		text = BODY_HINT
 	if _msg_t > 0.0:
 		text = _msg
 	hud.hint = "" if simple else text
-	hud.hint_bead = -1
-	if hover.kind == "bead" and _msg_t <= 0.0:
-		hud.hint_bead = int(hover.id)        # over the bead, not at the cursor: there the line would run to the screen edge
-	elif _kb_bead >= 0 and hover.kind == "" and gene < 0 and _msg_t <= 0.0:
-		hud.hint_bead = _kb_bead
 	last_hint = text
 	_set_glow(gene)
 	# the ghosts of what is off
 	_ghost_t -= delta
-	if _ghost_dirty or _ghost_t <= 0.0:
-		_ghost_t = 0.08
+	var sig: Array = [cam.global_transform, view.global_transform, cam.fov]
+	if _ghost_dirty or (_ghost_t <= 0.0 and sig != _ghost_sig):
+		_ghost_t = 0.12
 		_ghost_dirty = false
+		_ghost_sig = sig
 		var gs: Array[Dictionary] = []
 		if not simple:
 			for g in 6:
 				if owned & (1 << g) != 0 and not worn(g) and not (busy(g) and _is_out(g)):
-					gs.append({"gene": g, "hulls": view.part_outline(g, cam), "taken": taken & (1 << g) != 0})
+					gs.append({"gene": g, "hulls": view.part_outline(g, cam), "outlines": view.part_silhouette(g, cam), "taken": taken & (1 << g) != 0})
 		hud.ghosts = gs
+
+
+## The hint of a part under the mouse on the body, with the Shift words (and the right-click words) when they fit the screen.
+func _part_text(text: String, about: int) -> String:
+	var join := ". " if text.contains("\n") else "\n"
+	var kind := shape_open(about)
+	var full := text + join + SHAPE_TAIL + (". " + KIND_TAIL if kind else "")
+	if _fits(full):
+		return full
+	return text + join + KIND_TAIL if kind else text
+
+
+## Two lines at most, and each one narrow enough: the first at 26 px, the second at 22 px (as the interface draws them).
+func _fits(text: String) -> bool:
+	var rows := text.split("\n")
+	if rows.size() > 2:
+		return false
+	if hud == null or hud.font == null:
+		return true
+	for k in rows.size():
+		if hud.font.get_string_size(rows[k], HORIZONTAL_ALIGNMENT_LEFT, -1, 26 if k == 0 else 22).x > HINT_FIT:
+			return false
+	return true
 
 
 func _is_out(g: int) -> bool:
@@ -889,7 +1117,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 		_mouse = mb.position
 		if mb.button_index == MOUSE_BUTTON_LEFT:
 			if mb.pressed:
-				_press_at(mb.position)
+				_press_at(mb.position, mb.shift_pressed)
 			else:
 				_release_at(mb.position)
 		elif mb.button_index == MOUSE_BUTTON_RIGHT:
@@ -898,7 +1126,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 			else:
 				_right_click(mb.position)
 		elif mb.pressed and (mb.button_index == MOUSE_BUTTON_WHEEL_UP or mb.button_index == MOUSE_BUTTON_WHEEL_DOWN):
-			if _wheel_at(mb.position, 1 if mb.button_index == MOUSE_BUTTON_WHEEL_UP else -1):
+			if _wheel_at(mb.position, 1 if mb.button_index == MOUSE_BUTTON_WHEEL_UP else -1, mb.shift_pressed):
 				get_viewport().set_input_as_handled()
 	elif ev is InputEventKey and ev.pressed and not ev.echo:
 		if _key(ev as InputEventKey):
@@ -923,18 +1151,31 @@ func _right_click(pos: Vector2) -> void:
 		get_viewport().set_input_as_handled()
 
 
-func _press_at(pos: Vector2) -> void:
+func _press_at(pos: Vector2, shift := false) -> void:
 	focus_gene = -1
 	var pk := pick(pos)
 	_drag = {}
+	_drag_serial += 1
+	var key := "drag%d" % _drag_serial
 	if pk.kind == "part" and pk.gene >= 0:
 		var g := int(pk.gene)
 		if simple or busy(g):
 			return
-		_drag = {"type": "part", "gene": g, "slot": int(pk.slot), "start": pos, "moved": false, "stretch": false, "pair": int(pk.leg_pair)}
+		if shift:
+			_drag = {"type": "shape", "gene": g, "start": pos, "moved": false, "last": pos, "key": key}
+		else:
+			_drag = {"type": "part", "gene": g, "slot": int(pk.slot), "start": pos, "moved": false, "stretch": false, "pair": int(pk.leg_pair), "key": key}
 	elif pk.kind == "body":
 		var hit_world: Vector3 = view.body.global_transform * (pk.point as Vector3)
-		_drag = {"type": "body", "ball": int(pk.ball), "start": pos, "moved": false, "world": hit_world, "last": hit_world, "local": pk.point}
+		if shift and not simple:
+			var idx := _bump_near(pk)
+			var q: Vector3 = pk.q
+			if idx < 0 and looks.bumps.size() >= Looks.MAX_BUMPS:
+				_say(SIX)
+				return
+			_drag = {"type": "bump", "idx": idx, "q": Vector3(absf(q.x), q.y, q.z), "start": pos, "moved": false, "key": key}
+			return
+		_drag = {"type": "body", "ball": int(pk.ball), "start": pos, "moved": false, "world": hit_world, "last": hit_world, "local": pk.point, "key": key}
 
 
 func _motion(pos: Vector2) -> void:
@@ -944,18 +1185,93 @@ func _motion(pos: Vector2) -> void:
 		if pos.distance_to(_drag.start) < DRAG_PX:
 			return
 		_drag.moved = true
-	if _drag.type == "body":
-		if simple:
+	match String(_drag.type):
+		"body":
+			if simple:
+				return
+			var p := _plane_point(pos, _drag.world)
+			var dw: Vector3 = p - _drag.last
+			_drag.last = p
+			var d := _body_basis_inv() * dw
+			var sx := signf((_drag.local as Vector3).x) if absf((_drag.local as Vector3).x) > 0.05 else 1.0
+			d.x *= sx
+			mould(int(_drag.ball), d)
+		"bump":
+			_drag_bump(pos)
+		"shape":
+			var d: Vector2 = pos - (_drag.last as Vector2)
+			_drag.last = pos
+			_begin_edit(String(_drag.key))
+			_shape_part(int(_drag.gene), -d.y * PX_SHAPE, d.x * PX_SHAPE, false)
+			_end_edit()
+		_:
+			_drag_part(pos)
+
+
+## Shift and drag on the body: a rounded bump comes out where it was pressed, as far as the mouse goes out, leaning where it goes sideways.
+func _drag_bump(pos: Vector2) -> void:
+	_begin_edit(String(_drag.key))
+	if int(_drag.idx) < 0:
+		var nb := Looks.clean_bump(_drag.q, 0.0, BUMP_R, Vector2.ZERO)
+		if nb.is_empty() or looks.bumps.size() >= Looks.MAX_BUMPS:
 			return
-		var p := _plane_point(pos, _drag.world)
-		var dw: Vector3 = p - _drag.last
-		_drag.last = p
-		var d := _body_basis_inv() * dw
-		var sx := signf((_drag.local as Vector3).x) if absf((_drag.local as Vector3).x) > 0.05 else 1.0
-		d.x *= sx
-		mould(int(_drag.ball), d)
-	else:
-		_drag_part(pos)
+		looks.bumps.append(nb)
+		_drag.idx = looks.bumps.size() - 1
+	var i := int(_drag.idx)
+	var b: Dictionary = looks.bumps[i]
+	var n: Vector3 = b.n
+	var fr := view.field.root_frame(n)
+	var g: Vector3 = fr[1]
+	var cam := rig.camera
+	var wp: Vector3 = view.body.global_transform * (fr[0] as Vector3)
+	var gw := (view.body.global_transform.basis * g).normalized()
+	var cb := cam.global_transform.basis.z
+	var np := cb - gw * cb.dot(gw)
+	np = np.normalized() if np.length() > 0.25 else cb       # a plane that holds the way out, so the mouse can show how far
+	var hit: Variant = Plane(np, wp).intersects_ray(cam.project_ray_origin(pos), cam.project_ray_normal(pos))
+	if hit == null:
+		return
+	var v := _body_basis_inv() * ((hit as Vector3) - wp)
+	var out := clampf(v.dot(g), 0.0, Looks.BUMP_OUT_MAX)
+	var lean := Vector2(v.dot(fr[2] as Vector3), v.dot(fr[3] as Vector3)) / maxf(out, 0.12)
+	if lean.length() > Looks.LEAN_MAX:
+		lean = lean.normalized() * Looks.LEAN_MAX
+	if n.x == 0.0:
+		lean.x = 0.0
+	looks.bumps[i] = {"n": n, "out": out, "r": b.r, "lean": lean}
+	view.refresh(false)
+	_ghost_dirty = true
+	_end_edit()
+
+
+## Which bump is under the pressed point of the body (its skin, or the way out from the body within a fifth of a radian), or -1.
+func _bump_near(pk: Dictionary) -> int:
+	var best := -1
+	var bd := 0.06
+	for i in looks.bumps.size():
+		var d := view.field.bump_distance(i, pk.point)
+		if d < bd:
+			bd = d
+			best = i
+	if best >= 0:
+		return best
+	var q: Vector3 = pk.q
+	var qa := Vector3(absf(q.x), q.y, q.z)
+	var ba := 0.2
+	for i in looks.bumps.size():
+		var ang := qa.angle_to(looks.bumps[i].n)
+		if ang < ba:
+			ba = ang
+			best = i
+	return best
+
+
+## Longer / shorter and thicker / thinner by hand, looks only. Part g's own bit (0..5).
+func _shape_part(g: int, dlong: float, dwide: float, settle: bool) -> void:
+	looks.part_long[g] = clampf(looks.part_long[g] + dlong, Looks.PART_MIN, Looks.PART_MAX)
+	looks.part_wide[g] = clampf(looks.part_wide[g] + dwide, Looks.PART_MIN, Looks.PART_MAX)
+	view.refresh(settle or g == CreatureView.SPIKES)
+	_ghost_dirty = true
 
 
 func _drag_part(pos: Vector2) -> void:
@@ -1002,6 +1318,7 @@ func _drag_part(pos: Vector2) -> void:
 
 
 func _slide(g: int, q: Vector3, pair: int) -> void:
+	_begin_edit(String(_drag.get("key", "slide")))
 	var qa := Vector3(absf(q.x), q.y, q.z)
 	match g:
 		CreatureView.EYES:
@@ -1029,6 +1346,7 @@ func _slide(g: int, q: Vector3, pair: int) -> void:
 	view.refresh(false)
 	_drag["slid"] = true
 	_ghost_dirty = true
+	_end_edit()
 
 
 func _release_at(pos: Vector2) -> void:
@@ -1044,6 +1362,27 @@ func _release_at(pos: Vector2) -> void:
 			# a form that costs too much is not kept
 			if _cost_of(build.form) > cap:
 				_want = _form_ok.duplicate()
+			_trim_undo()
+		return
+	if d.type == "bump":
+		if not d.moved:
+			_poke(pos)
+			return
+		shift_dragged = true
+		var i := int(d.idx)
+		if i >= 0 and i < looks.bumps.size() and float(looks.bumps[i].out) < Looks.BUMP_OUT_MIN:
+			looks.bumps.remove_at(i)                        # pushed back in: gone
+		view.refresh(true)
+		_ghost_dirty = true
+		_trim_undo()
+		return
+	if d.type == "shape":
+		if d.moved:
+			shift_dragged = true
+			view.refresh(true)
+			_trim_undo()
+		else:
+			_poke(pos)
 		return
 	var g := int(d.gene)
 	if not d.moved:
@@ -1054,6 +1393,7 @@ func _release_at(pos: Vector2) -> void:
 		var held: int = d.slot
 		if held in slots and not view.joint_slot(held).joined:
 			# it came off in the hand: let it fly home to its bead
+			_begin_edit(String(d.get("key", "pull")))
 			var a := {"gene": g, "kind": "out", "t": 0.36, "slots": slots}
 			build.mask &= ~(1 << g)
 			build.size[g] = 0
@@ -1067,6 +1407,7 @@ func _release_at(pos: Vector2) -> void:
 				a.target[s] = _bead_away(g, s)
 			_anims.append(a)
 			_after_change()
+			_end_edit()
 		else:
 			for s in slots:
 				view.joint_slot(s).let_go(true)
@@ -1084,10 +1425,21 @@ func _poke(pos: Vector2) -> void:
 	view.look_at_point(cam.project_ray_origin(pos) + cam.project_ray_normal(pos) * 3.0)
 
 
-func _wheel_at(pos: Vector2, dir: int) -> bool:
+func _wheel_at(pos: Vector2, dir: int, shift := false) -> bool:
 	if simple or hud.widget_at(pos).kind != "":
 		return false
 	var pk := pick(pos)
+	if shift and pk.kind == "body":
+		# on a bump: fatter or thinner
+		var i := _bump_near(pk)
+		if i < 0:
+			return false
+		_begin_edit("bump%d" % i)
+		looks.bumps[i]["r"] = clampf(float(looks.bumps[i].r) + 0.02 * dir, Looks.BUMP_R_MIN, Looks.BUMP_R_MAX)
+		view.refresh(true)
+		_ghost_dirty = true
+		_end_edit()
+		return true
 	if pk.kind == "part" and pk.gene >= 0:
 		resize(int(pk.gene), dir)
 		return true
@@ -1097,11 +1449,24 @@ func _wheel_at(pos: Vector2, dir: int) -> bool:
 	return false
 
 
+## Shift and the arrow keys on the selected bead: longer or shorter, thicker or thinner, by KEY_STEP.
+func _key_shape(dlong: float, dwide: float) -> void:
+	var g := _kb_bead
+	if g < 0 or not worn(g) or busy(g):
+		return
+	_begin_edit("keys%d" % g)
+	_shape_part(g, dlong, dwide, true)
+	_end_edit()
+
+
 func _key(ev: InputEventKey) -> bool:
 	if simple:
 		return false
 	focus_gene = -1
 	var k := ev.keycode
+	if k == KEY_Z and (ev.ctrl_pressed or ev.meta_pressed):
+		undo()
+		return true
 	if k >= KEY_1 and k <= KEY_6:
 		var g := k - KEY_1
 		if can_wear(g):
@@ -1116,6 +1481,9 @@ func _key(ev: InputEventKey) -> bool:
 			owned_list.append(g)
 	match k:
 		KEY_LEFT, KEY_RIGHT:
+			if ev.shift_pressed:
+				_key_shape(0.0, KEY_STEP if k == KEY_RIGHT else -KEY_STEP)
+				return true
 			if owned_list.is_empty():
 				return true
 			var i := owned_list.find(_kb_bead)
@@ -1123,7 +1491,9 @@ func _key(ev: InputEventKey) -> bool:
 			_kb_bead = owned_list[i]
 			return true
 		KEY_UP, KEY_DOWN:
-			if _kb_bead >= 0:
+			if ev.shift_pressed:
+				_key_shape(KEY_STEP if k == KEY_UP else -KEY_STEP, 0.0)
+			elif _kb_bead >= 0:
 				resize(_kb_bead, 1 if k == KEY_UP else -1)
 			return true
 		KEY_C:
@@ -1131,7 +1501,8 @@ func _key(ev: InputEventKey) -> bool:
 				next_shape(_kb_bead)
 			return true
 		KEY_Q, KEY_E:
-			_kb_ball = 0 if k == KEY_Q else 3
+			_kb_ball = clampi(_kb_ball + (-1 if k == KEY_Q else 1), 0, 3)      # one ball at a time, tail (0) to head (3)
+			view.kick(0.05)
 			return true
 		KEY_W, KEY_S:
 			fatten(_kb_ball, 1.0 if k == KEY_W else -1.0)
@@ -1143,6 +1514,3 @@ func _key(ev: InputEventKey) -> bool:
 			mould(_kb_ball, Vector3(0, 0.06 if k == KEY_R else -0.06, 0))
 			return true
 	return false
-
-
-var _kb_ball := 3

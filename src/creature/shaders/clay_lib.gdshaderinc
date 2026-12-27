@@ -1,12 +1,15 @@
 // The body as a function. Mirrors body_field.gd line for line: change both or neither.
 uniform vec4 ball[4];                 // tail to head: x height, y along (+ tail), z radius, w width
 uniform vec4 joint[12];               // collars: xyz centre, w radius, 0 = off
+uniform vec4 bump_a[6];               // pulled-out clay, right side: root xyz + radius, 0 = off
+uniform vec4 bump_b[6];               // and its tip xyz + radius. Seen mirrored left and right
 uniform float lump = 0.028;
 uniform vec3 phase = vec3(1.0, 2.0, 3.0);
 
 const float K_LINK = 0.26;
 const float K_JOINT = 0.17;
-const int STEPS = 16;
+const float K_BUMP = 0.18;
+const int STEPS = 24;
 
 float smin(float a, float b, float k) {
 	float h = max(k - abs(a - b), 0.0) / k;
@@ -23,8 +26,19 @@ float link(vec3 p, vec4 a, vec4 b) {
 	return (length(vec3(p.x / w, p.yz - a.xy - ab * h)) - r) * min(w, 1.0);
 }
 
+float capsule(vec3 p, vec4 a, vec4 b) {
+	vec3 pa = p - a.xyz;
+	vec3 ba = b.xyz - a.xyz;
+	float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);
+	return length(pa - ba * h) - mix(a.w, b.w, h);
+}
+
 float body_sdf(vec3 p) {
 	float d = smin(smin(link(p, ball[0], ball[1]), link(p, ball[1], ball[2]), K_LINK), link(p, ball[2], ball[3]), K_LINK);
+	vec3 q = vec3(abs(p.x), p.yz);
+	for (int i = 0; i < 6; i++) {
+		if (bump_a[i].w > 0.0) d = smin(d, capsule(q, bump_a[i], bump_b[i]), K_BUMP);
+	}
 	for (int i = 0; i < 12; i++) {
 		if (joint[i].w > 0.0) d = smin(d, distance(p, joint[i].xyz) - joint[i].w, K_JOINT);
 	}

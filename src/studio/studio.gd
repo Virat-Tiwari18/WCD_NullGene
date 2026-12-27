@@ -45,7 +45,7 @@ func _ready() -> void:
 	key.light_color = Color(1.0, 0.96, 0.90)
 	key.light_energy = 1.25
 	key.shadow_enabled = true
-	key.light_angular_distance = 2.2
+	key.light_angular_distance = 1.6
 	key.shadow_blur = 1.6
 	key.shadow_bias = 0.04
 	key.shadow_normal_bias = 1.4
@@ -76,7 +76,7 @@ func _ready() -> void:
 ## Near an island the shadows widen with distance. On the table the casters are so small that this method misses them at random
 ## and leaves speckles, so there the edge is the same soft width everywhere.
 func small_things(on: bool) -> void:
-	key.light_angular_distance = 0.0 if on else 2.2
+	key.light_angular_distance = 0.0 if on else 1.6
 	key.shadow_blur = 3.0 if on else 1.6
 
 

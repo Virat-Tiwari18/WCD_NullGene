@@ -34,7 +34,6 @@ var bead_colour := Color("2ba39b")
 var hint := ""
 var clay_line := ""
 const CLEAR_Y := 232.0
-var hint_bead := -1                     # when keyboard drives it, the hint stands over this bead
 var show_release := false
 var release_label := "Release"
 var running := false
@@ -289,18 +288,11 @@ func _draw() -> void:
 		var a := (1.0 - k) if k > 0.5 else 1.0
 		Glyphs.draw(self, p.kind, p.pos + Vector2(0, -30.0 * k), 40.0, Color(TEXT, a), 2.5)
 	if _hint_alpha > 0.02 and _hint_shown != "":
-		var fs := 26
+		# always the same place, under the creature and over its name: the words never run across the body, and the eye learns where to look
 		var rows := _hint_shown.split("\n")
-		var tw := font.get_string_size(rows[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-		var pos := _mouse + Vector2(26, 40)
-		if hint_bead >= 0:
-			var bp := _bead_pos(hint_bead)
-			pos = Vector2(bp.x - tw * 0.5, bp.y - 215.0)
-		pos.x = clampf(pos.x, 24.0, sz.x - tw - 24.0)
-		pos.y = clampf(pos.y, 40.0, sz.y - (CLEAR_Y if show_creator else 24.0))
-		pos.y -= 32.0 * (rows.size() - 1)
+		var y := sz.y - 283.0 - 32.0 * (rows.size() - 1)
 		for k in rows.size():
-			_text(rows[k], pos + Vector2(0, 32.0 * k), fs if k == 0 else 22, Color(TEXT, _hint_alpha * (1.0 if k == 0 else 0.85)))
+			_centred(rows[k], y + 32.0 * k, 26 if k == 0 else 22, Color(TEXT, _hint_alpha * (1.0 if k == 0 else 0.85)))
 	if prompt:
 		draw_rect(Rect2(Vector2.ZERO, sz), Color(0.906, 0.89, 0.859, 0.78))
 		_centred("Leave?", sz.y * 0.5 - 20.0, 40, TEXT, true)
@@ -385,11 +377,16 @@ func _draw_ghosts() -> void:
 	for gh in ghosts:
 		var hov: bool = hover.kind == "ghost" and hover.id == gh.gene
 		var col := CRIMSON if gh.taken else Color(TEXT, 1.0 if hov else 0.7)
+		# the smooth outline is what is drawn; the hulls are what the mouse hits (and where the cross of a taken part goes)
+		if gh.has("outlines"):
+			for o: PackedVector2Array in gh.outlines:
+				if o.size() >= 3:
+					Glyphs.dash_poly(self, o, col, _creep if hov else 0.0, 2.5, 9.0, 7.0, true, _size().y - CLEAR_Y - 6.0)
 		for h: PackedVector2Array in gh.hulls:
 			if h.size() < 3:
 				continue
-			var pts := Glyphs.resample(h, 5.0)
-			Glyphs.dash_poly(self, pts, col, _creep if hov else 0.0, 2.5, 9.0, 7.0, true, _size().y - CLEAR_Y - 6.0)
+			if not gh.has("outlines"):
+				Glyphs.dash_poly(self, Glyphs.resample(h, 5.0), col, _creep if hov else 0.0, 2.5, 9.0, 7.0, true, _size().y - CLEAR_Y - 6.0)
 			if gh.taken:
 				var c := Vector2.ZERO
 				for p in h:

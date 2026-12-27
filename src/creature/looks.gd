@@ -32,6 +32,9 @@ var fin_droop := -0.5
 var antenna := Vector3(0.42, 0.88, -0.22)
 var shell_axis := Vector3(0.0, 0.85, 0.52)
 var shell_reach := 1.25
+var bumps: Array[Dictionary] = []       # pulled-out pieces of clay, looks only: {n: unit direction on the right side, out: metres, r: radius, lean: Vector2}
+var part_long := PackedFloat32Array([1.0, 1.0, 1.0, 1.0, 1.0, 1.0])   # per gene: longer or shorter by hand
+var part_wide := PackedFloat32Array([1.0, 1.0, 1.0, 1.0, 1.0, 1.0])   # per gene: thicker or thinner by hand
 
 
 static func roll(text: String, unlocked: Dictionary = {}) -> Looks:
@@ -83,13 +86,53 @@ func part_file(gene: int) -> String:
 const PLACE_KEYS := ["eye", "hip_front", "hip_back", "fin", "antenna", "shell_axis"]
 
 
+## Pulled-out clay (see `bumps`) and the hand-shaped parts. Looks only: no clay, no attribute.
+const MAX_BUMPS := 6
+const BUMP_OUT_MAX := 0.50              # metres the tip stands off the skin
+const BUMP_OUT_MIN := 0.03              # below this a bump is pushed back in and gone
+const BUMP_R_MIN := 0.09
+const BUMP_R_MAX := 0.30
+const LEAN_MAX := 0.58                  # tan of 30 degrees
+const PART_MIN := 0.6
+const PART_MAX := 1.6
+
+
 func places() -> Dictionary:
 	var d := {}
 	for k in PLACE_KEYS:
 		var v: Vector3 = get(k)
 		d[k] = [v.x, v.y, v.z]
 	d["shape"] = Array(shape)
+	var bl: Array = []
+	for b in bumps:
+		var n: Vector3 = b.n
+		var l: Vector2 = b.lean
+		bl.append([n.x, n.y, n.z, float(b.out), float(b.r), l.x, l.y])
+	d["bumps"] = bl
+	d["long"] = Array(part_long)
+	d["wide"] = Array(part_wide)
 	return d
+
+
+## Every place, bump and part shape exactly as it is now (for undo), and back again.
+func keep() -> Dictionary:
+	var d := {}
+	for k in PLACE_KEYS:
+		d[k] = get(k)
+	d["shape"] = shape.duplicate()
+	d["bumps"] = bumps.duplicate(true)
+	d["long"] = part_long.duplicate()
+	d["wide"] = part_wide.duplicate()
+	return d
+
+
+func put_back(d: Dictionary) -> void:
+	for k in PLACE_KEYS:
+		set(k, d[k])
+	shape = (d.shape as PackedInt32Array).duplicate()
+	bumps.assign((d.bumps as Array).duplicate(true))
+	part_long = (d.long as PackedFloat32Array).duplicate()
+	part_wide = (d.wide as PackedFloat32Array).duplicate()
 
 
 func apply_places(d: Dictionary) -> void:
@@ -100,6 +143,55 @@ func apply_places(d: Dictionary) -> void:
 			if v.is_finite() and v.length() > 0.1:
 				set(k, v.normalized())
 	_apply_shape(d.get("shape", null))
+	_apply_bumps(d.get("bumps", null))
+	part_long = _apply_scales(d.get("long", null))
+	part_wide = _apply_scales(d.get("wide", null))
+
+
+## One bump made safe: a direction on the right side (snapped to the middle line when it is close), out, radius and lean inside their limits.
+## An empty dictionary when it is no use.
+static func clean_bump(n: Vector3, out: float, r: float, lean: Vector2) -> Dictionary:
+	if not n.is_finite() or n.length() < 0.1 or not is_finite(out) or not is_finite(r) or not lean.is_finite():
+		return {}
+	var q := n.normalized()
+	q.x = absf(q.x)
+	if q.x < 0.10:
+		q.x = 0.0
+	q = q.normalized()
+	if lean.length() > LEAN_MAX:
+		lean = lean.normalized() * LEAN_MAX
+	return {"n": q, "out": clampf(out, 0.0, BUMP_OUT_MAX), "r": clampf(r, BUMP_R_MIN, BUMP_R_MAX), "lean": lean}
+
+
+func _apply_bumps(v: Variant) -> void:
+	bumps = []
+	if not (v is Array) or (v as Array).size() > MAX_BUMPS:
+		return
+	for e in v:
+		if not (e is Array) or (e as Array).size() != 7:
+			continue
+		var ok := true
+		for x in e:
+			if not (x is int or x is float) or not is_finite(float(x)):
+				ok = false
+		if not ok:
+			continue
+		var b := clean_bump(Vector3(float(e[0]), float(e[1]), float(e[2])), float(e[3]), float(e[4]), Vector2(float(e[5]), float(e[6])))
+		if not b.is_empty():
+			bumps.append(b)
+
+
+## Six numbers (longer, thicker) or the defaults.
+static func _apply_scales(v: Variant) -> PackedFloat32Array:
+	var out := PackedFloat32Array([1.0, 1.0, 1.0, 1.0, 1.0, 1.0])
+	if not (v is Array) or (v as Array).size() != 6:
+		return out
+	for x in v:
+		if not (x is int or x is float) or not is_finite(float(x)):
+			return out
+	for g in 6:
+		out[g] = clampf(float(v[g]), PART_MIN, PART_MAX)
+	return out
 
 
 ## The shape of each part as chosen in the creator (a fossil gives the third). Anything but six numbers is ignored.

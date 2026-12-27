@@ -137,6 +137,7 @@ func _ready() -> void:
 	creator.released.connect(_on_released)
 	run.finished.connect(_on_run_finished)
 	run.fossil_found.connect(_on_fossil_found)
+	run.gathered.connect(_on_gathered)
 	run.first_death.connect(func(_c: int, _w: int) -> void: Sfx.duck(-6.0, 1.2))
 	run.lifted.connect(func() -> void:
 		Sfx.duck(-6.0, 1.2)
@@ -208,6 +209,7 @@ func _leave(s: int, next := -1) -> void:
 		S.TITLE:
 			_free_title()
 		S.CREATE:
+			run.end_gather()
 			creator.close()
 			hud.prompt = false
 		S.RUN:
@@ -379,7 +381,7 @@ func start_island(i: int, arrive := false) -> void:
 	if _built_index != i or _built_loose != loose_key:
 		view.build(isl)
 		run.speed_mult = 1                   # another island: the speed starts again (a Reshape keeps it)
-		run.clear_outlines()
+		run.clear_mounds()
 		_built_index = i
 		_built_loose = loose_key
 		view.reveal(isl.nest, 5.0)
@@ -394,6 +396,15 @@ func start_island(i: int, arrive := false) -> void:
 		looks.apply_places(game.last[i].places)
 	else:
 		looks.apply_places(game.latest_places(game.species_seed))      # no build here yet: the same species, its form starts again
+		var carried := game.latest_balls(game.species_seed)           # and its moulded body too, squeezed to the size of the starter that waits here
+		if carried.size() == 16:
+			var four: Array = []
+			for k in 4:
+				four.append(Vector4(carried[k * 4], carried[k * 4 + 1], carried[k * 4 + 2], carried[k * 4 + 3]))
+			var fitted := Creator.fit_form(four, b.form)
+			if fitted.size() == 4:
+				for v in fitted:
+					balls.append_array([v.x, v.y, v.z, v.w])
 	_arrive_gene = -1
 	if arrive and i > 0 and i < Loose.INDEX and not game.last.has(i):
 		var brings := int(Campaign.ISLANDS[i - 1].brings)
@@ -571,6 +582,15 @@ func _on_released(b: Build, l: Looks, p: Dictionary) -> void:
 	go(S.RUN)
 
 
+## A ball of the clay that fell has reached the nest: the creature takes it in.
+func _on_gathered(loud: bool) -> void:
+	if state != S.CREATE or creator == null or creator.view == null:
+		return
+	creator.view.kick(0.04)
+	if loud:
+		Sfx.play("sfx_press", randf_range(0.95, 1.1), -16.0)
+
+
 func _on_run_finished() -> void:
 	if state == S.RUN:
 		_whistle.cancel()
@@ -588,6 +608,8 @@ func do_reshape() -> void:
 		_fade(func() -> void: go(S.TABLE), 0.7)
 		return
 	go(S.CREATE)
+	if state == S.CREATE:
+		run.start_gather(isl.nest, less_motion)          # the clay of the ones that fell goes home while the camera glides over
 
 
 func reroll(text: String) -> void:
@@ -1015,6 +1037,7 @@ func _process(delta: float) -> void:
 func step(dt: float) -> void:
 	if settings and settings.is_open:
 		dt = 0.0
+	run.gather_step(dt)
 	if state == S.RUN:
 		run.advance(dt)
 		_whistle_poll()

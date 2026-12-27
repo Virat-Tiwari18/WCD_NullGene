@@ -6,14 +6,14 @@ render_mode diffuse_burley, specular_schlick_ggx;
 // Drawn in body space with an identity node transform; where it sits comes in as instance uniforms.
 instance uniform vec4 at = vec4(0.0, 0.0, 0.0, 1.0);   // xyz origin, w scale
 instance uniform vec4 ax = vec4(1.0, 0.0, 0.0, 0.13);  // x axis, w fuse distance (0 = off)
-instance uniform vec4 ay = vec4(0.0, 1.0, 0.0, 0.0);   // y axis
+instance uniform vec4 ay = vec4(0.0, 1.0, 0.0, 0.0);   // y axis, w thickness against the cross of the two axes (0 = 1)
 varying vec3 rest;
 varying vec3 rest_n;
 
 void vertex() {
 	rest = VERTEX;
 	rest_n = NORMAL;
-	mat3 m = mat3(ax.xyz, ay.xyz, cross(ax.xyz, ay.xyz));
+	mat3 m = mat3(ax.xyz, ay.xyz, cross(ax.xyz, ay.xyz) * (ay.w > 0.0 ? ay.w : 1.0));
 	vec3 p = at.xyz + m * VERTEX * at.w;
 	vec3 n = normalize(m * NORMAL);
 	if (ax.w > 0.0) {

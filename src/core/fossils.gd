@@ -29,6 +29,12 @@ static func line(i: int) -> String:
 ## A `places` dictionary from outside (a file) with its "shape" made safe: a part that is not unlocked keeps the shape its seed rolls.
 static func clean_places(places: Dictionary, seed_text: String, mask: int) -> Dictionary:
 	var out := places.duplicate(true)
+	# the bumps and the hand-shaped parts: only what Looks would read, in range, or nothing at all
+	var tidy := Looks.new()
+	for k in ["bumps", "long", "wide"]:
+		if out.has(k):
+			tidy.apply_places({k: out[k]})
+			out[k] = tidy.places()[k]
 	if not out.has("shape"):
 		return out
 	var s: Variant = out.shape

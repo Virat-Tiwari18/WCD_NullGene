@@ -7,16 +7,39 @@ instance uniform float asleep = 0.0;   // 1 = no eyes: two shut lids pressed int
 varying vec3 rest;
 varying vec3 rest_n;
 
-void vertex() {
-	vec3 n = normalize(VERTEX);
+// The normal of the skin: the slope of the clay itself (the gradient of the field, which is smooth everywhere), tilted by the slope of the
+// hand-made unevenness. Not the cross product of two neighbouring marches: where the rays graze the skin (under a chin, in a crease)
+// those differ from vertex to vertex and leave streaks.
+vec3 skin_normal(vec3 n, vec3 from, vec3 way, vec3 p) {
+	const float EPS = 0.03;
+	float lmp = bumps(n);
+	vec3 q = p - way * lmp;                       // the same ray, without the lumps
+	float t = max(dot(q - from, way), 0.02);
+	vec3 g = body_grad(q);
+	float gw = dot(g, way);
+	if (abs(gw) < 0.12) return g;
 	vec3 a = side_of(n);
 	vec3 b = cross(n, a);
+	vec3 na = normalize(n + a * EPS);
+	vec3 nb = normalize(n + b * EPS);
+	vec3 fa; vec3 wa; home(na, fa, wa);
+	vec3 fb; vec3 wb; home(nb, fb, wb);
+	// how the skin point moves when the direction does, along the ray fan, then made to lie in the tangent plane of the field
+	vec3 ta = ((fa + wa * t) - (from + way * t)) / EPS;
+	vec3 tb = ((fb + wb * t) - (from + way * t)) / EPS;
+	ta = ta - way * (dot(g, ta) / gw) + way * ((bumps(na) - lmp) / EPS);
+	tb = tb - way * (dot(g, tb) / gw) + way * ((bumps(nb) - lmp) / EPS);
+	vec3 m = normalize(cross(ta, tb));
+	return dot(m, g) > 0.0 ? m : -m;
+}
+
+void vertex() {
+	vec3 n = normalize(VERTEX);
 	vec3 p = skin(n, 0.0);
 	vec3 from;
 	vec3 way;
 	home(n, from, way);
-	vec3 m = normalize(cross(skin(normalize(n + b * 0.03), 0.0) - p, skin(normalize(n + a * 0.03), 0.0) - p));
-	NORMAL = dot(m, way) > 0.0 ? m : -m;
+	NORMAL = skin_normal(n, from, way, p);
 	VERTEX = p;
 	rest = p;
 	rest_n = NORMAL;

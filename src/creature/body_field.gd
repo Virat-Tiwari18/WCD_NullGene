@@ -8,11 +8,15 @@ extends RefCounted
 
 const K := 0.26       # how softly the links of the chain melt together
 const KJ := 0.17      # how softly a limb melts into the body
-const STEPS := 16
+const KB := 0.18      # how softly a pulled-out bump melts into the body
+const MAX_BUMPS := 6
+const STEPS := 24
 const REST: Array[Vector4] = [Vector4(-0.01, 0.17, 0.47, 1.0), Vector4(0.0, 0.06, 0.52, 1.0), Vector4(0.01, -0.06, 0.52, 1.0), Vector4(0.03, -0.17, 0.47, 1.0)]
 
 var ball: Array[Vector4] = REST.duplicate() # tail to head: x = height, y = along (+ is the tail), z = radius, w = width (1 round, 1.6 flat)
 var joint: Array[Vector4] = []              # collars: xyz, w radius, 0 = off. At most 12
+var bump_a := PackedVector4Array([Vector4(), Vector4(), Vector4(), Vector4(), Vector4(), Vector4()])   # pulled-out clay, right side: root xyz + radius, 0 = off
+var bump_b := PackedVector4Array([Vector4(), Vector4(), Vector4(), Vector4(), Vector4(), Vector4()])   # and its tip xyz + radius. Seen mirrored left and right
 var lump := 0.028                           # size of the hand-made unevenness
 var phase := Vector3.ZERO                   # where the lumps are, from the species seed
 
@@ -33,16 +37,37 @@ static func _link(p: Vector3, a: Vector4, b: Vector4) -> float:
 	return (Vector3(p.x / w, p.y - a.x - ab.x * h, p.z - a.y - ab.y * h).length() - r) * minf(w, 1.0)
 
 
-func sdf(p: Vector3) -> float:
+## A capsule whose radius changes along its length: root a, tip b (xyz + radius each).
+static func _capsule(p: Vector3, a: Vector4, b: Vector4) -> float:
+	var pa := Vector3(p.x - a.x, p.y - a.y, p.z - a.z)
+	var ba := Vector3(b.x - a.x, b.y - a.y, b.z - a.z)
+	var h := clampf(pa.dot(ba) / maxf(ba.dot(ba), 1e-6), 0.0, 1.0)
+	return (pa - ba * h).length() - lerpf(a.w, b.w, h)
+
+
+func _sdf_with(p: Vector3, with_bumps: bool) -> float:
 	var d := smin(smin(_link(p, ball[0], ball[1]), _link(p, ball[1], ball[2]), K), _link(p, ball[2], ball[3]), K)
+	if with_bumps:
+		var q := Vector3(absf(p.x), p.y, p.z)
+		for i in MAX_BUMPS:
+			if bump_a[i].w > 0.0:
+				d = smin(d, _capsule(q, bump_a[i], bump_b[i]), KB)
 	for j in joint:
 		if j.w > 0.0: d = smin(d, p.distance_to(Vector3(j.x, j.y, j.z)) - j.w, KJ)
 	return d
 
 
+func sdf(p: Vector3) -> float:
+	return _sdf_with(p, true)
+
+
 func grad(p: Vector3) -> Vector3:
+	return _grad_with(p, true)
+
+
+func _grad_with(p: Vector3, with_bumps: bool) -> Vector3:
 	const E := 0.01
-	return Vector3(sdf(p + Vector3(E, 0, 0)) - sdf(p - Vector3(E, 0, 0)), sdf(p + Vector3(0, E, 0)) - sdf(p - Vector3(0, E, 0)), sdf(p + Vector3(0, 0, E)) - sdf(p - Vector3(0, 0, E))).normalized()
+	return Vector3(_sdf_with(p + Vector3(E, 0, 0), with_bumps) - _sdf_with(p - Vector3(E, 0, 0), with_bumps), _sdf_with(p + Vector3(0, E, 0), with_bumps) - _sdf_with(p - Vector3(0, E, 0), with_bumps), _sdf_with(p + Vector3(0, 0, E), with_bumps) - _sdf_with(p - Vector3(0, 0, E), with_bumps)).normalized()
 
 
 func bumps(n: Vector3) -> float:
@@ -72,10 +97,60 @@ func home(n: Vector3) -> Array[Vector3]:
 
 ## Point of the skin for unit direction n, `extra` metres above it.
 func skin(n: Vector3, extra := 0.0) -> Vector3:
+	return _skin(n, extra, true)
+
+
+## The same without the pulled-out bumps: where a bump stands on the body, wherever it is moulded to.
+func skin_plain(n: Vector3, extra := 0.0) -> Vector3:
+	return _skin(n, extra, false)
+
+
+func _skin(n: Vector3, extra: float, with_bumps: bool) -> Vector3:
 	var o := home(n)
 	var t := 0.12
-	for i in STEPS: t = maxf(t - sdf(o[0] + o[1] * t) * 0.92, 0.02)
+	for i in STEPS: t = maxf(t - _sdf_with(o[0] + o[1] * t, with_bumps) * 0.92, 0.02)
 	return o[0] + o[1] * (t + bumps(n) + extra)
+
+
+## Where direction n meets the body without bumps, and the frame there: [point, way out, across (to the right of the way out), towards the tail].
+func root_frame(n: Vector3) -> Array[Vector3]:
+	var p0 := skin_plain(n)
+	var g := _grad_with(p0, false)
+	if g.dot(home(n)[1]) < 0.0:
+		g = -g
+	var z := Vector3(0, 0, 1) - g * g.z
+	z = z.normalized() if z.length() > 0.05 else Vector3.UP
+	return [p0, g, g.cross(z).normalized(), z]
+
+
+## How far body-space point p is from the surface of bump i (mirrored), negative inside it. 1e5 when that bump is off.
+func bump_distance(i: int, p: Vector3) -> float:
+	if bump_a[i].w <= 0.0:
+		return 1e5
+	return _capsule(Vector3(absf(p.x), p.y, p.z), bump_a[i], bump_b[i])
+
+
+## Put the pulled-out bumps (Looks.bumps) on the body as it is now. Centres come from the body without them, so they ride along when it is moulded.
+func set_bumps(list: Array) -> void:
+	for i in MAX_BUMPS:
+		bump_a[i] = Vector4()
+		bump_b[i] = Vector4()
+	for i in mini(list.size(), MAX_BUMPS):
+		var b: Dictionary = list[i]
+		var n: Vector3 = b.n
+		var fr := root_frame(n)
+		var p0: Vector3 = fr[0]
+		var g: Vector3 = fr[1]
+		var x: Vector3 = fr[2]
+		var z: Vector3 = fr[3]
+		var l: Vector2 = b.lean
+		if n.x == 0.0:
+			l.x = 0.0                                         # on the middle line it would grow two
+		var r: float = b.r
+		var tip := p0 + (g + x * l.x + z * l.y).normalized() * float(b.out)
+		var root := p0 - g * (r * 0.3)
+		bump_a[i] = Vector4(root.x, root.y, root.z, r)
+		bump_b[i] = Vector4(tip.x, tip.y, tip.z, r * 0.7)
 
 
 func normal(n: Vector3) -> Vector3:
@@ -115,6 +190,21 @@ func _axis(z: float) -> Vector3:
 ## The form as the sim wants it: long, tall and wide against the resting lump, in whole steps from -2 to 2.
 ## One step is about a fifth bigger. `was` gives a little stickiness, so a step does not flicker while you drag.
 func measure(was := Vector3i.ZERO) -> Vector3i:
+	var size := _sizes()
+	var out := Vector3i.ZERO
+	for k in 3:
+		var s := log(size[k]) / log(1.22)
+		out[k] = was[k] if absf(s - was[k]) < 0.62 else clampi(roundi(s), -2, 2)
+	return out
+
+
+## The same, before it is rounded to whole steps: long, tall, wide in steps of a fifth.
+func steps() -> Vector3:
+	var size := _sizes()
+	return Vector3(log(size[0]) / log(1.22), log(size[1]) / log(1.22), log(size[2]) / log(1.22))
+
+
+func _sizes() -> PackedFloat64Array:
 	var lo := Vector2(9, 9)
 	var hi := Vector2(-9, -9)
 	var a := 0.0
@@ -124,12 +214,7 @@ func measure(was := Vector3i.ZERO) -> Vector3i:
 		hi = hi.max(Vector2(b.x + b.z, b.y + b.z))
 		a += b.z * b.z
 		w += b.z * b.z * b.z * b.w
-	var out := Vector3i.ZERO
-	var size := [(hi.y - lo.y) / 1.28, (hi.x - lo.x) / 1.05, w / a / 0.4976]
-	for k in 3:
-		var s := log(size[k]) / log(1.22)
-		out[k] = was[k] if absf(s - was[k]) < 0.62 else clampi(roundi(s), -2, 2)
-	return out
+	return PackedFloat64Array([(hi.y - lo.y) / 1.28, (hi.x - lo.x) / 1.05, w / a / 0.4976])
 
 
 ## First point where a ray meets the body, or INF. Body space.

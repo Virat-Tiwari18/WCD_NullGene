@@ -8,9 +8,11 @@ Null Gene is a 3D creature game made in Godot 4.8 for the Digis brief, where the
 
 The game opens on its title with one letter missing, drawn as a dashed outline. Click the gap (or press Enter or Space) to put the letter in and begin.
 
-On each island you shape a single species at the nest using a fixed lump of clay. Every part you wear and every step you stretch or widen the body costs clay, and taking a part off gives its clay back. When you press Release, fourteen animals hatch and find their own way to the missing piece on the far side of the island. As they move and look around, unworked pale clay rises into terrain and colour.
+On each island you shape a single species at the nest using a fixed lump of clay. Every part you wear and every step you stretch or widen the body costs clay, and taking a part off gives its clay back. With no clay left you can still mould: what you pull out is taken from the rest of the body. Bumps, horns and tails, and longer or thicker parts, are free and change only the look. When you press Release, fourteen animals hatch and find their own way to the missing piece on the far side of the island. As they move and look around, unworked pale clay rises into terrain and colour.
 
-Seven of the fourteen must arrive to carry the piece home. After a run, the island shows dashed outlines where animals fell, and two short lines say how many made it home, what killed the others, and, after a win, how many you saved by leaving a part off. Winning sets the island piece into a five-piece table and brings home a new part plus extra clay for the next island.
+Seven of the fourteen must arrive to carry the piece home. An animal that falls melts into a low drop of its own clay. After a run, two short lines say how many made it home, what killed the others, and, after a win, how many you saved by leaving a part off. Winning sets the island piece into a five-piece table and brings home a new part plus extra clay for the next island. After a loss, press Reshape and the clay of the fallen rolls back to the nest and into your creature. The shape you give it stays with it from island to island, onto the table and into the ending.
+
+![Six clay species moulded into different shapes: long neck, hump, big belly, thin waist, horns with a snout, and a small tail](docs/captures/26_shaped_six.png)
 
 Each of the five islands also hides a fossil away from the main route, marked by a dashed ring on the ground. To dig it up, put on a part that hurts you there and whistle the herd over (press Whistle, then click the ring). The herd that does it will probably not get home, but you keep what it finds: a new shape for that part. Shapes only change how a part looks. A win brings the whole island to life, so you can see where a fossil is still buried and go back for it.
 
@@ -32,8 +34,12 @@ After the ending, a dashed outline lies beside the table for loose seeds. Click 
 | Creator | Scroll over a part, or Up / Down | Resize the part (small, normal, large) |
 | Creator | Right-click a part or its bead, or C with a bead selected | Change the part's shape, once its fossil is found |
 | Creator | Drag the body | Mould the clay shape |
+| Creator | Shift and drag the body | Pull out a bump, horn or tail (up to six); push it back in to remove it |
+| Creator | Shift and scroll over a bump | Make it fatter or thinner |
+| Creator | Shift and drag a part, or Shift and arrow keys | Make it longer, shorter, thicker or thinner (free) |
+| Creator | Ctrl+Z | Undo |
 | Creator | Scroll over the body, or W / S | Fatten or thin the body ball |
-| Creator | Q / E, A / D, R / F | Select tail or head ball, move along spine, move up or down |
+| Creator | Q / E, A / D, R / F | Step through the four body balls, move along spine, move up or down |
 | Creator | Left / Right | Move keyboard selection across owned beads |
 | Creator | N | Re-roll the species seed (colours, shapes, name) after the first run |
 | Creator | Space, Enter, or click Release | Hatch and release the herd |
@@ -57,7 +63,8 @@ After the ending, a dashed outline lies beside the table for loose seeds. Click 
 
 The theme is not only the puzzle piece at the end of each island. It is the rule of the game:
 
-- **One visual word for missing.** Dashed outlines mark the missing letter in the title, removed body parts, empty beads, fallen animals, buried fossils, missing table pieces, and the round gap at the centre.
+- **One visual word for missing.** Dashed outlines mark the missing letter in the title, removed body parts, empty beads, buried fossils, missing table pieces, and the round gap at the centre.
+- **The same clay all the way.** What falls melts back into clay, rolls home, and becomes the next try. The bare ball at the end is that clay too.
 - **Clay as a zero-sum budget.** Adding a part or stretching the body spends clay that cannot be spent elsewhere.
 - **Each gift is the next trap.** Carrying a piece home rewards a new part that the next island punishes: legs catch wind on island 1, the shell sinks in bog on island 2, eyes draw the stalker on island 3.
 - **Progress by taking away.** Surviving means removing what hurts you, and the ending finishes the idea when a bare ball turns out to be the final missing piece.

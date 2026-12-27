@@ -7,6 +7,7 @@ signal first_death(cause: int, who: int)
 signal died(cause: int, who: int)
 signal finished
 signal lifted
+signal gathered(loud: bool)               # one ball of clay has reached the nest (loud: it may make a sound)
 signal fossil_found(who: int)           # a creature reached the fossil of this island and it was not dug up yet
 
 const HERD_SCALE := 0.9
@@ -14,8 +15,15 @@ const WARM := Color("FFC36B")
 const TICKS_PER_SECOND := 10.0 * 1.6        # playback is a little faster than the sum
 const DIE_TIME := 1.25
 const SLOT_GAP := 1.45
-const DASH := 0.17
-const GAP := 0.12
+const MOUND_R := 0.35                     # a drop of clay where one fell: 0.7 m across at herd scale, 0.11 high
+const MOUND_H := 0.11
+const MOUND_BULGE := 0.010                # the small swelling where it meets the ground
+const MOUND_LIFT := 0.008
+const MOUND_STAIN := 0.25                 # a stain is this much of the height of the drop
+const BALL_R := 0.10                      # the ball of clay that goes home
+const MOUND_RISE := 0.45                  # seconds from flat to full height
+const MOUND_SINK := 0.05                  # the skirt goes this far under the ground, so a slope shows no gap
+const MOUND_BOG := 0.55                   # a bog swallowed it: a lower mound
 
 var rig: CameraRig
 var hud: Hud
@@ -58,11 +66,14 @@ var _goal_node: Node3D
 var _goal_y := 0.0
 var _alive := 14
 var _homed := 0
-var _outline_mesh: ArrayMesh
-var _outline_mm: MultiMeshInstance3D
-var _fallen: Array[Dictionary] = []
-var _outline_yaw := 0.0
-var _all_outlines: Array[MultiMeshInstance3D] = []
+static var _mound_mesh: ArrayMesh
+var _mound_mm: MultiMeshInstance3D
+var _fallen: Array[Dictionary] = []         # every one that fell: {pos, mound (slot in the multimesh or -1 when it fell off), up, yaw, size, high, t}
+var _all_mounds: Array[MultiMeshInstance3D] = []
+var _rising := 0                            # mounds still rising
+var gathering := false                      # the clay of the last run is on its way home
+var _balls: Array[Dictionary] = []
+var _sounds_left := 0
 var _gale_rng := RandomNumberGenerator.new()
 var _slots: Array[Vector2] = []
 var _slot_of := PackedInt32Array()
@@ -78,6 +89,7 @@ var _dig_t := 0.0
 # ---------------------------------------------------------------------------------------------- start and stop
 
 func play(p_isl: Island, p_rec: RunRecord, p_view: IslandView, p_looks: Looks, p_build: Build) -> void:
+	end_gather()
 	stop()
 	isl = p_isl
 	rec = p_rec
@@ -131,9 +143,8 @@ func play(p_isl: Island, p_rec: RunRecord, p_view: IslandView, p_looks: Looks, p
 	_goal_node = island_view.get_node_or_null("Goal") as Node3D
 	if _goal_node:
 		_goal_y = _goal_node.position.y
-	_make_outline()
+	_make_mounds()
 	_make_slots()
-	_outline_yaw = rig.yaw
 	playing = true
 	if hud:
 		hud.running = true
@@ -146,6 +157,7 @@ func play(p_isl: Island, p_rec: RunRecord, p_view: IslandView, p_looks: Looks, p
 
 func stop() -> void:
 	playing = false
+	_finish_mounds()
 	for a in animals:
 		a.queue_free()
 	animals.clear()
@@ -155,18 +167,24 @@ func stop() -> void:
 	if _goal_node and is_instance_valid(_goal_node):
 		_goal_node.position.y = _goal_y
 	_goal_node = null
-	_outline_mm = null
 	if _probe:
 		_probe.queue_free()
 		_probe = null
 
 
-func clear_outlines() -> void:
-	for m in _all_outlines:
+func clear_mounds() -> void:
+	for b in _balls:
+		if b.node != null and is_instance_valid(b.node):
+			(b.node as Node).queue_free()
+	_balls.clear()
+	gathering = false
+	for m in _all_mounds:
 		if is_instance_valid(m):
 			m.queue_free()
-	_all_outlines.clear()
+	_all_mounds.clear()
 	_fallen.clear()
+	_rising = 0
+	_mound_mm = null
 
 
 func frame_island(time := 1.2) -> void:
@@ -201,6 +219,7 @@ func advance(dt: float) -> void:
 	if not playing or rec == null:
 		return
 	_clock += dt
+	_grow_mounds(dt * float(speed_mult))
 	_look_up = maxf(_look_up - dt, 0.0)
 	_dig_t = maxf(_dig_t - dt, 0.0)
 	var slow := 1.0
@@ -720,127 +739,251 @@ func _shine(i: int, t: float) -> void:
 
 # ---------------------------------------------------------------------------------------------- the fallen
 
-func _make_outline() -> void:
-	var hull := _side_hull()
-	_outline_mesh = _dash_mesh(hull)
+## A low soft drop of the species' own clay lies where an animal fell: it went back to clay. One multimesh per run, one slot per animal.
+func _make_mounds() -> void:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = _outline_mesh
+	mm.use_custom_data = true                 # the bend to the ground, see clay_mound.gdshader
+	mm.use_colors = true                      # the tint
+	mm.mesh = mound_mesh()
 	mm.instance_count = Tuning.HERD
 	mm.visible_instance_count = 0
-	_outline_mm = MultiMeshInstance3D.new()
-	_outline_mm.multimesh = mm
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = Color(0.17, 0.17, 0.18, 0.82)
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_outline_mm.material_override = mat
-	_outline_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_outline_mm.custom_aabb = AABB(Vector3(-40, -5, -40), Vector3(80, 20, 80))
-	add_child(_outline_mm)
-	_all_outlines.append(_outline_mm)
+	_mound_mm = MultiMeshInstance3D.new()
+	_mound_mm.multimesh = mm
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://src/creature/shaders/clay_mound.gdshader")
+	mat.set_shader_parameter("tex_clay", load("res://assets/textures/tex_clay.png"))
+	mat.set_shader_parameter("base_colour", looks.base)
+	mat.set_shader_parameter("second_colour", looks.second)
+	mat.set_shader_parameter("pattern", float(looks.pattern) if looks.pattern != 3 else 0.0)
+	_mound_mm.material_override = mat
+	_mound_mm.custom_aabb = AABB(Vector3(-40, -5, -40), Vector3(80, 20, 80))
+	add_child(_mound_mm)
+	_all_mounds.append(_mound_mm)
 	_fallen.clear()
+	_rising = 0
 
 
-## The silhouette of the species from the side, standing on the ground, forward to the right. Metres, already scaled.
-func _side_hull() -> PackedVector2Array:
-	var pts := PackedVector2Array()
-	var f := kit.field
-	var h := kit.height
-	for q: Vector3 in BodyField.icosphere(2)[0]:
-		var p := f.skin(q)
-		pts.append(Vector2(-p.z, p.y + h))
-	for L in kit.legs:
-		var a: Vector3 = L.ankle
-		pts.append(Vector2(-a.z - 0.22, a.y + h - 0.05))
-		pts.append(Vector2(-a.z + 0.22, a.y + h - 0.05))
-		pts.append(Vector2(-a.z, a.y + h + 0.1))
-	for E in kit.eyes:
-		var p: Vector3 = E.pos
-		pts.append(Vector2(-p.z + float(E.r), p.y + h + float(E.r)))
-		pts.append(Vector2(-p.z - float(E.r), p.y + h))
-	for A in kit.ants:
-		var p: Vector3 = A.p2
-		pts.append(Vector2(-p.z, p.y + h + 0.12))
-	for F in kit.fins:
-		var p: Vector3 = (F.at as Vector3) + (F.lay as Vector3) * 0.5
-		pts.append(Vector2(-p.z, p.y + h))
-	for t in kit.spikes:
-		pts.append(Vector2(-t.origin.z, t.origin.y + h + 0.3))
-	if rec.mask & Species.SHELL:
-		var ax := looks.shell_axis
-		var top := f.skin(ax, SpeciesKit.SHELL_LIFT + 0.08)
-		pts.append(Vector2(-top.z, top.y + h))
-	var hull := Geometry2D.convex_hull(pts)
-	var out := PackedVector2Array()
-	for p in hull:
-		out.append(p * HERD_SCALE)
-	return out
+## A drop of clay, 2 * MOUND_R across and MOUND_H high: an ellipsoid cap with a round top, steep soft sides, a rim that is a little wider than the cap
+## (where it meets the ground there is a small bulge), an outline of three gentle lobes, smooth normals, and a skirt that goes under the ground.
+static func mound_mesh() -> ArrayMesh:
+	if _mound_mesh != null:
+		return _mound_mesh
+	const SEG := 48
+	# rings from the top down to the ground: phi is the angle of the cap, 90 degrees is the top
+	var phis: Array[float] = [88.0, 76.0, 64.0, 52.0, 41.0, 31.0, 22.0, 14.0, 8.0, 3.5, 0.0]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(0)
+	st.add_vertex(Vector3(0, MOUND_H, 0))
+	for k in phis.size():
+		var phi := deg_to_rad(phis[k])
+		for i in SEG:
+			var a := TAU * i / SEG
+			var edge := _mound_edge(a)
+			var u := cos(phi)
+			var h := MOUND_H * pow(sin(phi), 0.85)
+			h *= 1.0 + 0.05 * sin(2.0 * a + 1.3) * smoothstep(0.0, 0.5, u)      # the top is one round shape; nothing that depends on the angle at the very middle
+			h += MOUND_BULGE * exp(-pow((phis[k] - 6.0) / 5.0, 2.0))            # the small swelling where it meets the ground
+			var r := MOUND_R * (u + 0.05 * exp(-pow((phis[k] - 3.0) / 5.0, 2.0))) * edge
+			st.add_vertex(Vector3(cos(a) * r, h, sin(a) * r))
+	var last := phis.size()
+	for i in SEG:
+		var a := TAU * i / SEG
+		st.add_vertex(Vector3(cos(a) * MOUND_R * 1.0 * _mound_edge(a), -MOUND_SINK, sin(a) * MOUND_R * 1.0 * _mound_edge(a)))
+	# the centre fan, the rings, then the skirt wall; Godot draws clockwise faces as the front
+	for i in SEG:
+		st.add_index(0)
+		st.add_index(1 + i)
+		st.add_index(1 + (i + 1) % SEG)
+	for k in last:
+		var r0 := 1 + k * SEG
+		var r1 := r0 + SEG
+		for i in SEG:
+			var j := (i + 1) % SEG
+			st.add_index(r0 + i)
+			st.add_index(r1 + i)
+			st.add_index(r0 + j)
+			st.add_index(r0 + j)
+			st.add_index(r1 + i)
+			st.add_index(r1 + j)
+	st.generate_normals()
+	_mound_mesh = st.commit()
+	_mound_mesh.custom_aabb = AABB(Vector3(-0.5, -0.1, -0.5), Vector3(1.0, 0.4, 1.0))
+	return _mound_mesh
 
 
-func _dash_mesh(hull: PackedVector2Array) -> ArrayMesh:
-	var v := PackedVector3Array()
-	var idx := PackedInt32Array()
-	var n := hull.size()
-	var run := 0.0
-	var half := 0.026
-	var period := DASH + GAP
-	for i in n:
-		var a := hull[i]
-		var b := hull[(i + 1) % n]
-		var len := a.distance_to(b)
-		if len < 0.001:
-			continue
-		var dir := (b - a) / len
-		var nrm := Vector2(-dir.y, dir.x) * half
-		var pos := 0.0
-		while pos < len:
-			var ph := fposmod(run + pos, period)
-			if ph < DASH:
-				var e := minf(len, pos + (DASH - ph))
-				var p0 := a + dir * pos
-				var p1 := a + dir * e
-				var base := v.size()
-				v.append(Vector3(p0.x - nrm.x, p0.y - nrm.y, 0.0))
-				v.append(Vector3(p0.x + nrm.x, p0.y + nrm.y, 0.0))
-				v.append(Vector3(p1.x + nrm.x, p1.y + nrm.y, 0.0))
-				v.append(Vector3(p1.x - nrm.x, p1.y - nrm.y, 0.0))
-				idx.append_array([base, base + 1, base + 2, base, base + 2, base + 3])
-				pos = maxf(e, pos + 0.002)
-			else:
-				pos += maxf(period - ph, 0.002)
-		run += len
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = v
-	arrays[Mesh.ARRAY_INDEX] = idx
-	var m := ArrayMesh.new()
-	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	return m
+static func _mound_edge(a: float) -> float:
+	return 1.0 + 0.075 * sin(3.0 * a + 0.7) + 0.035 * sin(5.0 * a + 2.1)
 
 
-func _add_fallen(i: int, a: CreatureView) -> void:
+func _add_fallen(i: int, _a: CreatureView) -> void:
 	var e := rec.end_pos[i]
-	var f := _frame(maxi(rec.end_tick[i] - 1, 0), i)
-	var face := cos(f[2] + rig.yaw)
-	_fallen.append({"pos": Vector3(e.x, island_view.ground(e), e.y), "flip": face < 0.0})
-	_write_outlines()
+	var cause := _cause[i]
+	var d := {"pos": Vector3(e.x, island_view.ground(e), e.y), "mound": -1, "t": 0.0, "stain": 0.0}
+	if cause != RunRecord.Cause.EDGE and _mound_mm != null:
+		var mm := _mound_mm.multimesh
+		var slot := mm.visible_instance_count
+		if slot < mm.instance_count:
+			d["mound"] = slot
+			d["yaw"] = fposmod(float(i) * 2.399, TAU)
+			d["size"] = 0.88 + 0.24 * fposmod(float(i) * 0.618 + 0.17, 1.0)
+			d["high"] = MOUND_BOG if cause == RunRecord.Cause.BOG else 1.0
+			var tint := 0.25 if cause == RunRecord.Cause.GAZE else 1.0      # the body went dark under the gaze, so does what is left
+			mm.set_instance_color(slot, Color(tint, tint, tint, 1.0))
+			mm.visible_instance_count = slot + 1
+			_rising += 1
+			_put_mound(d, 0.0)
+	_fallen.append(d)
 
 
-func _write_outlines() -> void:
-	if _outline_mm == null:
+## Mound `d` at `rise` (0 flat .. 1 full height), and d.stain (0 a drop .. 1 a thin flat stain).
+func _put_mound(d: Dictionary, rise: float) -> void:
+	if _mound_mm == null or int(d.mound) < 0:
 		return
-	var mm := _outline_mm.multimesh
-	var yaw := rig.yaw
-	_outline_yaw = yaw
-	mm.visible_instance_count = mini(_fallen.size(), mm.instance_count)
-	for k in mini(_fallen.size(), mm.instance_count):
-		var d: Dictionary = _fallen[k]
-		var bs := Basis(Vector3.UP, yaw) * Basis.from_scale(Vector3(-1.0 if d.flip else 1.0, 1.0, 1.0))
-		mm.set_instance_transform(k, Transform3D(bs, (d.pos as Vector3) + Vector3(0, 0.04, 0)))
+	var e := rise * rise * (3.0 - 2.0 * rise)
+	var st := float(d.get("stain", 0.0))
+	var s := float(d.size) * (1.0 + 0.10 * st)
+	var h := s * float(d.high) * maxf(e, 0.02) * lerpf(1.0, MOUND_STAIN, st)
+	var bs := Basis(Vector3.UP, float(d.yaw)) * Basis.from_scale(Vector3(s, h, s))
+	d["h"] = h                                  # what the instance was given (a headless run keeps no transforms to read back)
+	var at: Vector3 = d.pos
+	var c := Vector2(at.x, at.z)
+	var g0 := island_view.ground(c)             # the land may still be rising under it
+	at.y = g0
+	d["pos"] = at
+	# the ground round it: a slope and a curve for each way, the vertex shader bends the whole drop to it
+	var l := MOUND_R * s * 0.95
+	var ge := island_view.ground(c + Vector2(l, 0.0))
+	var gw := island_view.ground(c - Vector2(l, 0.0))
+	var gn := island_view.ground(c + Vector2(0.0, l))
+	var gs := island_view.ground(c - Vector2(0.0, l))
+	var custom := Color((ge - gw) / (2.0 * l), (gn - gs) / (2.0 * l), (ge + gw - 2.0 * g0) / (2.0 * l * l), (gn + gs - 2.0 * g0) / (2.0 * l * l))
+	_mound_mm.multimesh.set_instance_transform(int(d.mound), Transform3D(bs, at + Vector3(0, MOUND_LIFT, 0)))
+	_mound_mm.multimesh.set_instance_custom_data(int(d.mound), custom)
 
 
-func _process(_dt: float) -> void:
-	if _outline_mm and not _fallen.is_empty() and absf(angle_difference(_outline_yaw, rig.yaw)) > 0.02:
-		_write_outlines()
+func _grow_mounds(dt: float) -> void:
+	if _rising <= 0 or _mound_mm == null:
+		return
+	for d in _fallen:
+		if int(d.mound) < 0 or float(d.t) >= MOUND_RISE:
+			continue
+		d.t = minf(float(d.t) + dt, MOUND_RISE)
+		_put_mound(d, float(d.t) / MOUND_RISE)
+		if float(d.t) >= MOUND_RISE:
+			_rising -= 1
+
+
+## Every mound at full height: when the playback is left, nothing is stuck halfway.
+func _finish_mounds() -> void:
+	_grow_mounds(MOUND_RISE)
+
+
+func _process(dt: float) -> void:
+	if done and _rising > 0:
+		_grow_mounds(dt)
+
+
+# ---------------------------------------------------------------------------------------------- the clay goes home
+
+## After a lost run, on the way to the creator: every drop of the last run sinks to a thin stain, which stays; a small ball of that clay hops to the nest
+## and is taken in by the creature there. `nest` is in island coordinates, `less`: no balls, the drops just are stains. Driven by gather_step.
+func start_gather(nest: Vector2, less: bool) -> void:
+	end_gather()
+	_sounds_left = 3
+	var k := 0
+	for d in _fallen:
+		if int(d.mound) < 0:
+			continue
+		if less:
+			d["stain"] = 1.0
+			_put_mound(d, 1.0)
+			continue
+		var from := Vector2((d.pos as Vector3).x, (d.pos as Vector3).z)
+		var dist := from.distance_to(nest)
+		var ball := MeshInstance3D.new()
+		var sph := SphereMesh.new()
+		sph.radius = BALL_R
+		sph.height = BALL_R * 2.0
+		sph.radial_segments = 20
+		sph.rings = 10
+		ball.mesh = sph
+		ball.material_override = _ball_material(float(_mound_mm.multimesh.get_instance_color(int(d.mound)).r))
+		ball.visible = false
+		add_child(ball)
+		_balls.append({"d": d, "node": ball, "from": from, "nest": nest, "t": -0.12 - 0.13 * k, "dur": clampf(0.7 + dist * 0.05, 0.7, 1.2), "hops": maxi(2, roundi(dist / 1.1)),
+			"phase": 0.0})
+		k += 1
+	gathering = not _balls.is_empty()
+	if not gathering:
+		end_gather()
+
+
+func _ball_material(tint: float) -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://src/creature/shaders/clay_mound.gdshader")      # not clay_part: that one reads vertex colours, a sphere has none
+	mat.set_shader_parameter("tex_clay", load("res://assets/textures/tex_clay.png"))
+	var c := Color(looks.base.r * tint, looks.base.g * tint, looks.base.b * tint)
+	mat.set_shader_parameter("base_colour", c)
+	mat.set_shader_parameter("second_colour", c)
+	return mat
+
+
+func gather_step(dt: float) -> void:
+	if not gathering:
+		return
+	var open := 0
+	for b in _balls:
+		if b.node == null:
+			continue
+		b.t = float(b.t) + dt
+		var t := float(b.t)
+		var d: Dictionary = b.d
+		if t < 0.0:
+			open += 1
+			continue
+		# the drop it came from sinks into a stain while the ball lifts out of it
+		var sk := smoothstep(0.0, 1.0, clampf(t / 0.55, 0.0, 1.0))
+		if sk != float(d.stain):
+			d["stain"] = sk
+			_put_mound(d, 1.0)
+		var u := clampf(t / float(b.dur), 0.0, 1.0)
+		var node := b.node as MeshInstance3D
+		if u >= 1.0:
+			node.queue_free()
+			b["node"] = null
+			var loud := _sounds_left > 0
+			if loud:
+				_sounds_left -= 1
+			gathered.emit(loud)
+			continue
+		open += 1
+		var from: Vector2 = b.from
+		var nest: Vector2 = b.nest
+		var p := from.lerp(nest, u * u * (3.0 - 2.0 * u) * 0.5 + u * 0.5)           # a little ease at both ends, mostly steady
+		var hop := absf(sin(PI * float(b.hops) * u))
+		var y := island_view.ground(p) + BALL_R + 0.16 * hop * (1.0 - 0.5 * u)
+		var take := smoothstep(0.82, 1.0, u)                                       # taken in: it rises to the creature's middle and shrinks into it
+		y += 0.26 * take
+		node.visible = true
+		var pop := smoothstep(0.0, 0.18, u)
+		var sc := pop * (1.0 - take) + 0.001
+		var squash := 1.0 - 0.18 * (1.0 - hop) * (1.0 - take)                      # flattened a little when it lands
+		node.position = Vector3(p.x, y - BALL_R * (1.0 - squash) * sc, p.y)
+		node.scale = Vector3(sc * (2.0 - squash), sc * squash, sc * (2.0 - squash))
+	if open == 0:
+		end_gather()
+
+
+## Ends it where it stands: the drops are stains at once, the balls gone. Does nothing when there is nothing going on.
+func end_gather() -> void:
+	for b in _balls:
+		if b.node != null and is_instance_valid(b.node):
+			(b.node as Node).queue_free()
+		var d: Dictionary = b.d
+		if float(d.stain) < 1.0:
+			d["stain"] = 1.0
+			_put_mound(d, 1.0)
+	_balls.clear()
+	gathering = false

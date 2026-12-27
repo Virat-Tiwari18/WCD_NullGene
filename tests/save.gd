@@ -55,6 +55,48 @@ func _init() -> void:
 	var h2 := s2.load_game()
 	check(JSON.stringify(Save.to_dict(h2)) == JSON.stringify(Save.to_dict(h)), "a second round trip changes nothing")
 
+	# bumps and parts shaped by hand go through the file and come back the same
+	var shaped := Looks.roll("moss")
+	shaped.bumps.append(Looks.clean_bump(Vector3(0.6, 0.5, -0.4), 0.30, 0.20, Vector2(0.1, -0.2)))
+	shaped.bumps.append(Looks.clean_bump(Vector3(0.0, 1.0, 0.3), 0.45, 0.12, Vector2.ZERO))
+	shaped.part_long[1] = 1.4
+	shaped.part_wide[3] = 0.7
+	var gs := Game.new()
+	gs.island = 0
+	gs.remember(Build.of(3), shaped, shaped.places(), [], 5)
+	check(s.write(gs), "a species with bumps and hand-shaped parts is written")
+	var hs := s.load_game()
+	var back := Looks.roll("moss")
+	back.apply_places(hs.last[0].places)
+	check(back.bumps.size() == 2 and (back.bumps[0].n as Vector3).is_equal_approx(shaped.bumps[0].n) and is_equal_approx(float(back.bumps[0].out), 0.30) and is_equal_approx(float(back.bumps[1].r), 0.12) and (back.bumps[0].lean as Vector2).is_equal_approx(Vector2(0.1, -0.2)), "round trip: the bumps")
+	check(is_equal_approx(back.part_long[1], 1.4) and is_equal_approx(back.part_wide[3], 0.7) and is_equal_approx(back.part_long[0], 1.0), "round trip: the parts shaped by hand")
+	check(hs.made[0].places.bumps.size() == 2 and hs.made[0].places.long.size() == 6, "and in the species list")
+	var s3 := Save.new(PATH)
+	s3.write(hs)
+	check(JSON.stringify(Save.to_dict(s3.load_game())) == JSON.stringify(Save.to_dict(hs)), "a second round trip changes nothing, bumps and all")
+	# an old file has none of the keys: it loads as before
+	put(JSON.stringify({"done": 0, "last": {"0": {"key": "3 000000 0,0,0", "places": {"eyes": [0.5, 0.5, -0.7]}}}}))
+	var old := s.load_game()
+	var bare := Looks.roll("moss")
+	bare.apply_places(old.last[0].places)
+	check(bare.bumps.is_empty() and bare.part_long == PackedFloat32Array([1, 1, 1, 1, 1, 1]) and bare.part_wide == PackedFloat32Array([1, 1, 1, 1, 1, 1]), "an old file without them: no bumps, parts as rolled")
+	# rubbish
+	var seven: Array = []
+	for k in 7:
+		seven.append([0.5, 0.5, 0.1, 0.2, 0.15, 0.0, 0.0])
+	put(JSON.stringify({"done": 0, "last": {
+		"0": {"key": "3 000000 0,0,0", "places": {"bumps": [[0, 1, 0, 9, 9, 9, 9], ["a"], [1, 2, 3], "x", [0, 0, 0, 1, 1, 0, 0], [1, 0, 0, 0.2, 0.15, 0, 0]], "long": [0, 1, 2, 3, 4, 99], "wide": "no"}},
+		"1": {"key": "3 000000 0,0,0", "places": {"bumps": seven, "long": [1, 1, 1], "wide": [1, 1, 1, 1, 1, "a"]}},
+		"2": {"key": "3 000000 0,0,0", "places": {"bumps": "many", "long": {"a": 1}, "wide": 7}}}}))
+	var rub := s.load_game()
+	var p0: Dictionary = rub.last[0].places
+	var l0 := Looks.new()
+	l0.apply_places(p0)
+	check(l0.bumps.size() == 2 and float(l0.bumps[0].out) == Looks.BUMP_OUT_MAX and float(l0.bumps[0].r) == Looks.BUMP_R_MAX and (l0.bumps[0].lean as Vector2).length() <= Looks.LEAN_MAX + 1e-6, "rubbish: the good bumps stay, numbers are put in range (%d bumps)" % l0.bumps.size())
+	check(l0.part_long == PackedFloat32Array([0.6, 1.0, 1.6, 1.6, 1.6, 1.6]) and l0.part_wide == PackedFloat32Array([1, 1, 1, 1, 1, 1]), "rubbish: part lengths are clamped, a wide that is no list is dropped")
+	check((rub.last[1].places.bumps as Array).is_empty() and rub.last[1].places.long == [1.0, 1.0, 1.0, 1.0, 1.0, 1.0] and rub.last[1].places.wide == [1.0, 1.0, 1.0, 1.0, 1.0, 1.0], "rubbish: seven bumps, three lengths, a letter: all dropped")
+	check((rub.last[2].places.bumps as Array).is_empty() and rub.last[2].places.long.size() == 6 and rub.last[2].places.wide.size() == 6, "rubbish: wrong types are dropped")
+
 	# broken JSON
 	put("{this is not json")
 	check(s.load_game() == null and not FileAccess.file_exists(PATH) and FileAccess.file_exists("user://test_save.broken"), "broken JSON: moved to .broken, nothing loaded")
