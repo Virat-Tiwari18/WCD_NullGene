@@ -169,8 +169,8 @@ After island 5 is placed into the studio table, there are no dashed piece gaps l
 
 A few planned ideas were cut or left rough to keep the game finished and reliable:
 
-- **Dropped features:** placing a pre-release heading flag, fossils as collectible gameplay pickups (fossils exist in the core generator and balance proof, but are not shown or collected in the playable UI), the specimen shelf, loose-seed custom islands, the clay roll-in animation on arrival, and the footstep sound effect (`sfx_step` is listed in rate limits in `sfx.gd` but never triggered).
+- **Dropped features:** placing a pre-release heading flag, fossils as collectible gameplay pickups (fossils exist in the core generator and balance proof, but are not shown or collected in the playable UI), the specimen shelf, loose-seed custom islands, and the clay roll-in animation on arrival.
 - **Audio review:** all sound effects and music were generated with local AI models and wired in, but have not yet been audited by ear.
-- **Visual rough edges:** the top-left `Seed` label can overlap the stalker on some camera angles, and arriving animals on island 1 tend to queue near the missing piece.
+- **Visual rough edges:** arriving animals on island 1 tend to queue near the missing piece.
 - **Island 5 single-part feedback:** island 5's starter needs two parts removed (shell and spikes) to comfortably clear. Removing only the blamed part (shell) lifts survival from 2 to 4 of 14 rather than winning outright, so the player has to take the hint one step further.
 - **Platform:** Windows Forward Plus build only (no web export).

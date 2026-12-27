@@ -20,6 +20,8 @@ var font: Font
 var font_medium: Font
 
 # what is shown
+const HALO := Color("#E7E3DB")          # paper round the letters: unseen on the backdrop, keeps them readable over land
+const HALO_W := 8
 var seed_text := ""
 var species_name := ""
 var show_creator := false
@@ -187,11 +189,13 @@ func _process(delta: float) -> void:
 
 
 func _text(s: String, pos: Vector2, size: int, col := TEXT, medium := false, align := HORIZONTAL_ALIGNMENT_LEFT, width := -1.0) -> void:
+	draw_string_outline(font_medium if medium else font, pos, s, align, width, size, HALO_W, Color(HALO, col.a * 0.8))
 	draw_string(font_medium if medium else font, pos, s, align, width, size, col)
 
 
 func _centred(s: String, y: float, size: int, col := TEXT, medium := false) -> void:
 	var sz := _size()
+	draw_string_outline(font_medium if medium else font, Vector2(0.0, y), s, HORIZONTAL_ALIGNMENT_CENTER, sz.x, size, HALO_W, Color(HALO, col.a * 0.8))
 	draw_string(font_medium if medium else font, Vector2(0.0, y), s, HORIZONTAL_ALIGNMENT_CENTER, sz.x, size, col)
 
 

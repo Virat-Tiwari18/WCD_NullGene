@@ -53,7 +53,7 @@ func _ready() -> void:
 	key.directional_shadow_max_distance = 140.0
 	key.rotation_degrees = Vector3(-46.0, -78.0, 0.0)  # from the upper left; shadows fall to the right and a little back
 	add_child(key)
-	RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_HIGH)
+	RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_ULTRA)
 
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(400.0, 400.0)

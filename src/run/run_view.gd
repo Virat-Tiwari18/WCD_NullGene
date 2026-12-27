@@ -45,6 +45,8 @@ var _slow := 0.0
 var _slow_cause := {}
 var _reveal_t := 0.0
 var _cam_t := 0.0
+var _near_stalker := false
+var _beat := PackedInt32Array()          # last footfall counted, per animal
 var _clock := 0.0
 var _end_hold := 0.0
 var _lift_at := -1
@@ -86,6 +88,7 @@ func play(p_isl: Island, p_rec: RunRecord, p_view: IslandView, p_looks: Looks, p
 	_slow_cause = {}
 	_reveal_t = 0.0
 	_cam_t = 0.0
+	_near_stalker = false
 	_end_hold = 0.0
 	_lift_at = rec.lifted_at()
 	_lift_t = -1.0
@@ -100,6 +103,7 @@ func play(p_isl: Island, p_rec: RunRecord, p_view: IslandView, p_looks: Looks, p
 	_shine_gene.fill(-2)
 	_prev.resize(Tuning.HERD)
 	_head.resize(Tuning.HERD)
+	_beat.resize(Tuning.HERD)
 	_appear.resize(Tuning.HERD)
 	_appear.fill(-1.0)
 	_gone.resize(Tuning.HERD)
@@ -310,6 +314,11 @@ func advance(dt: float) -> void:
 			a.look_at_point(rig.camera.global_position)
 		a.pose({"dt": maxf(dt, 0.001), "time": _clock, "moved": moved_b, "speed": moved_b / maxf(dt, 0.001), "state": pose_state, "sink": sink, "wind": wnow,
 			"ground": Callable(island_view, "ground"), "axis": (a.global_transform.basis.inverse() * wind_axis).normalized(), "death": death})
+		if not dead and moved_b > 0.0 and rec.mask & Species.LEGS != 0 and pose_state == RunRecord.State.WALK:
+			var beat := int(a.phase * 2.0)
+			if beat != _beat[i]:
+				_beat[i] = beat
+				Sfx.play_varied("sfx_step", -14.0)       # Sfx keeps it to six a second for the whole herd
 		if do_reveal and not dead and st != RunRecord.State.WAIT:
 			island_view.reveal(pos, 7.0 if eyes else 1.8)
 			if ants:
@@ -336,7 +345,8 @@ func advance(dt: float) -> void:
 		for i in animals.size():
 			if _gone[i] == 0 and animals[i].visible and _dead_t[i] < 0.0:
 				spread = maxf(spread, animals[i].position.distance_to(centre))
-		rig.frame(centre + Vector3(0, 0.3, 0), clampf(spread * 2.6 + 12.0, 20.0, 36.0), island_view.best_yaw(), 34.0, 0.9)
+		if not _frame_with_stalker():
+			rig.frame(centre + Vector3(0, 0.3, 0), clampf(spread * 2.6 + 12.0, 20.0, 36.0), island_view.best_yaw(), 34.0, 0.9)
 
 	# the end
 	if tick_f >= last:
@@ -348,6 +358,42 @@ func advance(dt: float) -> void:
 			_end_hold += dt
 			if _end_hold > (0.4 if reduced_motion else 1.6) or speed_mult > 1:
 				_finish()
+
+
+## Near the stalker the camera takes in its eye as well as the herd, so the player sees who is looking at whom.
+func _frame_with_stalker() -> bool:
+	if not isl.watcher:
+		return false
+	var pts := PackedVector3Array()
+	var nearest := INF
+	for i in animals.size():
+		if _gone[i] == 0 and animals[i].visible and _dead_t[i] < 0.0:
+			var p := animals[i].position
+			pts.append(p)
+			nearest = minf(nearest, Vector2(p.x, p.z).distance_to(isl.stalker))
+	_near_stalker = nearest < Island.GAZE_RANGE + (4.0 if _near_stalker else 1.0)
+	if not _near_stalker or pts.is_empty():
+		return false
+	var foot := Vector3(isl.stalker.x, island_view.ground(isl.stalker), isl.stalker.y)
+	pts.append(foot)
+	pts.append(foot + Vector3(0, IslandStalker.EYE.y + IslandStalker.EYE_R * 1.8, 0))
+	var yaw := deg_to_rad(island_view.best_yaw())
+	var pitch := deg_to_rad(34.0)
+	var side := Vector3(cos(yaw), 0.0, -sin(yaw))
+	var toward := Vector3(cos(pitch) * sin(yaw), sin(pitch), cos(pitch) * cos(yaw))
+	var up := toward.cross(side)
+	var lo := Vector2(INF, INF)
+	var hi := -lo
+	var depth := 0.0
+	for p in pts:
+		var q := Vector2(p.dot(side), p.dot(up))
+		lo = lo.min(q)
+		hi = hi.max(q)
+		depth += p.dot(toward) / pts.size()
+	var mid := (lo + hi) * 0.5
+	var span := hi - lo
+	rig.frame(side * mid.x + up * mid.y + toward * depth, clampf(maxf(span.x, span.y * 16.0 / 9.0) * 1.3 + 4.0, 22.0, 50.0), island_view.best_yaw(), 34.0, 0.9)
+	return true
 
 
 # ---------------------------------------------------------------------------------------------- the piece, and the herd round it

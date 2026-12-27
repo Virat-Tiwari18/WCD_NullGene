@@ -251,7 +251,7 @@ func _game() -> void:
 	await wait(0.5)
 	await start_run(2)
 	var lock := first_event(RunRecord.Ev.LOCK)
-	await play_to(float(lock) + 4.0 if lock >= 0 else main.rec.ticks * 0.4, 1.6)
+	await play_to(float(lock) + 8.0 if lock >= 0 else main.rec.ticks * 0.4, 1.6)
 	await snap("11_stalker_lock")
 	main.time_scale = 1.0
 	main.go(Main.S.TABLE)
