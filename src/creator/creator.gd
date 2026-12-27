@@ -1,0 +1,987 @@
+class_name Creator
+extends Node3D
+## The creator: the heart of the game as a toy. One animal stands in the nest; the mouse pulls its parts off, presses them on,
+## slides them over the skin, makes them bigger or smaller and moulds the body like clay. Everything costs clay.
+## It decides nothing about the island: it hands a Build, a Looks and the places of the parts to whoever listens to `released`.
+
+signal changed(build: Build)
+signal released(build: Build, looks: Looks, places: Dictionary)
+signal asked_leave
+
+const WARM := Color("FFC36B")
+const NAMES: Array[String] = ["Eyes", "Legs", "Shell", "Fins", "Spikes", "Antennae"]
+const DRAG_PX := 6.0
+const NO_CLAY := "No clay left. Take something off first."
+const HEAP: Array[Vector3] = [
+	Vector3(0, 0, 0), Vector3(0.27, 0, 0), Vector3(-0.27, 0, 0), Vector3(0.13, 0, 0.24), Vector3(-0.13, 0, 0.24), Vector3(0.13, 0, -0.24), Vector3(-0.13, 0, -0.24),
+	Vector3(0.0, 1, 0.14), Vector3(0.14, 1, -0.07), Vector3(-0.14, 1, -0.07), Vector3(0.0, 1, -0.2), Vector3(0.0, 1, 0.3),
+	Vector3(0.05, 2, 0.0), Vector3(-0.06, 2, 0.08)]
+
+var rig: CameraRig
+var hud: Hud
+var view: CreatureView
+var looks: Looks
+var build: Build
+var tuning := Tuning.new()
+var ground := Callable()                 # Callable(Vector2) -> float
+var cap := 5                             # clay for this island
+var owned := 0                           # parts the player has
+var taken := 0                           # parts the island has taken
+var active := false
+var simple := false                      # first start: only Release
+var base := Vector3.ZERO                 # where the nest is
+var cam_yaw := 0.0                       # degrees
+var focus_gene := -1                     # after a loss: the creature looks at this part until the first input
+var hint_text := ""
+var last_hint := ""
+
+var _want: Array[Vector4] = []
+var _drawn: Array[Vector4] = []
+var _vel: Array[Vector4] = []
+var _form_ok: Array[Vector4] = []
+var _moulding := false
+var _form_settle := 0.0
+var _anims: Array[Dictionary] = []
+var _drag := {}
+var _time := 0.0
+var _heap: Array[MeshInstance3D] = []
+var _heap_k: Array[float] = []
+var _heap_root: Node3D
+var _heap_shake := 0.0
+var _ghost_t := 0.0
+var _ghost_dirty := true
+var _msg := ""
+var _msg_t := 0.0
+var _hover_gene := -1
+var _kb_bead := -1
+var _hint_hold := 0.0
+var _mouse := Vector2(960, 540)
+var _glow_gene := -1
+
+
+func _ready() -> void:
+	set_process(false)
+
+
+# ---------------------------------------------------------------------------------------------- opening
+
+## Put a species in the nest. `balls` is the moulded form (4 Vector4) or empty for the resting lump.
+func open(p_build: Build, p_looks: Looks, p_owned: int, p_taken: int, p_cap: int, nest: Vector3, p_ground: Callable, p_yaw_deg: float, balls: Array = [], first := false) -> void:
+	close()
+	build = p_build.copy()
+	looks = p_looks
+	owned = p_owned
+	taken = p_taken
+	cap = p_cap
+	base = nest
+	ground = p_ground
+	cam_yaw = p_yaw_deg
+	simple = first
+	focus_gene = -1
+	_want.clear()
+	for b in (balls if balls.size() == 4 else BodyField.REST):
+		_want.append(b)
+	_make_view()
+	_make_heap()
+	active = true
+	if hud:
+		hud.body_cover = Callable(self, "_over_body")
+	set_process(true)
+	_ghost_dirty = true
+	_sync_hud()
+	frame_camera(0.0)
+
+
+func close() -> void:
+	active = false
+	set_process(false)
+	_anims.clear()
+	_drag = {}
+	if view:
+		view.queue_free()
+		view = null
+	if _heap_root:
+		_heap_root.queue_free()
+		_heap_root = null
+	_heap.clear()
+	if hud:
+		hud.ghosts = []
+		hud.hint = ""
+		hud.hint_bead = -1
+		hud.show_creator = false
+
+
+func _make_view() -> void:
+	if view:
+		view.queue_free()
+	view = CreatureView.new()
+	add_child(view)
+	view.setup(build, looks, CreatureView.Detail.STAR)
+	var rgt := Vector3(cos(deg_to_rad(cam_yaw)), 0.0, -sin(deg_to_rad(cam_yaw)))
+	var spot := base - rgt * 0.5
+	view.position = Vector3(spot.x, _ground_at(spot), spot.z)
+	view.rotation.y = deg_to_rad(cam_yaw) + PI + 0.62
+	view.kicked.connect(_on_kicked)
+	_drawn = _want.duplicate()
+	_vel.clear()
+	for i in 4:
+		_vel.append(Vector4.ZERO)
+	_form_ok = _want.duplicate()
+	if not _is_rest(_want):
+		view.set_form(_drawn)
+	view.set_worn(build.mask, true)
+	view.shown = build.mask
+
+
+func _is_rest(b: Array) -> bool:
+	for i in 4:
+		if (b[i] as Vector4) != BodyField.REST[i]:
+			return false
+	return true
+
+
+func _ground_at(p: Vector3) -> float:
+	if ground.is_valid():
+		return float(ground.call(Vector2(p.x, p.z)))
+	return p.y
+
+
+func _make_heap() -> void:
+	_heap_root = Node3D.new()
+	add_child(_heap_root)
+	var right := Vector3(cos(deg_to_rad(cam_yaw)), 0.0, -sin(deg_to_rad(cam_yaw)))
+	var toward := Vector3(sin(deg_to_rad(cam_yaw)), 0.0, cos(deg_to_rad(cam_yaw)))
+	var c := base + right * 0.75 - toward * 0.55
+	var gy := _ground_at(c)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.90, 0.87, 0.82)
+	mat.roughness = 1.0
+	var mesh := SphereMesh.new()
+	mesh.radius = 0.13
+	mesh.height = 0.26
+	mesh.radial_segments = 20
+	mesh.rings = 10
+	_heap.clear()
+	_heap_k.clear()
+	for i in HEAP.size():
+		var m := MeshInstance3D.new()
+		m.mesh = mesh
+		m.material_override = mat
+		var o := HEAP[i]
+		m.position = Vector3(c.x + o.x * cos(0.6) - o.z * sin(0.6), gy + 0.12 + o.y * 0.2, c.z + o.x * sin(0.6) + o.z * cos(0.6))
+		_heap_root.add_child(m)
+		_heap.append(m)
+		_heap_k.append(1.0 if i < clay_left() else 0.0)
+		m.scale = Vector3.ONE * _heap_k[i]
+		m.visible = _heap_k[i] > 0.01
+
+
+func frame_camera(time := 0.8) -> void:
+	if rig == null:
+		return
+	var right := Vector3(cos(deg_to_rad(cam_yaw)), 0.0, -sin(deg_to_rad(cam_yaw)))
+	var centre := Vector3(base.x, _ground_at(base) + 0.6, base.z) + right * 0.1
+	rig.frame(centre, 5.6, cam_yaw, 27.0, time)
+
+
+# ---------------------------------------------------------------------------------------------- numbers
+
+func clay_used() -> int:
+	return build.clay()
+
+
+func clay_left() -> int:
+	return cap - build.clay() if build else cap
+
+
+func worn(g: int) -> bool:
+	return build.mask & (1 << g) != 0
+
+
+func can_wear(g: int) -> bool:
+	return owned & (1 << g) != 0 and taken & (1 << g) == 0
+
+
+func species(b: Build = null) -> Species:
+	return (b if b else build).species(tuning)
+
+
+func _with(g: int, on: bool) -> Build:
+	var b := build.copy()
+	if on:
+		b.mask |= 1 << g
+		b.size[g] = 0
+	else:
+		b.mask &= ~(1 << g)
+		b.size[g] = 0
+	return b
+
+
+func busy(g: int) -> bool:
+	for a in _anims:
+		if int(a.gene) == g:
+			return true
+	return false
+
+
+func any_busy() -> bool:
+	return not _anims.is_empty()
+
+
+func balls_flat() -> Array:
+	var out: Array = []
+	for b in _want:
+		out.append_array([b.x, b.y, b.z, b.w])
+	return out
+
+
+func places() -> Dictionary:
+	return looks.places()
+
+
+## The part change as one line: "Legs: slower, catches less wind, gives back 3 clay".
+func part_hint(g: int, on: bool) -> String:
+	if on and clay_left() < Tuning.CLAY[g]:
+		return NO_CLAY
+	var now := species()
+	var after := species(_with(g, on))
+	var change := Traits.change(now, after, tuning)
+	var n := Tuning.CLAY[g] + (build.size[g] if worn(g) else 0)
+	var cost := ("gives back %d clay" % n) if not on else ("%d clay" % n)
+	return "%s: %s, %s" % [NAMES[g], change, cost] if change != "" else "%s: %s" % [NAMES[g], cost]
+
+
+# ---------------------------------------------------------------------------------------------- changing the build
+
+func toggle(g: int) -> bool:
+	if simple or not active or not can_wear(g) or busy(g):
+		return false
+	if worn(g):
+		pull(g)
+		return true
+	return press(g)
+
+
+func pull(g: int) -> void:
+	if not worn(g) or busy(g):
+		return
+	build.mask &= ~(1 << g)
+	build.size[g] = 0
+	view.build.mask = build.mask
+	view.build.size[g] = 0
+	view.set_worn(build.mask, false)
+	var a := {"gene": g, "kind": "out", "t": 0.0, "slots": _slots(g)}
+	for s: int in a.slots:
+		view.joint_slot(s).take(true)
+	_anims.append(a)
+	_after_change()
+
+
+func press(g: int) -> bool:
+	if worn(g) or busy(g) or not can_wear(g):
+		return false
+	if clay_left() < Tuning.CLAY[g]:
+		_say(NO_CLAY)
+		_heap_shake = 0.35
+		return false
+	build.mask |= 1 << g
+	build.size[g] = 0
+	view.build.mask = build.mask
+	view.build.size[g] = 0
+	view.gscale[g] = 1.0
+	view.set_worn(build.mask, true)
+	var a := {"gene": g, "kind": "in", "t": 0.0, "slots": _slots(g)}
+	for s: int in a.slots:
+		var j := view.joint_slot(s)
+		j.take(false)
+		view.away[s] = j.out * 0.6
+	if g == CreatureView.SPIKES:
+		view.set_spike_amount(0.0)
+	elif g == CreatureView.SHELL:
+		view.set_shell_amount(0.0)
+	_anims.append(a)
+	_after_change()
+	return true
+
+
+func resize(g: int, dir: int) -> bool:
+	if simple or not worn(g) or busy(g):
+		return false
+	var ns := clampi(build.size[g] + dir, -1, 1)
+	if ns == build.size[g]:
+		return false
+	if dir > 0 and clay_left() < 1:
+		_say(NO_CLAY)
+		_heap_shake = 0.35
+		return false
+	var before := species()
+	build.size[g] = ns
+	view.build.size[g] = ns
+	view.refresh()
+	_say("%s: %s, %d clay" % [NAMES[g], _or(Traits.change(before, species(), tuning), "no change"), Tuning.CLAY[g] + ns])
+	_after_change()
+	return true
+
+
+func _or(a: String, b: String) -> String:
+	return a if a != "" else b
+
+
+func _slots(g: int) -> Array[int]:
+	var out: Array[int] = []
+	for s in view.slots_of(g):
+		if g == CreatureView.EYES and s - 8 >= view.kit.eyes.size():
+			continue
+		out.append(s)
+	return out
+
+
+func _after_change() -> void:
+	_ghost_dirty = true
+	_sync_heap()
+	_sync_hud()
+	changed.emit(build)
+
+
+func release() -> void:
+	if not active or any_busy():
+		return
+	var b := build.copy()
+	released.emit(Build.of(b.mask, b.form, b.size), looks, looks.places())
+
+
+## A new species seed: same build, new colours, shapes and name.
+func reroll(text: String) -> void:
+	if not active or any_busy():
+		return
+	looks = Looks.roll(text)
+	_make_view()
+	_ghost_dirty = true
+	_sync_hud()
+
+
+# ---------------------------------------------------------------------------------------------- moulding
+
+func _body_basis_inv() -> Basis:
+	return view.body.global_transform.affine_inverse().basis
+
+
+func mould(ball: int, d: Vector3, sym := true) -> void:
+	var cand := _want.duplicate()
+	var b := (cand[ball] as Vector4)
+	var hx := 1.0
+	b.x += d.y * 0.9
+	b.y += d.z * 0.9
+	b.w += d.x * hx * 0.6 / maxf(b.z, 0.1)
+	cand[ball] = b
+	for k in [ball - 1, ball + 1]:
+		if k >= 0 and k < 4:
+			var nb := (cand[k] as Vector4)
+			nb.x += d.y * 0.9 * 0.35
+			nb.y += d.z * 0.9 * 0.35
+			cand[k] = nb
+	_set_wanted(cand)
+
+
+func fatten(ball: int, steps: float) -> void:
+	var cand := _want.duplicate()
+	var b := (cand[ball] as Vector4)
+	b.z *= pow(1.06, steps)
+	cand[ball] = b
+	_set_wanted(cand)
+
+
+## Limits, then the clay check. If it costs too much only a quarter of the way is taken.
+func _set_wanted(cand: Array) -> void:
+	_limit(cand)
+	var form := _measure(cand)
+	var cost := _cost_of(form)
+	if cost > cap and cost > _cost_of(build.form):
+		for i in 4:
+			cand[i] = (_form_ok[i] as Vector4).lerp(cand[i], 0.25)
+		_limit(cand)
+		form = _measure(cand)
+		if _cost_of(form) > cap and _cost_of(form) > _cost_of(build.form):
+			for i in 4:
+				cand[i] = _form_ok[i]
+			form = build.form
+		_say(NO_CLAY)
+		_heap_shake = 0.35
+	_want.assign(cand)
+	_moulding = true
+	if form != build.form:
+		var before := species()
+		var clay_before := build.clay()
+		build.form = form
+		view.build.form = form
+		if build.clay() != clay_before:
+			var n := absi(build.clay() - clay_before)
+			var verb := "%d clay" % n if build.clay() > clay_before else "gives back %d clay" % n
+			var ch := Traits.change(before, species(), tuning)
+			_say("%s, %s" % [ch, verb] if ch != "" else verb)
+		_form_ok = _want.duplicate()
+		Sfx.play("sfx_press", 1.0, -14.0)
+		_sync_heap()
+		_after_change()
+	else:
+		_form_ok = _want.duplicate() if _cost_of(form) <= cap else _form_ok
+
+
+func _cost_of(form: Vector3i) -> int:
+	var b := build.copy()
+	b.form = form
+	return b.clay()
+
+
+func _measure(cand: Array) -> Vector3i:
+	var f := BodyField.new()
+	f.ball.assign(cand)
+	return f.measure(build.form)
+
+
+func _limit(cand: Array) -> void:
+	for i in 4:
+		var b := cand[i] as Vector4
+		b.z = clampf(b.z, 0.13, 0.75)
+		b.w = clampf(b.w, 0.6, 2.0)
+		b.x = clampf(b.x, -1.2, 1.4)
+		cand[i] = b
+	# order along the spine: each ball further forward (smaller y) than the one behind it
+	for i in range(1, 4):
+		var a := cand[i - 1] as Vector4
+		var b := cand[i] as Vector4
+		b.y = minf(b.y, a.y - 0.03)
+		cand[i] = b
+	# neighbours stay close enough to be one lump
+	for i in range(1, 4):
+		var a := cand[i - 1] as Vector4
+		var b := cand[i] as Vector4
+		var reach := 1.15 * (a.z + b.z)
+		var dv := Vector2(b.x - a.x, b.y - a.y)
+		if dv.length() > reach:
+			dv = dv.normalized() * reach
+			b.x = a.x + dv.x
+			b.y = minf(a.y + dv.y, a.y - 0.03)
+			cand[i] = b
+	# stay over the nest
+	var wsum := 0.0
+	var mean := 0.0
+	for i in 4:
+		var b := cand[i] as Vector4
+		var w := b.z * b.z * b.z
+		wsum += w
+		mean += b.y * w
+	mean /= wsum
+	for i in 4:
+		var b := cand[i] as Vector4
+		b.y -= mean
+		cand[i] = b
+
+
+# ---------------------------------------------------------------------------------------------- frame
+
+func _process(delta: float) -> void:
+	step(delta)
+
+
+## One frame of the creator. Tests call it directly to let animations finish.
+func step(delta: float) -> void:
+	if not active or view == null:
+		return
+	var dt := minf(delta, 0.05)
+	_time += dt
+	# the spring that gives clay its feel
+	if _moulding:
+		var still := true
+		for i in 4:
+			var a := (_want[i] - _drawn[i]) * 220.0 - _vel[i] * 20.0
+			_vel[i] += a * dt
+			_drawn[i] += _vel[i] * dt
+			if (_want[i] - _drawn[i]).length() > 0.002 or _vel[i].length() > 0.02:
+				still = false
+		if still:
+			_drawn = _want.duplicate()
+			_moulding = false
+			view.set_form(_drawn, true)
+			_ghost_dirty = true
+		else:
+			view.set_form(_drawn, false)
+			_form_settle = 0.0
+			_ghost_dirty = true
+	_run_anims(dt)
+	# the creature looks at the cursor, or at what it is missing
+	_look()
+	view.pose({"dt": dt, "time": _time, "state": RunRecord.State.WAIT})
+	_update_heap(dt)
+	_update_hud(delta)
+
+
+func _look() -> void:
+	var cam := rig.camera
+	if focus_gene >= 0:
+		view.look_at_point(view.body.global_transform * _focus_point(focus_gene))
+		return
+	var o := cam.project_ray_origin(_mouse)
+	var d := cam.project_ray_normal(_mouse)
+	view.look_at_point(o + d * o.distance_to(view.global_position))
+
+
+func _focus_point(g: int) -> Vector3:
+	var k := view.kit
+	match g:
+		CreatureView.LEGS: return (k.legs[0].ankle as Vector3) + Vector3(0, 0.1, 0)
+		CreatureView.EYES: return k.eyes[0].pos
+		CreatureView.FINS: return k.fins[0].at
+		CreatureView.ANTENNAE: return k.ants[0].p2
+		CreatureView.SHELL: return k.field.skin(looks.shell_axis)
+		CreatureView.SPIKES: return k.spikes[0].origin if not k.spikes.is_empty() else Vector3.ZERO
+	return Vector3.ZERO
+
+
+func _run_anims(dt: float) -> void:
+	var done: Array[Dictionary] = []
+	for a in _anims:
+		a.t += dt
+		var g: int = a.gene
+		var slots: Array = a.slots
+		match String(a.kind):
+			"out":
+				if g == CreatureView.SPIKES:
+					var u := clampf(a.t / 0.3, 0.0, 1.0)
+					view.set_spike_amount(1.0 - u)
+					if u >= 1.0:
+						view.shown = build.mask
+						view.set_spike_amount(1.0)
+						done.append(a)
+				elif g == CreatureView.SHELL:
+					var u := clampf(a.t / 0.32, 0.0, 1.0)
+					view.set_shell_amount(1.0 - u)
+					if u >= 1.0:
+						view.shown = build.mask
+						view.set_shell_amount(1.0)
+						done.append(a)
+				elif a.t < 0.35:
+					var u: float = a.t / 0.35
+					for s: int in slots:
+						view.away[s] = view.joint_slot(s).out * 0.65 * u * u
+				else:
+					if not a.has("start"):
+						a["start"] = {}
+						a["target"] = {}
+						for s: int in slots:
+							a.start[s] = view.away[s]
+							a.target[s] = _bead_away(g, s)
+					var u := clampf((a.t - 0.35) / 0.4, 0.0, 1.0)
+					var e := u * u * (3.0 - 2.0 * u)
+					for s: int in slots:
+						view.away[s] = (a.start[s] as Vector3).lerp(a.target[s], e) + Vector3.UP * sin(PI * u) * 0.35
+					view.gscale[g] = 1.0 - u * u
+					if u >= 1.0:
+						for s: int in slots:
+							view.joint_slot(s).let_go(false)
+							view.away[s] = Vector3.ZERO
+						view.shown = build.mask
+						view.gscale[g] = 1.0
+						done.append(a)
+			"in":
+				if g == CreatureView.SPIKES:
+					var u := clampf(a.t / 0.4, 0.0, 1.0)
+					view.set_spike_amount(u)
+					if u >= 1.0:
+						done.append(a)
+				elif g == CreatureView.SHELL:
+					var u := clampf(a.t / 0.45, 0.0, 1.0)
+					view.set_shell_amount(u * u * (3.0 - 2.0 * u))
+					if u >= 1.0:
+						view.set_shell_amount(1.0)
+						done.append(a)
+				else:
+					var u := clampf(a.t / 0.45, 0.0, 1.0)
+					var k := 1.0 - u * u * (3.0 - 2.0 * u)
+					for s: int in slots:
+						view.away[s] = view.joint_slot(s).out * 0.6 * k
+					if u >= 1.0:
+						for s: int in slots:
+							view.joint_slot(s).let_go(true)
+							view.away[s] = Vector3.ZERO
+						done.append(a)
+	for a in done:
+		_anims.erase(a)
+		_ghost_dirty = true
+		_sync_hud()
+
+
+## Where the bead is, as a body-space offset from the slot's anchor.
+func _bead_away(g: int, s: int) -> Vector3:
+	var cam := rig.camera
+	var bp: Vector2 = hud._bead_pos(g) if hud else Vector2(960, 1020)
+	var dist := cam.global_position.distance_to(view.global_position)
+	var w := cam.project_position(bp, dist * 0.92)
+	var b := view.body.global_transform.affine_inverse() * w
+	return b - view.joint_slot(s).anchor
+
+
+# ---------------------------------------------------------------------------------------------- the interface
+
+func _sync_heap() -> void:
+	var left := clay_left()
+	for i in _heap.size():
+		_heap[i].visible = true
+
+
+func _update_heap(dt: float) -> void:
+	var left := clay_left()
+	_heap_shake = maxf(0.0, _heap_shake - dt)
+	for i in _heap.size():
+		var want := 1.0 if i < left else 0.0
+		_heap_k[i] = move_toward(_heap_k[i], want, dt * 4.0)
+		_heap[i].visible = _heap_k[i] > 0.01
+		_heap[i].scale = Vector3.ONE * (_heap_k[i] * (1.0 + 0.12 * sin(_time * 40.0 + i) * minf(1.0, _heap_shake * 4.0)))
+
+
+func _say(text: String, seconds := 1.6) -> void:
+	_msg = text
+	_msg_t = seconds
+
+
+func _sync_hud() -> void:
+	if hud == null or build == null:
+		return
+	hud.show_creator = true
+	hud.show_beads = not simple
+	hud.show_attr = not simple
+	hud.show_release = true
+	hud.release_label = "Release"
+	hud.species_name = looks.name if not simple else ""
+	hud.bead_colour = looks.base
+	for g in 6:
+		hud.beads[g] = {"owned": owned & (1 << g) != 0 and not simple, "worn": worn(g), "taken": taken & (1 << g) != 0}
+	hud.pips = Traits.pips(species(), tuning)
+
+
+func _update_hud(delta: float) -> void:
+	if hud == null:
+		return
+	_msg_t -= delta
+	var cam := rig.camera
+	# what is under the cursor
+	var text := ""
+	var hover := hud.hover
+	var gene := -1
+	var parts_on := not simple and _drag.is_empty()
+	if parts_on:
+		if hover.kind == "ghost":
+			text = part_hint(int(hover.id), true)
+		elif hover.kind == "bead":
+			var g := int(hover.id)
+			if hud.beads[g].taken:
+				text = "%s: this island has taken them." % NAMES[g]
+			else:
+				text = part_hint(g, not worn(g))
+		elif hover.kind == "":
+			var pk := pick(_mouse)
+			if pk.kind == "part" and pk.gene >= 0 and not busy(int(pk.gene)):
+				gene = int(pk.gene)
+				text = part_hint(gene, false)
+	if _kb_bead >= 0 and hover.kind == "" and gene < 0 and not simple:
+		text = part_hint(_kb_bead, not worn(_kb_bead)) if not hud.beads[_kb_bead].taken else "%s: this island has taken them." % NAMES[_kb_bead]
+	if _msg_t > 0.0:
+		text = _msg
+	hud.hint = "" if simple else text
+	hud.hint_bead = _kb_bead if (_kb_bead >= 0 and hover.kind == "" and gene < 0 and _msg_t <= 0.0) else -1
+	last_hint = text
+	_set_glow(gene)
+	# the ghosts of what is off
+	_ghost_t -= delta
+	if _ghost_dirty or _ghost_t <= 0.0:
+		_ghost_t = 0.08
+		_ghost_dirty = false
+		var gs: Array[Dictionary] = []
+		if not simple:
+			for g in 6:
+				if owned & (1 << g) != 0 and not worn(g) and not (busy(g) and _is_out(g)):
+					gs.append({"gene": g, "hulls": view.part_outline(g, cam), "taken": taken & (1 << g) != 0})
+		hud.ghosts = gs
+
+
+func _is_out(g: int) -> bool:
+	for a in _anims:
+		if int(a.gene) == g and String(a.kind) == "out":
+			return true
+	return false
+
+
+func _set_glow(g: int) -> void:
+	if g == _glow_gene:
+		return
+	if _glow_gene >= 0:
+		view.glow(_glow_gene, WARM, 0.0)
+	_glow_gene = g
+	if g >= 0:
+		view.glow(g, WARM, 0.18)
+
+
+func _on_kicked(kind: String) -> void:
+	Sfx.play("sfx_pull" if kind == "pull" else "sfx_press", randf_range(0.95, 1.05), -4.0 if kind == "pull" else -5.0)
+
+
+# ---------------------------------------------------------------------------------------------- picking and input
+
+func _over_body(pos: Vector2) -> bool:
+	return active and view != null and pick(pos).kind == "body"
+
+
+func pick(pos: Vector2) -> Dictionary:
+	var cam := rig.camera
+	return view.part_at(cam.project_ray_origin(pos), cam.project_ray_normal(pos))
+
+
+func _plane_point(pos: Vector2, world_point: Vector3) -> Vector3:
+	var cam := rig.camera
+	var o := cam.project_ray_origin(pos)
+	var d := cam.project_ray_normal(pos)
+	var hit: Variant = Plane(-cam.global_transform.basis.z, world_point).intersects_ray(o, d)
+	return hit if hit != null else world_point
+
+
+func _unhandled_input(ev: InputEvent) -> void:
+	if not active or view == null:
+		return
+	if ev is InputEventMouseMotion:
+		_mouse = ev.position
+		_motion(ev.position)
+	elif ev is InputEventMouseButton:
+		var mb := ev as InputEventMouseButton
+		_mouse = mb.position
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			if mb.pressed:
+				_press_at(mb.position)
+			else:
+				_release_at(mb.position)
+		elif mb.pressed and (mb.button_index == MOUSE_BUTTON_WHEEL_UP or mb.button_index == MOUSE_BUTTON_WHEEL_DOWN):
+			if _wheel_at(mb.position, 1 if mb.button_index == MOUSE_BUTTON_WHEEL_UP else -1):
+				get_viewport().set_input_as_handled()
+	elif ev is InputEventKey and ev.pressed and not ev.echo:
+		if _key(ev as InputEventKey):
+			get_viewport().set_input_as_handled()
+
+
+func _press_at(pos: Vector2) -> void:
+	focus_gene = -1
+	var pk := pick(pos)
+	_drag = {}
+	if pk.kind == "part" and pk.gene >= 0:
+		var g := int(pk.gene)
+		if simple or busy(g):
+			return
+		_drag = {"type": "part", "gene": g, "slot": int(pk.slot), "start": pos, "moved": false, "stretch": false, "pair": int(pk.leg_pair)}
+	elif pk.kind == "body":
+		var hit_world: Vector3 = view.body.global_transform * (pk.point as Vector3)
+		_drag = {"type": "body", "ball": int(pk.ball), "start": pos, "moved": false, "world": hit_world, "last": hit_world, "local": pk.point}
+
+
+func _motion(pos: Vector2) -> void:
+	if _drag.is_empty():
+		return
+	if not _drag.moved:
+		if pos.distance_to(_drag.start) < DRAG_PX:
+			return
+		_drag.moved = true
+	if _drag.type == "body":
+		if simple:
+			return
+		var p := _plane_point(pos, _drag.world)
+		var dw: Vector3 = p - _drag.last
+		_drag.last = p
+		var d := _body_basis_inv() * dw
+		var sx := signf((_drag.local as Vector3).x) if absf((_drag.local as Vector3).x) > 0.05 else 1.0
+		d.x *= sx
+		mould(int(_drag.ball), d)
+	else:
+		_drag_part(pos)
+
+
+func _drag_part(pos: Vector2) -> void:
+	var g := int(_drag.gene)
+	var cam := rig.camera
+	var o := cam.project_ray_origin(pos)
+	var dir := cam.project_ray_normal(pos)
+	var inv := view.body.global_transform.affine_inverse()
+	var ob := inv * o
+	var db := (inv.basis * dir).normalized()
+	var hit := view.field.hit(ob, db)
+	var slots := _slots(g)
+	if g == CreatureView.SPIKES:
+		return
+	if hit.is_finite():
+		# over the body: slide it there
+		if _drag.stretch:
+			_drag.stretch = false
+			for s in slots:
+				view.joint_slot(s).let_go(true)
+				view.away[s] = Vector3.ZERO
+		_slide(g, view.field.direction_of(hit), int(_drag.pair))
+		return
+	if g == CreatureView.SHELL:
+		return
+	# away from the body: the clay stretches after the mouse
+	var held: int = _drag.slot
+	if held not in slots:
+		return
+	var jh := view.joint_slot(held)
+	if not _drag.stretch:
+		_drag.stretch = true
+		for s in slots:
+			var j := view.joint_slot(s)
+			if j.phase != ClayJoin.Phase.HELD:
+				j.take(true)
+	var anchor_w: Vector3 = view.body.global_transform * jh.anchor
+	var p := _plane_point(pos, anchor_w)
+	var away_b: Vector3 = inv.basis * (p - anchor_w)
+	if away_b.length() > 1.0:
+		away_b = away_b.normalized() * 1.0
+	for s in slots:
+		view.away[s] = away_b if s == held else view.joint_slot(s).out * away_b.length()
+
+
+func _slide(g: int, q: Vector3, pair: int) -> void:
+	var qa := Vector3(absf(q.x), q.y, q.z)
+	match g:
+		CreatureView.EYES:
+			if qa.x < 0.10:
+				qa.x = 0.0
+			elif qa.x < 0.14:
+				qa.x = 0.14
+			looks.eye = qa.normalized()
+		CreatureView.LEGS:
+			qa.y = minf(qa.y, 0.1)
+			qa.x = maxf(qa.x, 0.25)
+			if pair == 0:
+				looks.hip_front = qa.normalized()
+			else:
+				looks.hip_back = qa.normalized()
+		CreatureView.FINS:
+			qa.x = maxf(qa.x, 0.3)
+			looks.fin = qa.normalized()
+		CreatureView.ANTENNAE:
+			qa.x = 0.0 if qa.x < 0.10 else maxf(qa.x, 0.14)
+			looks.antenna = qa.normalized()
+		CreatureView.SHELL:
+			qa = Vector3(0.0, maxf(qa.y, 0.3), qa.z)
+			looks.shell_axis = qa.normalized()
+	view.refresh(false)
+	_drag["slid"] = true
+	_ghost_dirty = true
+
+
+func _release_at(pos: Vector2) -> void:
+	if _drag.is_empty():
+		return
+	var d := _drag
+	_drag = {}
+	if d.type == "body":
+		if not d.moved:
+			_poke(pos)
+		else:
+			_moulding = true
+			# a form that costs too much is not kept
+			if _cost_of(build.form) > cap:
+				_want = _form_ok.duplicate()
+		return
+	var g := int(d.gene)
+	if not d.moved:
+		toggle(g)
+		return
+	if d.stretch:
+		var slots := _slots(g)
+		var held: int = d.slot
+		if held in slots and not view.joint_slot(held).joined:
+			# it came off in the hand: let it fly home to its bead
+			var a := {"gene": g, "kind": "out", "t": 0.36, "slots": slots}
+			build.mask &= ~(1 << g)
+			build.size[g] = 0
+			view.build.mask = build.mask
+			view.build.size[g] = 0
+			view.set_worn(build.mask, false)
+			a["start"] = {}
+			a["target"] = {}
+			for s in slots:
+				a.start[s] = view.away[s]
+				a.target[s] = _bead_away(g, s)
+			_anims.append(a)
+			_after_change()
+		else:
+			for s in slots:
+				view.joint_slot(s).let_go(true)
+	elif d.get("slid", false):
+		view.refresh(true)
+		_ghost_dirty = true
+		_say("")
+
+
+func _poke(pos: Vector2) -> void:
+	view.kick(-0.12)
+	view.blink_now()
+	Sfx.play("sfx_chirp", randf_range(0.85, 1.25), -12.0)
+	var cam := rig.camera
+	view.look_at_point(cam.project_ray_origin(pos) + cam.project_ray_normal(pos) * 3.0)
+
+
+func _wheel_at(pos: Vector2, dir: int) -> bool:
+	if simple or hud.widget_at(pos).kind != "":
+		return false
+	var pk := pick(pos)
+	if pk.kind == "part" and pk.gene >= 0:
+		resize(int(pk.gene), dir)
+		return true
+	if pk.kind == "body":
+		fatten(int(pk.ball), float(dir))
+		return true
+	return false
+
+
+func _key(ev: InputEventKey) -> bool:
+	if simple:
+		return false
+	focus_gene = -1
+	var k := ev.keycode
+	if k >= KEY_1 and k <= KEY_6:
+		var g := k - KEY_1
+		if can_wear(g):
+			_kb_bead = g
+			toggle(g)
+		elif owned & (1 << g) != 0:
+			_kb_bead = g
+		return true
+	var owned_list: Array[int] = []
+	for g in 6:
+		if owned & (1 << g) != 0:
+			owned_list.append(g)
+	match k:
+		KEY_LEFT, KEY_RIGHT:
+			if owned_list.is_empty():
+				return true
+			var i := owned_list.find(_kb_bead)
+			i = 0 if i < 0 else clampi(i + (1 if k == KEY_RIGHT else -1), 0, owned_list.size() - 1)
+			_kb_bead = owned_list[i]
+			return true
+		KEY_UP, KEY_DOWN:
+			if _kb_bead >= 0:
+				resize(_kb_bead, 1 if k == KEY_UP else -1)
+			return true
+		KEY_Q, KEY_E:
+			_kb_ball = 0 if k == KEY_Q else 3
+			return true
+		KEY_W, KEY_S:
+			fatten(_kb_ball, 1.0 if k == KEY_W else -1.0)
+			return true
+		KEY_A, KEY_D:
+			mould(_kb_ball, Vector3(0, 0, 0.06 if k == KEY_A else -0.06))
+			return true
+		KEY_R, KEY_F:
+			mould(_kb_ball, Vector3(0, 0.06 if k == KEY_R else -0.06, 0))
+			return true
+	return false
+
+
+var _kb_ball := 3

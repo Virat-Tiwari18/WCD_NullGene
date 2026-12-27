@@ -1,0 +1,267 @@
+class_name Settings
+extends CanvasLayer
+## Esc opens one plain column on the paper colour: Back, Less motion, Sound, Music, Full screen, Title. No box.
+## Up and Down choose, Left and Right change, Enter confirms; the mouse does the same (click a line; click left or right half of a
+## number to lower or raise it). Kept in user://settings.cfg (path set in the constructor, so tests use their own).
+##
+## Signals: changed(key, value) for "less_motion" (bool), "sound" (0..10), "music" (0..10), "fullscreen" (bool);
+## opened, closed (Back or Esc), title_requested (the line "Title").
+## The owner pauses playback on opened and resumes on closed. Esc anywhere is the owner's call: it calls toggle().
+## F11 is handled here whether or not the column is open.
+
+signal changed(key: String, value: Variant)
+signal opened
+signal closed
+signal title_requested
+
+const PAPER := Color("#E7E3DB")
+const TEXT := Color("#2B2B2E")
+const DIM := Color(0.17, 0.17, 0.18, 0.55)
+const ROWS := ["back", "less_motion", "sound", "music", "fullscreen", "title"]
+
+var path := "user://settings.cfg"
+var less_motion := false
+var sound := 8
+var music := 6
+var fullscreen := true
+var is_open := false
+var apply_display := true               # false in tests
+var show_title := true                  # the owner may hide the "Title" line on the title screen
+
+var _sel := 0
+var _rows: Array[Label] = []
+var _bg: ColorRect
+var _col: VBoxContainer
+var _font: Font
+var _font_medium: Font
+
+
+func _init(p_path := "user://settings.cfg") -> void:
+	path = p_path
+	layer = 50
+
+
+func _ready() -> void:
+	_font = load("res://assets/fonts/DMMono-Regular.ttf")
+	_font_medium = load("res://assets/fonts/DMMono-Medium.ttf")
+	load_file()
+	_bg = ColorRect.new()
+	_bg.color = PAPER
+	_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_bg.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(_bg)
+	var centre := CenterContainer.new()
+	centre.set_anchors_preset(Control.PRESET_FULL_RECT)
+	centre.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bg.add_child(centre)
+	_col = VBoxContainer.new()
+	_col.add_theme_constant_override("separation", 14)
+	_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	centre.add_child(_col)
+	for k in ROWS.size():
+		var l := Label.new()
+		l.add_theme_font_override("font", _font)
+		l.add_theme_font_size_override("font_size", 34)
+		l.add_theme_color_override("font_color", TEXT)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.mouse_filter = Control.MOUSE_FILTER_STOP
+		l.gui_input.connect(_row_input.bind(k))
+		l.mouse_entered.connect(func() -> void:
+			_sel = k
+			_refresh())
+		_col.add_child(l)
+		_rows.append(l)
+	_bg.visible = false
+	_refresh()
+	apply_all()
+
+
+# ---------------------------------------------------------------------------------- values
+
+func load_file() -> void:
+	var c := ConfigFile.new()
+	if c.load(path) != OK:
+		return
+	less_motion = bool(c.get_value("game", "less_motion", less_motion)) if c.get_value("game", "less_motion", false) is bool else false
+	sound = clampi(int(c.get_value("game", "sound", sound)), 0, 10)
+	music = clampi(int(c.get_value("game", "music", music)), 0, 10)
+	fullscreen = bool(c.get_value("game", "fullscreen", fullscreen)) if c.get_value("game", "fullscreen", true) is bool else true
+
+
+func save_file() -> bool:
+	var c := ConfigFile.new()
+	c.set_value("game", "less_motion", less_motion)
+	c.set_value("game", "sound", sound)
+	c.set_value("game", "music", music)
+	c.set_value("game", "fullscreen", fullscreen)
+	return c.save(path) == OK
+
+
+## dB for the owner's mixer: before the level of each sound. 0 is silent.
+static func to_db(v: int) -> float:
+	return -80.0 if v <= 0 else linear_to_db(float(v) / 10.0)
+
+
+func apply_all() -> void:
+	if apply_display:
+		_apply_fullscreen()
+
+
+func _apply_fullscreen() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var want := DisplayServer.WINDOW_MODE_FULLSCREEN if fullscreen else DisplayServer.WINDOW_MODE_WINDOWED
+	if DisplayServer.window_get_mode() != want:
+		DisplayServer.window_set_mode(want)
+
+
+func set_value(key: String, value: Variant) -> void:
+	match key:
+		"less_motion":
+			if less_motion == bool(value):
+				return
+			less_motion = bool(value)
+		"sound":
+			var v := clampi(int(value), 0, 10)
+			if v == sound:
+				return
+			sound = v
+		"music":
+			var v := clampi(int(value), 0, 10)
+			if v == music:
+				return
+			music = v
+		"fullscreen":
+			if fullscreen == bool(value):
+				return
+			fullscreen = bool(value)
+			if apply_display:
+				_apply_fullscreen()
+		_:
+			return
+	save_file()
+	_refresh()
+	changed.emit(key, get(key))
+
+
+func text_of(row: String) -> String:
+	match row:
+		"back": return "Back"
+		"less_motion": return "Less motion: %s" % ("on" if less_motion else "off")
+		"sound": return "Sound: %d" % sound
+		"music": return "Music: %d" % music
+		"fullscreen": return "Full screen: %s" % ("on" if fullscreen else "off")
+		"title": return "Title"
+	return ""
+
+
+# ---------------------------------------------------------------------------------- the column
+
+func open() -> void:
+	if is_open:
+		return
+	is_open = true
+	_sel = 0
+	_bg.visible = true
+	_refresh()
+	opened.emit()
+
+
+func close() -> void:
+	if not is_open:
+		return
+	is_open = false
+	_bg.visible = false
+	closed.emit()
+
+
+func toggle() -> void:
+	if is_open:
+		close()
+	else:
+		open()
+
+
+func _visible_rows() -> Array:
+	var out := ROWS.duplicate()
+	if not show_title:
+		out.erase("title")
+	return out
+
+
+func _refresh() -> void:
+	if _rows.is_empty():
+		return
+	var vis := _visible_rows()
+	for k in ROWS.size():
+		var l := _rows[k]
+		l.visible = ROWS[k] in vis
+		var on := k == _sel
+		l.text = ("> " if on else "  ") + text_of(ROWS[k]) + (" <" if on else "  ")
+		l.add_theme_font_override("font", _font_medium if on else _font)
+		l.add_theme_color_override("font_color", TEXT if on else DIM)
+
+
+func _change(row: String, dir: int) -> void:
+	match row:
+		"less_motion": set_value("less_motion", not less_motion)
+		"sound": set_value("sound", sound + dir)
+		"music": set_value("music", music + dir)
+		"fullscreen": set_value("fullscreen", not fullscreen)
+
+
+func _confirm(row: String) -> void:
+	match row:
+		"back": close()
+		"title":
+			close()
+			title_requested.emit()
+		_: _change(row, 1)
+
+
+func _row_input(event: InputEvent, k: int) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		_sel = k
+		var row: String = ROWS[k]
+		if row == "sound" or row == "music":
+			var l := _rows[k]
+			var right: bool = (event as InputEventMouseButton).position.x > l.size.x * 0.5
+			_change(row, 1 if right else -1)
+		else:
+			_confirm(row)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		var k := event as InputEventKey
+		if k.keycode == KEY_F11:
+			set_value("fullscreen", not fullscreen)
+			get_viewport().set_input_as_handled()
+			return
+		if not is_open:
+			return
+		var vis := _visible_rows()
+		match k.keycode:
+			KEY_ESCAPE:
+				close()
+			KEY_UP:
+				_sel = _step(-1, vis)
+			KEY_DOWN:
+				_sel = _step(1, vis)
+			KEY_LEFT:
+				_change(ROWS[_sel], -1)
+			KEY_RIGHT:
+				_change(ROWS[_sel], 1)
+			KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
+				_confirm(ROWS[_sel])
+		_refresh()
+		get_viewport().set_input_as_handled()
+
+
+func _step(dir: int, vis: Array) -> int:
+	var k := _sel
+	for _i in ROWS.size():
+		k = posmod(k + dir, ROWS.size())
+		if ROWS[k] in vis:
+			return k
+	return _sel

@@ -1,0 +1,67 @@
+{
+  "image": {
+    "con_island": {
+      "size": [1280, 720], "seed": 21, "refs": ["ref_1.png"],
+      "neg": ", clouds, sky, floating rocks, people, hologram, neon, laboratory",
+      "prompt": "Use the pale studio backdrop, soft light and plasticine material of image 1. A single handmade clay diorama of a small wild island, photographed as a museum model on a pale warm-grey seamless studio table, seen from a high three-quarter angle so the whole island is visible. The island is a thick irregular slab of plasticine with coloured strata showing on its cut sides. One side is a pale turquoise windy ridge with a cliff edge, the middle is a glossy amber and ochre bog with rounded pools, the far side is dark crimson ashy ground. Tiny round clay creatures walk across it in a loose line. Thumbprints and tool marks in the clay, chunky simple shapes, soft contact shadow under the slab, lots of empty calm space around it."
+    },
+    "con_creature": {
+      "size": [1280, 720], "seed": 22, "refs": ["ref_1.png"],
+      "neg": ", hologram, neon, glow, laboratory, realistic animal, multiple creatures",
+      "prompt": "Use the pale studio backdrop, soft light and plasticine material of image 1. One charming round handmade clay creature standing alone in the centre of a pale warm-grey seamless studio backdrop, three-quarter view. Its body is a single fused lump of lumpy teal plasticine with thumbprints. It has two big white clay eyes with dark pupils on short stubs looking up at the viewer, four chunky detached clay legs with gaps between leg and body like a toy, small paddle fins at its sides, and two bent antennae with ball tips. A curious, slightly silly expression. One soft shadow on the floor, lots of empty space."
+    },
+    "con_reveal": {
+      "size": [1280, 720], "seed": 25, "refs": ["con_island.png"],
+      "neg": ", clouds, sky, floating rocks, people, hologram, neon, large creatures",
+      "prompt": "Same material, camera, backdrop and light as image 1. The clay island slab, but most of it is still blank unworked clay: smooth, pale, warm-white and featureless. Only a winding strip through the middle has been sculpted into land, with turquoise ridges, amber pools and crimson bumps rising out of the blank clay and small clay plants, its edges fading softly back into the smooth pale clay. A small group of very tiny round clay creatures walks at the end of the coloured strip. Thumbprints, soft contact shadow, lots of empty calm space around it."
+    },
+    "con_table": {
+      "size": [1280, 720], "seed": 26, "refs": ["con_island.png"],
+      "neg": ", clouds, sky, people, hologram, neon, cardboard, wood grain",
+      "prompt": "Same material, backdrop and light as image 1. Seen from a high angle, five differently coloured clay island pieces fitted together like a jigsaw into one round clay world lying on a pale warm-grey seamless studio table. In the exact centre, where the pieces meet, there is one empty perfectly round hole the size of a small ball. One tiny plain round clay ball creature with no legs stands at the edge of the hole looking in. Thumbprints in the clay, soft single key light, lots of empty calm space around it."
+    },
+    "con_stalker": {
+      "size": [1280, 720], "seed": 23, "refs": ["ref_1.png"],
+      "neg": ", laser, tower, machine, robot, neon, gore, blood, teeth",
+      "prompt": "Use the pale studio backdrop, soft light and plasticine material of image 1. A tall handmade clay creature: a single enormous heavy-lidded eye on top of a thick bent dark crimson plasticine stalk growing out of a mound of dark ashy clay. The eye is looking down and to the side, and casts one soft warm amber cone of light on the ground in front of it. Three tiny round clay creatures hide behind a small clay ridge outside the light. Slow, sleepy and quietly menacing, but toy-like. Thumbprints in the clay, pale warm-grey seamless studio backdrop, lots of empty space."
+    },
+    "con_shelf": {
+      "size": [1280, 720], "seed": 24, "refs": ["ref_1.png"],
+      "neg": ", laboratory, neon, hologram, realistic animal",
+      "prompt": "Use the pale studio backdrop, soft light, spacing and plasticine material of image 1. A line-up of six very different small handmade clay creatures standing in a row on a pale warm-grey seamless studio floor, evenly spaced, side by side, like specimens in a museum drawer. Each is one fused lump of clay in its own colour: a coral limbless ball, a mustard long-legged strider, a teal paddle-finned swimmer, a lavender spiky hopper, a sage domed shell creature, an ochre pear-shaped creature with antennae. Thumbprints, chunky shapes, soft single key light, soft contact shadows, lots of empty space above."
+    },
+    "tex_clay": {
+      "size": [1024, 1024], "seed": 31,
+      "neg": ", objects, shadows, vignette, perspective, strong colour",
+      "prompt": "Flat even close-up surface texture of light grey modelling clay, filling the whole image edge to edge, seen straight from above with flat even lighting. Subtle pressed fingerprints, shallow thumb dents, a few fine tool scratches and smoothed seams. Uniform density, no objects, no focal point, seamless repeating material texture."
+    },
+    "tex_wind": {
+      "size": [1024, 1024], "seed": 32,
+      "neg": ", objects, plants, vignette, perspective, horizon",
+      "prompt": "Flat even surface texture of pale turquoise and frost-white plasticine smeared together by hand, filling the whole image edge to edge, seen straight from above with flat even lighting. Long directional finger smears as if combed by wind, small dents. Uniform density, no objects, no focal point, seamless repeating material texture."
+    },
+    "tex_bog": {
+      "size": [1024, 1024], "seed": 33,
+      "neg": ", objects, plants, vignette, perspective, horizon",
+      "prompt": "Flat even surface texture of ochre, amber and olive-brown plasticine pressed together by hand like wet peat, filling the whole image edge to edge, seen straight from above with flat even lighting. Rounded thumb dents and soft swirls. Uniform density, no objects, no focal point, seamless repeating material texture."
+    },
+    "tex_ash": {
+      "size": [1024, 1024], "seed": 34,
+      "neg": ", objects, lava, fire, glow, vignette, perspective, horizon",
+      "prompt": "Flat even surface texture of dark crimson and charcoal plasticine kneaded together by hand, filling the whole image edge to edge, seen straight from above with flat even lighting. Crumbly pinched lumps, fine cracks, dry edges. Uniform density, no objects, no focal point, seamless repeating material texture."
+    }
+  },
+  "audio": {
+    "sfx_pull": {"kind": "sfx", "seconds": 1.5, "seed": 3, "prompt": "single short wet suction pop, a piece of soft clay pulled off with a cork-like pop, close, dry, no reverb"},
+    "sfx_press": {"kind": "sfx", "seconds": 1.5, "seed": 4, "prompt": "single soft squish and tap, a ball of clay pressed firmly into place by a thumb, close, dry, no reverb"},
+    "sfx_chirp": {"kind": "sfx", "seconds": 1.5, "seed": 5, "prompt": "single cute short curious chirp from a small round cartoon creature, warm vocal tone, dry, no reverb"},
+    "sfx_step": {"kind": "sfx", "seconds": 1.0, "seed": 6, "prompt": "single very short soft clay footstep thud on a wooden table, dry, close"},
+    "sfx_splat": {"kind": "sfx", "seconds": 1.5, "seed": 7, "prompt": "single lump of wet clay dropped and flattened on a table, soft splat, dry, no reverb"},
+    "sfx_glug": {"kind": "sfx", "seconds": 2.0, "seed": 8, "prompt": "thick mud bubble rising and one slow glug as something small sinks, close, dry"},
+    "sfx_gust": {"kind": "sfx", "seconds": 5.0, "seed": 9, "prompt": "one gust of wind rising and falling away over a small bare ridge, airy, no whistle, no birds"},
+    "sfx_lock": {"kind": "sfx", "seconds": 2.0, "seed": 10, "prompt": "low soft wooden creak then a warm rising hum as a huge sleepy eye turns and focuses, quiet menace, dry"},
+    "sfx_home": {"kind": "sfx", "seconds": 2.0, "seed": 11, "prompt": "two soft wooden marimba notes going up, small and warm, friendly arrival sound"},
+    "amb_table": {"kind": "sfx", "seconds": 20.0, "seed": 12, "prompt": "very quiet calm outdoor ambience, light breeze over grass, a distant soft bubbling pool, no birds, no voices, steady"},
+    "music_table": {"kind": "music", "seconds": 90, "seed": 13, "bpm": 84, "key": "F major", "prompt": "playful minimal instrumental, kalimba, soft marimba, plucked upright bass, felt piano, light hand percussion, curious and gentle, lots of space, stop-motion film score, no drums kit, no synth lead"}
+  }
+}

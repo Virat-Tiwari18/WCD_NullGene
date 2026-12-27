@@ -1,0 +1,318 @@
+class_name Hud
+extends Control
+## All of the interface, drawn in one place. No panels, no boxes: graphite text on the studio, 1920 x 1080 units.
+## It decides nothing. The game sets the fields below and listens to the signals.
+
+signal bead_clicked(gene: int)
+signal release_pressed
+signal button_pressed
+signal ghost_clicked(gene: int)
+signal speed_pressed
+signal leave_answer(leave: bool)
+
+const TEXT := Color("#2B2B2E")
+const CRIMSON := Color("#8E2F33")
+const NAMES: Array[String] = ["eyes", "legs", "shell", "fins", "spikes", "antennae"]
+const ATTR: Array[String] = ["speed", "grip", "float", "toughness", "senses"]
+
+var font: Font
+var font_medium: Font
+
+# what is shown
+var seed_text := ""
+var species_name := ""
+var show_creator := false
+var show_beads := false
+var show_attr := false
+var pips := PackedInt32Array([0, 0, 0, 0, 0])
+var beads: Array[Dictionary] = []       # per gene: {owned, worn, taken}
+var bead_colour := Color("2ba39b")
+var hint := ""
+var hint_bead := -1                     # when keyboard drives it, the hint stands over this bead
+var show_release := false
+var release_label := "Release"
+var running := false
+var left := 14
+var speed := 1
+var lines: Array[String] = []
+var lines_alpha := 0.0
+var button := ""
+var ghosts: Array[Dictionary] = []      # {gene, hulls: Array[PackedVector2Array], taken}
+var popups: Array[Dictionary] = []      # {pos, kind, age}
+var prompt := false
+var tutorial_note := ""
+
+var hover := {"kind": "", "id": -1}
+var body_cover := Callable()             # (Vector2) -> bool: is the cursor on the creature's body? Ghosts over the body give way to it
+var test_mouse := Vector2.INF            # tests that push events without a real window set this
+var _creep := 0.0
+var _pip_pulse := [0.0, 0.0, 0.0, 0.0, 0.0]
+var _pip_last := PackedInt32Array([-1, -1, -1, -1, -1])
+var _release_k := 0.0
+var _hint_alpha := 0.0
+var _hint_shown := ""
+var _mouse := Vector2.ZERO
+
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_PASS
+	font = load("res://assets/fonts/DMMono-Regular.ttf")
+	font_medium = load("res://assets/fonts/DMMono-Medium.ttf")
+	for g in 6:
+		beads.append({"owned": false, "worn": false, "taken": false})
+
+
+func _size() -> Vector2:
+	return get_viewport_rect().size
+
+
+# --------------------------------------------------------------------------------------- hit areas
+
+func _bead_pos(g: int) -> Vector2:
+	var idx := 0
+	var total := 0
+	for i in 6:
+		if beads[i].owned:
+			total += 1
+			if i < g:
+				idx += 1
+	var sz := _size()
+	return Vector2(sz.x * 0.5 + (idx - (total - 1) * 0.5) * 44.0, sz.y - 60.0)
+
+
+func _release_rect() -> Rect2:
+	var w := font.get_string_size(release_label, HORIZONTAL_ALIGNMENT_LEFT, -1, 34).x
+	var sz := _size()
+	return Rect2(sz.x - 48.0 - w - 8.0, sz.y - 48.0 - 40.0, w + 16.0, 52.0)
+
+
+func _button_rect() -> Rect2:
+	var w := font.get_string_size(button, HORIZONTAL_ALIGNMENT_LEFT, -1, 34).x
+	var sz := _size()
+	return Rect2(sz.x * 0.5 - w * 0.5 - 12.0, sz.y - 82.0, w + 24.0, 56.0)
+
+
+func _speed_rect() -> Rect2:
+	var sz := _size()
+	return Rect2(sz.x - 48.0 - 90.0, 20.0, 100.0, 76.0)
+
+
+func _prompt_rects() -> Array[Rect2]:
+	var sz := _size()
+	return [Rect2(sz.x * 0.5 - 220.0, sz.y * 0.5 + 10.0, 180.0, 56.0), Rect2(sz.x * 0.5 + 40.0, sz.y * 0.5 + 10.0, 180.0, 56.0)]
+
+
+func widget_at(p: Vector2) -> Dictionary:
+	if prompt:
+		var r := _prompt_rects()
+		if r[0].has_point(p):
+			return {"kind": "stay", "id": 0}
+		if r[1].has_point(p):
+			return {"kind": "leave", "id": 1}
+		return {"kind": "block", "id": 0}
+	if show_creator and show_beads:
+		for g in 6:
+			if beads[g].owned and p.distance_to(_bead_pos(g)) < 22.0:
+				return {"kind": "bead", "id": g}
+	if show_creator and show_release and _release_rect().has_point(p):
+		return {"kind": "release", "id": 0}
+	if button != "" and _button_rect().has_point(p):
+		return {"kind": "button", "id": 0}
+	if running and _speed_rect().has_point(p):
+		return {"kind": "speed", "id": 0}
+	if show_creator:
+		for gh in ghosts:
+			if gh.taken or gh.gene == 4:
+				continue
+			if gh.gene != 0 and gh.gene != 2 and body_cover.is_valid() and body_cover.call(p):
+				continue
+			for h: PackedVector2Array in gh.hulls:
+				if h.size() > 2 and Geometry2D.is_point_in_polygon(p, h):
+					return {"kind": "ghost", "id": gh.gene}
+	return {"kind": "", "id": -1}
+
+
+func _has_point(point: Vector2) -> bool:
+	return widget_at(point).kind != ""
+
+
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		var w := widget_at(event.position)
+		match w.kind:
+			"bead": bead_clicked.emit(w.id)
+			"release": release_pressed.emit()
+			"button": button_pressed.emit()
+			"ghost": ghost_clicked.emit(w.id)
+			"speed": speed_pressed.emit()
+			"stay": leave_answer.emit(false)
+			"leave": leave_answer.emit(true)
+		accept_event()
+
+
+# --------------------------------------------------------------------------------------- frame
+
+func _process(delta: float) -> void:
+	_creep += delta * 22.0
+	_mouse = test_mouse if test_mouse.is_finite() else get_local_mouse_position()
+	hover = widget_at(_mouse)
+	for i in 5:
+		_pip_pulse[i] = maxf(0.0, _pip_pulse[i] - delta * 3.0)
+		if pips.size() > i and pips[i] != _pip_last[i]:
+			if _pip_last[i] >= 0:
+				_pip_pulse[i] = 1.0
+			_pip_last[i] = pips[i]
+	_release_k = lerpf(_release_k, 1.0 if hover.kind == "release" else 0.0, 1.0 - exp(-delta * 14.0))
+	if hint != "":
+		_hint_shown = hint
+	_hint_alpha = lerpf(_hint_alpha, 1.0 if hint != "" else 0.0, 1.0 - exp(-delta * 16.0))
+	for p in popups:
+		p.age += delta
+	popups = popups.filter(func(p: Dictionary) -> bool: return p.age < 1.1)
+	queue_redraw()
+
+
+func _text(s: String, pos: Vector2, size: int, col := TEXT, medium := false, align := HORIZONTAL_ALIGNMENT_LEFT, width := -1.0) -> void:
+	draw_string(font_medium if medium else font, pos, s, align, width, size, col)
+
+
+func _centred(s: String, y: float, size: int, col := TEXT, medium := false) -> void:
+	var sz := _size()
+	draw_string(font_medium if medium else font, Vector2(0.0, y), s, HORIZONTAL_ALIGNMENT_CENTER, sz.x, size, col)
+
+
+func _draw() -> void:
+	var sz := _size()
+	var faint := Color(TEXT, 0.7)
+	if seed_text != "":
+		_text(seed_text, Vector2(48, 66), 22, faint)
+	if show_creator:
+		_draw_ghosts()
+		if species_name != "":
+			_centred(species_name, sz.y - 175.0, 40, TEXT, true)
+		if show_attr:
+			_draw_attributes(sz)
+		if show_beads:
+			_draw_beads()
+		if show_release:
+			var r := _release_rect()
+			_text(release_label, Vector2(r.position.x + 8.0, r.position.y + 38.0), 34)
+			var w := r.size.x - 16.0
+			var ul := lerpf(w * 0.28, w, _release_k)
+			draw_line(Vector2(r.position.x + 8.0, r.position.y + 46.0), Vector2(r.position.x + 8.0 + ul, r.position.y + 46.0), TEXT, 2.0)
+	if running:
+		var r := _speed_rect()
+		_text("%d left" % left, Vector2(r.position.x + r.size.x - 8.0 - 200.0, 60.0), 22, TEXT, false, HORIZONTAL_ALIGNMENT_RIGHT, 200.0)
+		_text("%dx" % speed, Vector2(r.position.x + r.size.x - 8.0 - 200.0, 90.0), 22, faint, false, HORIZONTAL_ALIGNMENT_RIGHT, 200.0)
+	if lines.size() > 0 and lines_alpha > 0.01:
+		var col := Color(TEXT, lines_alpha)
+		_centred(lines[0], sz.y - 150.0, 26, col)
+		if lines.size() > 1:
+			_centred(lines[1], sz.y - 114.0, 22, Color(TEXT, lines_alpha * 0.85))
+	if tutorial_note != "":
+		_centred(tutorial_note, sz.y - 150.0, 26, TEXT)
+	if button != "":
+		var r := _button_rect()
+		var h: bool = hover.kind == "button"
+		_text(button, Vector2(r.position.x + 12.0, r.position.y + 38.0), 34)
+		var w := r.size.x - 24.0
+		draw_line(Vector2(r.position.x + 12.0, r.position.y + 46.0), Vector2(r.position.x + 12.0 + (w if h else w * 0.3), r.position.y + 46.0), TEXT, 2.0)
+	for p in popups:
+		var k: float = p.age / 1.1
+		var a := (1.0 - k) if k > 0.5 else 1.0
+		Glyphs.draw(self, p.kind, p.pos + Vector2(0, -30.0 * k), 40.0, Color(TEXT, a), 2.5)
+	if _hint_alpha > 0.02 and _hint_shown != "":
+		var fs := 26
+		var tw := font.get_string_size(_hint_shown, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		var pos := _mouse + Vector2(26, 40)
+		if hint_bead >= 0:
+			var bp := _bead_pos(hint_bead)
+			pos = Vector2(bp.x - tw * 0.5, bp.y - 175.0)
+		pos.x = clampf(pos.x, 24.0, sz.x - tw - 24.0)
+		pos.y = clampf(pos.y, 40.0, sz.y - 24.0)
+		_text(_hint_shown, pos, fs, Color(TEXT, _hint_alpha))
+	if prompt:
+		draw_rect(Rect2(Vector2.ZERO, sz), Color(0.906, 0.89, 0.859, 0.78))
+		_centred("Leave?", sz.y * 0.5 - 20.0, 40, TEXT, true)
+		var rs := _prompt_rects()
+		for i in 2:
+			var h: bool = hover.kind == ["stay", "leave"][i]
+			var label: String = ["Stay", "Leave"][i]
+			_text(label, rs[i].position + Vector2(0, 38), 34, TEXT, false, HORIZONTAL_ALIGNMENT_CENTER, rs[i].size.x)
+			var cw := 120.0 if h else 40.0
+			draw_line(rs[i].position + Vector2(rs[i].size.x * 0.5 - cw * 0.5, 46), rs[i].position + Vector2(rs[i].size.x * 0.5 + cw * 0.5, 46), TEXT, 2.0)
+
+
+func _draw_beads() -> void:
+	var owned: Array[int] = []
+	for g in 6:
+		if beads[g].owned:
+			owned.append(g)
+	if owned.is_empty():
+		return
+	# the thread
+	var a := _bead_pos(owned[0])
+	var b := _bead_pos(owned[-1])
+	draw_line(a - Vector2(28, 0), b + Vector2(28, 0), Color(TEXT, 0.25), 1.5)
+	for g in owned:
+		var c := _bead_pos(g)
+		var bead: Dictionary = beads[g]
+		var hov: bool = hover.kind == "bead" and hover.id == g
+		var r := 13.0 + (2.0 if hov else 0.0)
+		if bead.taken:
+			draw_arc(c, r, 0.0, TAU, 24, CRIMSON, 2.0, true)
+			draw_line(c + Vector2(-5, -5), c + Vector2(5, 5), CRIMSON, 2.0, true)
+			draw_line(c + Vector2(-5, 5), c + Vector2(5, -5), CRIMSON, 2.0, true)
+		elif bead.worn:
+			draw_circle(c, r, bead_colour)
+			Glyphs.draw(self, g, c, 15.0, Color(1, 1, 1, 0.95), 1.6)
+		else:
+			var ring := PackedVector2Array()
+			for i in 25:
+				ring.append(c + Vector2.from_angle(TAU * i / 24.0) * r)
+			Glyphs.dash_poly(self, ring, Color(TEXT, 0.8), _creep * 0.3 if hov else 0.0, 2.0, 4.0, 4.0)
+			Glyphs.draw(self, g, c, 15.0, Color(TEXT, 0.6), 1.4)
+		_text(str(g + 1), c + Vector2(-5, 38), 18, Color(TEXT, 0.7))
+
+
+func _draw_attributes(sz: Vector2) -> void:
+	var items: Array[Dictionary] = []
+	var total := 0.0
+	for i in 5:
+		var w := font.get_string_size(ATTR[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x + 12.0 + 5.0 * 16.0
+		items.append({"w": w})
+		total += w + 36.0
+	total -= 36.0
+	var x := (sz.x - total) * 0.5
+	var y := sz.y - 135.0
+	for i in 5:
+		_text(ATTR[i], Vector2(x, y), 20)
+		var px := x + font.get_string_size(ATTR[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x + 18.0
+		var v := pips[i] if pips.size() > i else 0
+		for k in 5:
+			var c := Vector2(px + k * 16.0, y - 7.0)
+			var grow := 1.0 + 0.5 * sin(_pip_pulse[i] * PI) if k == v - 1 or k == v else 1.0
+			if k < v:
+				draw_circle(c, 5.0 * grow, TEXT)
+			else:
+				draw_arc(c, 4.5 * grow, 0.0, TAU, 14, Color(TEXT, 0.45), 1.5, true)
+		x += float(items[i].w) + 36.0
+
+
+func _draw_ghosts() -> void:
+	for gh in ghosts:
+		var hov: bool = hover.kind == "ghost" and hover.id == gh.gene
+		var col := CRIMSON if gh.taken else Color(TEXT, 1.0 if hov else 0.7)
+		for h: PackedVector2Array in gh.hulls:
+			if h.size() < 3:
+				continue
+			var pts := Glyphs.resample(h, 5.0)
+			Glyphs.dash_poly(self, pts, col, _creep if hov else 0.0)
+			if gh.taken:
+				var c := Vector2.ZERO
+				for p in h:
+					c += p
+				c /= h.size()
+				draw_line(c + Vector2(-7, -7), c + Vector2(7, 7), col, 2.0, true)
+				draw_line(c + Vector2(-7, 7), c + Vector2(7, -7), col, 2.0, true)
