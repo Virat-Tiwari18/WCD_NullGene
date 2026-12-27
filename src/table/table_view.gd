@@ -46,6 +46,7 @@ var less_motion := false
 var labels: Dictionary = {}         # piece index -> text for hovering a set piece, set by the game ("Seed 53. Bobble did it with 4 clay.")
 var auto_caption := true
 var ended := false                  # the ending is over: the ring of pebbles and its dashed slot exist
+var fossils := 0                    # Game.fossils: the bit of a piece is set once its fossil has been dug up (set before build / set_in)
 
 var _pieces: Array = [null, null, null, null, null]        # MeshInstance3D roots of the set pieces
 var _gaps: Array = [null, null, null, null, null]          # MeshInstance3D of the dashed outlines
@@ -188,7 +189,65 @@ func _make_piece(i: int) -> Node3D:
 	mi.material_override = _clay_mat(i)
 	holder.add_child(mi)
 	_scatter(i, mi)
+	_fossil_mark(i, mi)
 	return holder
+
+
+## Where the fossil of piece i lies: near the outer rim, away from the one who stands in the middle.
+func _fossil_spot(i: int) -> Vector2:
+	return TableShape.plan(i, 0.5, 0.86)
+
+
+## What is left of the fossil of island i: a small dashed silhouette while it lies buried, the part itself in bone clay once it is dug up.
+func _fossil_mark(i: int, root: Node3D) -> void:
+	var gene: int = Fossils.GENE[i]
+	var p := _fossil_spot(i)
+	var y := TableShape.top(i, 0.5, 0.86)
+	var yaw := hash("fossil-mark-%d" % i) % 628 / 100.0
+	if fossils & (1 << i) != 0:
+		var token := PartToken.make(gene, FossilView.bone_looks(gene))
+		token.position = Vector3(p.x, y - 0.03, p.y)
+		token.scale = Vector3.ONE * 0.7
+		token.rotation = Vector3(0.0 if gene in [0, 2] else deg_to_rad(78.0), yaw, 0.0)
+		root.add_child(token)
+		return
+	var loop := PackedVector2Array()
+	for q in FossilView.silhouette(gene):
+		loop.append(q * 0.16)
+	var mi := MeshInstance3D.new()
+	mi.name = "Buried"
+	for k in loop.size():
+		loop[k] = p + loop[k].rotated(yaw)
+	mi.mesh = _on_top(i, ribbon(loop, 0.035))
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var m := _dash_material(loop_length(loop))
+	m.set_shader_parameter("strength", 0.6)
+	m.set_shader_parameter("speed", 0.0)
+	mi.material_override = m
+	root.add_child(mi)
+
+
+## A flat ribbon in table space laid over the hills of piece i, point by point, so none of it sinks into the clay.
+func _on_top(i: int, flat: ArrayMesh) -> ArrayMesh:
+	var arr := flat.surface_get_arrays(0)
+	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	for k in v.size():
+		var want := Vector2(v[k].x, v[k].z)
+		var uv := Vector2(0.5, 0.86)
+		for _step in 6:                      # Newton: which (u, v) of the piece lies under this point
+			var at := TableShape.plan(i, uv.x, uv.y)
+			var du := (TableShape.plan(i, uv.x + 0.01, uv.y) - at) / 0.01
+			var dv := (TableShape.plan(i, uv.x, uv.y + 0.01) - at) / 0.01
+			var det := du.cross(dv)
+			if absf(det) < 0.0001:
+				break
+			var off := want - at
+			uv = (uv + Vector2(off.cross(dv), du.cross(off)) / det).clamp(Vector2(0.02, 0.05), Vector2(0.98, 0.98))
+		v[k].y = TableShape.top(i, uv.x, uv.y) + 0.015
+	arr[Mesh.ARRAY_VERTEX] = v
+	var out := ArrayMesh.new()
+	out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return out
 
 
 ## A few rocks and tufts of the island on the piece, small, in the same clay.
@@ -206,8 +265,8 @@ func _scatter(i: int, root: Node3D) -> void:
 		var u := r.randf_range(0.16, 0.84)
 		var v := r.randf_range(0.16, 0.86)
 		var p := TableShape.plan(i, u, v)
-		if Vector2(p.x - centre.x, p.y - centre.z).length() < 0.42:
-			continue            # keep the middle free: someone stands there
+		if Vector2(p.x - centre.x, p.y - centre.z).length() < 0.42 or p.distance_to(_fossil_spot(i)) < 0.34:
+			continue            # keep the middle free (someone stands there) and the fossil's place
 		var nm: String = names[r.randi() % names.size()]
 		var mesh := _prop_mesh(nm)
 		if mesh == null:
@@ -617,6 +676,8 @@ func set_residents(made: Array) -> void:
 ## A herd-detail CreatureView of a `made` entry {seed, key, balls}: for the table and the ending.
 static func make_view(e: Dictionary, detail := CreatureView.Detail.HERD) -> CreatureView:
 	var looks := Looks.roll(str(e.get("seed", "x")))
+	if e.get("places", null) is Dictionary:
+		looks.apply_places(e.places)            # where the player put the parts, and the shapes they chose
 	var b := Build.from_key(str(e.get("key", "")))
 	var v := CreatureView.new()
 	v.setup(b, looks, detail)
@@ -877,7 +938,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				if h == done and h < 5:
 					say(c, "Seed %s" % Campaign.ISLANDS[h].seed)
 				else:
-					say(c)
+					say(c, "Something is still buried there." if h >= 0 and h < done and h < 5 and fossils & (1 << h) == 0 else "")
 	elif event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if _seed_open and mb.pressed:
@@ -1067,7 +1128,7 @@ func _make_pebble(n: int) -> Node3D:
 		prop.rotation.y = r.randf() * TAU
 		prop.scale = Vector3.ONE * (0.05 * r.randf_range(0.85, 1.2))
 		mi.add_child(prop)
-	var v := make_view({"seed": str(e.get("species_seed", "")), "key": e.get("key", ""), "balls": e.get("balls", [])})
+	var v := make_view({"seed": str(e.get("species_seed", "")), "key": e.get("key", ""), "balls": e.get("balls", []), "places": e.get("places", {})})
 	v.scale = Vector3.ONE * 0.22
 	v.position = Vector3(0.0, TableShape.PEBBLE_H - 0.01, 0.0)
 	v.rotation.y = _facing(n + 5)

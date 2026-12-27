@@ -47,6 +47,8 @@ var ghosts: Array[Dictionary] = []      # {gene, hulls: Array[PackedVector2Array
 var popups: Array[Dictionary] = []      # {pos, kind, age}
 var prompt := false
 var tutorial_note := ""
+var note: Array[String] = []            # a line or two said during a run (a fossil dug up), shown for a few seconds
+var bead_shape := PackedInt32Array([-1, -1, -1, -1, -1, -1])   # per bead: the shape now (0..2) if there is more than one to choose, else -1
 
 var hover := {"kind": "", "id": -1}
 var body_cover := Callable()             # (Vector2) -> bool: is the cursor on the creature's body? Ghosts over the body give way to it
@@ -58,6 +60,8 @@ var _release_k := 0.0
 var _hint_alpha := 0.0
 var _hint_shown := ""
 var _mouse := Vector2.ZERO
+var _note_t := 0.0
+var _note_len := 3.0
 
 
 func _ready() -> void:
@@ -71,6 +75,17 @@ func _ready() -> void:
 
 func _size() -> Vector2:
 	return get_viewport_rect().size
+
+
+## Say something at the bottom for a while; it fades in and out.
+func say_note(text: Array[String], seconds := 3.0) -> void:
+	note = text
+	_note_len = seconds
+	_note_t = seconds
+
+
+func clear_note() -> void:
+	_note_t = 0.0
 
 
 # --------------------------------------------------------------------------------------- hit areas
@@ -170,6 +185,7 @@ func _gui_input(event: InputEvent) -> void:
 
 func _process(delta: float) -> void:
 	_creep += delta * 22.0
+	_note_t = maxf(_note_t - delta, 0.0)
 	_mouse = test_mouse if test_mouse.is_finite() else get_local_mouse_position()
 	hover = widget_at(_mouse)
 	for i in 5:
@@ -236,6 +252,11 @@ func _draw() -> void:
 			_centred(lines[1], sz.y - 114.0, 22, Color(TEXT, lines_alpha * 0.85))
 	if tutorial_note != "":
 		_centred(tutorial_note, sz.y - 150.0, 26, TEXT)
+	if _note_t > 0.0 and note.size() > 0:
+		var na := clampf(minf(_note_t / 0.4, (_note_len - _note_t) / 0.3), 0.0, 1.0)
+		_centred(note[0], sz.y - 150.0, 26, Color(TEXT, na))
+		if note.size() > 1:
+			_centred(note[1], sz.y - 114.0, 22, Color(TEXT, na * 0.85))
 	if button != "":
 		var r := _button_rect()
 		var h: bool = hover.kind == "button"
@@ -248,14 +269,17 @@ func _draw() -> void:
 		Glyphs.draw(self, p.kind, p.pos + Vector2(0, -30.0 * k), 40.0, Color(TEXT, a), 2.5)
 	if _hint_alpha > 0.02 and _hint_shown != "":
 		var fs := 26
-		var tw := font.get_string_size(_hint_shown, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		var rows := _hint_shown.split("\n")
+		var tw := font.get_string_size(rows[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		var pos := _mouse + Vector2(26, 40)
 		if hint_bead >= 0:
 			var bp := _bead_pos(hint_bead)
 			pos = Vector2(bp.x - tw * 0.5, bp.y - 215.0)
 		pos.x = clampf(pos.x, 24.0, sz.x - tw - 24.0)
 		pos.y = clampf(pos.y, 40.0, sz.y - (CLEAR_Y if show_creator else 24.0))
-		_text(_hint_shown, pos, fs, Color(TEXT, _hint_alpha))
+		pos.y -= 32.0 * (rows.size() - 1)
+		for k in rows.size():
+			_text(rows[k], pos + Vector2(0, 32.0 * k), fs if k == 0 else 22, Color(TEXT, _hint_alpha * (1.0 if k == 0 else 0.85)))
 	if prompt:
 		draw_rect(Rect2(Vector2.ZERO, sz), Color(0.906, 0.89, 0.859, 0.78))
 		_centred("Leave?", sz.y * 0.5 - 20.0, 40, TEXT, true)
@@ -298,6 +322,13 @@ func _draw_beads() -> void:
 			Glyphs.dash_poly(self, ring, Color(TEXT, 0.8), _creep * 0.3 if hov else 0.0, 2.0, 4.0, 4.0)
 			Glyphs.draw(self, g, c, 15.0, Color(TEXT, 0.6), 1.4)
 		_text(str(g + 1), c + Vector2(-5, 38), 18, Color(TEXT, 0.7))
+		if bead_shape[g] >= 0:
+			for k in 3:                      # three dots under the number: which shape of this part is on
+				var dc := c + Vector2((k - 1) * 9.0, 50.0)
+				if k == bead_shape[g]:
+					draw_circle(dc, 3.0, TEXT)
+				else:
+					draw_arc(dc, 2.6, 0.0, TAU, 12, Color(TEXT, 0.6), 1.2, true)
 
 
 func _draw_attributes(sz: Vector2) -> void:

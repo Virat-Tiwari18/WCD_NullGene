@@ -996,17 +996,7 @@ func _build_nest_goal() -> void:
 	dash.position = Vector3(isl.goal.x, BLANK_Y + 0.05, isl.goal.y)
 	dash.rotation.y = _view_yaw
 	dash.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var under := StandardMaterial3D.new()
-	under.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	under.albedo_color = Color(0.96, 0.92, 0.84, 0.55)
-	under.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	under.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var ink := StandardMaterial3D.new()
-	ink.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	ink.albedo_color = Color(0.16, 0.14, 0.15)
-	ink.cull_mode = BaseMaterial3D.CULL_DISABLED
-	dash.mesh.surface_set_material(0, under)
-	dash.mesh.surface_set_material(1, ink)
+	dress_dashes(dash.mesh)
 	add_child(dash)
 
 
@@ -1033,6 +1023,31 @@ static func _plan_grad(p: Vector2) -> Vector2:
 	return Vector2(_plan(p + Vector2(e, 0)) - _plan(p - Vector2(e, 0)), _plan(p + Vector2(0, e)) - _plan(p - Vector2(0, e))) / (2.0 * e)
 
 
+## The two surfaces of a dashed loop: pale underlay, dark ink. `fading`: both can be faded with alpha (the fossil's line goes away).
+## Returns [underlay, ink] materials.
+static func dress_dashes(mesh: ArrayMesh, fading := false) -> Array[StandardMaterial3D]:
+	var under := StandardMaterial3D.new()
+	under.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	under.albedo_color = Color(0.96, 0.92, 0.84, 0.55)
+	under.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	under.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var ink := StandardMaterial3D.new()
+	ink.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ink.albedo_color = Color(0.16, 0.14, 0.15)
+	ink.cull_mode = BaseMaterial3D.CULL_DISABLED
+	if fading:
+		ink.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		ink.render_priority = 1                  # over the underlay, which is transparent too
+	mesh.surface_set_material(0, under)
+	mesh.surface_set_material(1, ink)
+	return [under, ink]
+
+
+## The real height of the clay at a point, whatever has been revealed (props stand on this and rise by the reveal).
+func real_ground(at: Vector2) -> float:
+	return _lerp_grid(_hf, at.x, at.y) if not _hf.is_empty() else BLANK_Y
+
+
 ## One closed line round the piece's plan, cut into even dashes, as flat ribbons in the xz plane.
 func _outline_mesh() -> ArrayMesh:
 	# find the line on +x, then walk round it
@@ -1052,19 +1067,25 @@ func _outline_mesh() -> ArrayMesh:
 		if pts.size() > 30 and p.distance_to(pts[0]) < h * 0.8:
 			break
 		pts.append(p)
+	return dashed_loop(pts)
+
+
+## A closed loop of points (about 5 cm apart) cut into even dashes, as flat ribbons in the xz plane. Surface 0 is a wide pale
+## underlay, so the dark dashes read on crimson as well as on stone; surface 1 is the ink. Shared by the piece and the fossil.
+static func dashed_loop(pts: Array[Vector2], fine := 1.0) -> ArrayMesh:
 	var n := pts.size()
 	var cum := PackedFloat32Array()
 	cum.resize(n + 1)
 	for i in n:
 		cum[i + 1] = cum[i] + pts[i].distance_to(pts[(i + 1) % n])
 	var total := cum[n]
-	var count := maxi(8, roundi(total / 0.58))
+	var count := maxi(8, roundi(total / (0.58 * fine)))
 	var period := total / count
 	var dash := period * 0.58
 	var mesh := ArrayMesh.new()
 	# a pale underlay first, so the dark dashes read on crimson as well as on stone
 	for pass_k in 2:
-		var wd := 0.065 if pass_k == 1 else 0.15
+		var wd := (0.065 if pass_k == 1 else 0.15) * fine
 		var y := 0.0 if pass_k == 1 else -0.004
 		var verts := PackedVector3Array()
 		var idx := PackedInt32Array()

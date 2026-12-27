@@ -15,7 +15,28 @@ var last: Dictionary = {}          # island (int) -> {key: String, balls: Array 
 var made: Array[Dictionary] = []   # {seed, name, key, balls (16 floats), places, island, home}
 var loose_row: Dictionary = {}     # the loose island being played (a Campaign row), empty before the first
 var pebbles: Array[Dictionary] = [] # {seed, row, name, species_seed, key, balls, places, clay}: loose islands won, oldest first, at most PEBBLES
+var fossils := 0                   # a bit per island 0..4 whose fossil has been dug up
 var final: Dictionary = {}         # the species that went into the round gap: {seed, name}. Empty until the ending is over
+
+
+## The fossil of island i was dug up. False if it already was.
+func dig(i: int) -> bool:
+	if i < 0 or i > 4 or fossils & (1 << i) != 0:
+		return false
+	fossils |= 1 << i
+	return true
+
+
+func has_fossil(i: int) -> bool:
+	return i >= 0 and i <= 4 and fossils & (1 << i) != 0
+
+
+## Where the parts sit and which shapes they have on the newest species made from this seed, or {}: the same species walks on to the next island.
+func latest_places(seed_text: String) -> Dictionary:
+	for k in range(made.size() - 1, -1, -1):
+		if made[k].seed == seed_text and made[k].get("places", null) is Dictionary:
+			return (made[k].places as Dictionary).duplicate(true)
+	return {}
 
 
 ## Parts the player owns now: those of the island they stand on, or of the last one once the game is won.

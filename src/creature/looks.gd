@@ -88,6 +88,7 @@ func places() -> Dictionary:
 	for k in PLACE_KEYS:
 		var v: Vector3 = get(k)
 		d[k] = [v.x, v.y, v.z]
+	d["shape"] = Array(shape)
 	return d
 
 
@@ -98,3 +99,16 @@ func apply_places(d: Dictionary) -> void:
 			var v := Vector3(float(a[0]), float(a[1]), float(a[2]))
 			if v.is_finite() and v.length() > 0.1:
 				set(k, v.normalized())
+	_apply_shape(d.get("shape", null))
+
+
+## The shape of each part as chosen in the creator (a fossil gives the third). Anything but six numbers is ignored.
+func _apply_shape(v: Variant) -> void:
+	if not (v is Array) or (v as Array).size() != 6:
+		return
+	for x in v:
+		if not (x is int or x is float) or not is_finite(float(x)):
+			return
+	var sizes := SHAPES.values()
+	for g in 6:
+		shape[g] = clampi(int(v[g]), 0, mini(Fossils.SHAPE, (sizes[g] as Array).size() - 1))

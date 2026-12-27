@@ -41,6 +41,7 @@ var title: Title
 var ending: Ending
 var natives: Natives
 var natives_on := true
+var fossil: FossilView                   # the fossil of the island that is built, until it is dug up
 var time_scale := 1.0
 var manual_time := false                 # tests drive step() themselves
 var species_seed_override := ""
@@ -72,6 +73,7 @@ var _epoch := 0                          # every go() makes a new one; late call
 var _fading := false
 var _cut_camera := false
 var _arrive_gene := -1
+var _dug := -1                           # the island whose fossil was dug up in the run that is playing or has just ended
 var _table_fresh := -1                   # island whose piece is set in as the table opens
 var _whistle := Whistle.new()
 var _whistle_lead := 3                    # ticks ahead of the playback the call is aimed at, at normal speed
@@ -129,6 +131,7 @@ func _ready() -> void:
 	hud.leave_answer.connect(_on_leave_answer)
 	creator.released.connect(_on_released)
 	run.finished.connect(_on_run_finished)
+	run.fossil_found.connect(_on_fossil_found)
 	run.first_death.connect(func(_c: int, _w: int) -> void: Sfx.duck(-6.0, 1.2))
 	run.lifted.connect(func() -> void:
 		Sfx.duck(-6.0, 1.2)
@@ -234,6 +237,10 @@ func _show_world(island_mode: bool, table_mode: bool) -> void:
 	creator.visible = island_mode
 	if natives:
 		natives.visible = island_mode
+	if fossil and is_instance_valid(fossil):
+		if fossil.dug and not island_mode:
+			fossil.queue_free()              # a dig that is still going on is over
+		fossil.visible = island_mode
 	if table:
 		table.visible = table_mode
 		table.input_enabled = false
@@ -242,6 +249,7 @@ func _show_world(island_mode: bool, table_mode: bool) -> void:
 
 
 func _clear_hud() -> void:
+	hud.clear_note()
 	hud.seed_text = ""
 	hud.lines = []
 	hud.lines_alpha = 0.0
@@ -327,6 +335,9 @@ func _start_over() -> void:
 	if natives:
 		natives.queue_free()
 		natives = null
+	if fossil and is_instance_valid(fossil):
+		fossil.queue_free()
+	fossil = null
 	if state == S.TITLE:
 		_enter_title()
 	else:
@@ -363,11 +374,16 @@ func start_island(i: int, arrive := false) -> void:
 		_built_loose = loose_key
 		view.reveal(isl.nest, 5.0)
 		_make_natives()
+		_make_fossil()
+		if fossil and i < game.done:
+			view.reveal(isl.fossils[0], 4.0)  # they have been here: the table said something is still buried, so show where
 	var b := game.build_for(i)
 	balls = []
 	if game.last.has(i):
 		balls = (game.last[i].balls as Array).duplicate()
 		looks.apply_places(game.last[i].places)
+	else:
+		looks.apply_places(game.latest_places(game.species_seed))      # no build here yet: the same species, its form starts again
 	_arrive_gene = -1
 	if arrive and i > 0 and i < Loose.INDEX and not game.last.has(i):
 		var brings := int(Campaign.ISLANDS[i - 1].brings)
@@ -406,6 +422,31 @@ func _make_natives() -> void:
 	natives.start()
 
 
+## The fossil of a campaign island that has not been dug up. It lies there until a creature touches it.
+func _make_fossil() -> void:
+	if fossil and is_instance_valid(fossil):
+		fossil.queue_free()
+	fossil = null
+	if island_index >= Loose.INDEX or game.has_fossil(island_index) or isl.fossils.is_empty():
+		return
+	fossil = FossilView.new()
+	fossil.name = "Fossil"
+	add_child(fossil)
+	fossil.setup(view, isl, island_index)
+
+
+## A creature reached the fossil. It is kept at once, so closing the game cannot lose it.
+func _on_fossil_found(_who: int) -> void:
+	if not game.dig(island_index):
+		return
+	_dug = island_index
+	_save()
+	var say: Array[String] = [Fossils.line(island_index)]
+	if Fossils.found_all(game.fossils):
+		say.append("All five. Wing fins too.")
+	hud.say_note(say)
+
+
 func _enter_create() -> void:
 	_show_world(true, false)
 	Sfx.level("music_table", -16.0)
@@ -422,6 +463,7 @@ func _enter_create() -> void:
 			b.append(Vector4(balls[k * 4], balls[k * 4 + 1], balls[k * 4 + 2], balls[k * 4 + 3]))
 	var nest := Vector3(isl.nest.x, IslandView.BLANK_Y, isl.nest.y)
 	var yaw := view.best_yaw()
+	creator.fossils = game.fossils
 	creator.open(build, looks, int(c.owned), int(c.taken), int(c.clay), nest, Callable(view, "ground"), yaw, b, first_run)
 	creator.focus_gene = _focus_next
 	_focus_next = -1
@@ -446,6 +488,8 @@ func _enter_run() -> void:
 	hud.show_creator = false
 	run.reduced_motion = less_motion
 	run.speed_mult = 1
+	_dug = -1
+	run.fossil = fossil if (fossil and is_instance_valid(fossil) and not game.has_fossil(island_index)) else null
 	_whistle = Whistle.new()
 	run.play(isl, rec, view, looks, build)
 	hud.show_whistle = true
@@ -454,7 +498,8 @@ func _enter_run() -> void:
 
 func _enter_result() -> void:
 	why = ensure_why()
-	lines = ResultText.lines(rec, why)
+	lines = ResultText.lines(rec, why, _dug)
+	hud.clear_note()
 	won = rec.home >= Campaign.HEAVY
 	game.remember(build, looks, places, balls, rec.home)
 	if won and island_index == game.done and game.done < 5:
@@ -463,6 +508,8 @@ func _enter_result() -> void:
 	elif won and island_index == Loose.INDEX:
 		_pebble_fresh = game.add_pebble({"seed": str(Campaign.loose.seed), "row": Campaign.loose.duplicate(true), "name": looks.name,
 			"species_seed": looks.seed_text, "key": build.key(), "balls": balls.duplicate(), "places": places.duplicate(true), "clay": build.clay()})
+	if won:
+		view.reveal_all(2.5)                 # the whole island comes alive, and with it whatever is still buried there
 	hud.lines = lines
 	hud.lines_alpha = 0.0
 	hud.running = false
@@ -471,7 +518,7 @@ func _enter_result() -> void:
 	_lines_alpha_goal = 1.0
 	if first_run:
 		first_run = false
-	if not won and rec.main_cause() > 0:
+	if not won and rec.main_cause() > 0 and _dug < 0:
 		var bit := int(why.culprit.get(rec.main_cause(), 0))
 		_focus_next = ResultText.gene_index(bit) if bit != 0 else -1
 	_save()
@@ -612,6 +659,7 @@ func _enter_table() -> void:
 	_table_fresh = -1
 	_pebble_fresh = -1
 	table.set_less_motion(less_motion)
+	table.fossils = game.fossils
 	table.build(game.done - 1 if fresh >= 0 else game.done)
 	table.set_labels(game.made)
 	table.set_residents(game.made)
@@ -742,7 +790,7 @@ func _enter_ending() -> void:
 	_clear_hud()
 	table.build(5)
 	var cur := {"seed": game.species_seed, "name": looks.name if looks else "", "key": build.key() if build else "3 000000 0,0,0",
-		"balls": balls, "island": 4, "home": rec.home if rec else 0}
+		"balls": balls, "places": places, "island": 4, "home": rec.home if rec else 0}
 	_free_ending()
 	ending = Ending.new()
 	ending.name = "Ending"
@@ -881,6 +929,8 @@ func step(dt: float) -> void:
 		_whistle_poll()
 	if natives and is_instance_valid(natives) and state in [S.CREATE, S.RUN, S.RESULT]:
 		natives.update(dt, run.living_positions() if state == S.RUN else PackedVector2Array(), view.wind_strength)
+	if fossil and is_instance_valid(fossil) and state in [S.CREATE, S.RUN, S.RESULT]:
+		fossil.update(dt)
 	if manual_time:
 		hud.lines_alpha = _lines_alpha_goal if state == S.RESULT else 0.0
 

@@ -64,7 +64,7 @@ static func to_dict(g: Game) -> Dictionary:
 		var d := _row_to_dict(e.get("row", {}))
 		d.merge({"name": e.get("name", ""), "species_seed": e.get("species_seed", ""), "key": e.get("key", ""), "balls": e.get("balls", []), "places": e.get("places", {}), "clay": e.get("clay", 0)})
 		pebbles.append(d)
-	return {"v": VERSION, "done": g.done, "ended": g.ended, "island": g.island, "species_seed": g.species_seed, "last": last, "made": g.made, "final": g.final,
+	return {"v": VERSION, "done": g.done, "ended": g.ended, "island": g.island, "species_seed": g.species_seed, "last": last, "made": g.made, "final": g.final, "fossils": g.fossils,
 		"loose": _row_to_dict(g.loose_row), "pebbles": pebbles}
 
 
@@ -102,6 +102,8 @@ static func from_dict(d: Dictionary) -> Game:
 	g.loose_row = _row_from(d.get("loose", {}))
 	g.island = clampi(_int(d.get("island", 0)), 0, 5 if not g.loose_row.is_empty() else 4)
 	g.species_seed = d.get("species_seed", "") if d.get("species_seed", "") is String else ""
+	var found := _int(d.get("fossils", 0))
+	g.fossils = found & 31 if found > 0 else 0
 	var last: Variant = d.get("last", {})
 	if last is Dictionary:
 		for k in last:
@@ -110,7 +112,7 @@ static func from_dict(d: Dictionary) -> Game:
 				continue
 			var e: Dictionary = last[k]
 			var b := _clean_build(str(e.get("key", "")), i, int(g.loose_row.get("starter", 0)))
-			g.last[i] = {"key": b.key(), "balls": _balls(e.get("balls", [])), "places": _places(e.get("places", {}))}
+			g.last[i] = {"key": b.key(), "balls": _balls(e.get("balls", [])), "places": _places(e.get("places", {}), g.species_seed, g.fossils)}
 	var made: Variant = d.get("made", [])
 	if made is Array:
 		for e in made:
@@ -120,7 +122,7 @@ static func from_dict(d: Dictionary) -> Game:
 			var b := _clean_build(e.key, i, int(g.loose_row.get("starter", 0)))
 			g.made.append({
 				"seed": e.seed, "name": e.get("name", "") if e.get("name", "") is String else "", "key": b.key(),
-				"balls": _balls(e.get("balls", [])), "places": _places(e.get("places", {})), "island": i,
+				"balls": _balls(e.get("balls", [])), "places": _places(e.get("places", {}), e.seed, g.fossils), "island": i,
 				"home": clampi(_int(e.get("home", 0)), 0, 14)})
 	var fin: Variant = d.get("final", {})
 	if fin is Dictionary and fin.get("seed", null) is String:
@@ -128,7 +130,7 @@ static func from_dict(d: Dictionary) -> Game:
 	var pebbles: Variant = d.get("pebbles", [])
 	if pebbles is Array:
 		for e in (pebbles as Array).slice(maxi(0, (pebbles as Array).size() - 4 * Game.PEBBLES)):
-			var p := _pebble(e)
+			var p := _pebble(e, g.fossils)
 			if not p.is_empty():
 				g.add_pebble(p)
 	g.trim()
@@ -137,7 +139,7 @@ static func from_dict(d: Dictionary) -> Game:
 
 ## One pebble from a file, or {} if it is not usable. A build that does not fit the loose clay is dropped, not repaired:
 ## a pebble is a win and the changed build might not be one.
-static func _pebble(e: Variant) -> Dictionary:
+static func _pebble(e: Variant, fossils: int) -> Dictionary:
 	if not (e is Dictionary):
 		return {}
 	var row := _row_from(e)
@@ -148,7 +150,7 @@ static func _pebble(e: Variant) -> Dictionary:
 	if b.clay() > Loose.CLAY:
 		return {}
 	return {"seed": row.seed, "row": row, "name": _text(e.get("name", "")), "species_seed": _text(e.get("species_seed", "")),
-		"key": b.key(), "balls": _balls(e.get("balls", [])), "places": _places(e.get("places", {})), "clay": b.clay()}
+		"key": b.key(), "balls": _balls(e.get("balls", [])), "places": _places(e.get("places", {}), _text(e.get("species_seed", "")), fossils), "clay": b.clay()}
 
 
 static func _text(v: Variant) -> String:
@@ -189,5 +191,6 @@ static func _balls(v: Variant) -> Array:
 	return out
 
 
-static func _places(v: Variant) -> Dictionary:
-	return (v as Dictionary).duplicate(true) if v is Dictionary else {}
+## Where the parts sit and which shapes they have. A shape the player has not dug up is put back to what the seed rolls.
+static func _places(v: Variant, seed_text: String, fossils: int) -> Dictionary:
+	return Fossils.clean_places(v, seed_text, fossils) if v is Dictionary else {}

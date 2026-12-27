@@ -14,6 +14,8 @@ const DRAG_PX := 6.0
 const GAIN := 1.5                        # metres of ball per metre of mouse: a 150 px drag changes the silhouette clearly
 const GAIN_W := 1.2
 const NO_CLAY := "No clay left. Take something off first."
+const KIND_TAIL := "\nRight click: another kind"   # its own line: the hint would not fit the screen
+const CLICK_MS := 300                    # a right press shorter than this and moving less than DRAG_PX is a click, not the camera
 const HEAP: Array[Vector3] = [
 	Vector3(0, 0, 0), Vector3(0.27, 0, 0), Vector3(-0.27, 0, 0), Vector3(0.13, 0, 0.24), Vector3(-0.13, 0, 0.24), Vector3(0.13, 0, -0.24), Vector3(-0.13, 0, -0.24),
 	Vector3(0.0, 1, 0.14), Vector3(0.14, 1, -0.07), Vector3(-0.14, 1, -0.07), Vector3(0.0, 1, -0.2), Vector3(0.0, 1, 0.3),
@@ -34,6 +36,7 @@ var simple := false                      # first start: only Release
 var base := Vector3.ZERO                 # where the nest is
 var cam_yaw := 0.0                       # degrees
 var focus_gene := -1                     # after a loss: the creature looks at this part until the first input
+var fossils := 0                         # Game.fossils: the parts that have another shape to choose
 var hint_text := ""
 var last_hint := ""
 
@@ -64,6 +67,7 @@ var _dish: MeshInstance3D
 var _nest_hidden: Node3D
 var _spot := Vector3.ZERO
 var _intro_gen := 0
+var _right := {}                         # a right press that may still turn out to be a click: {pos, at}
 
 
 func _ready() -> void:
@@ -426,6 +430,27 @@ func release() -> void:
 	released.emit(Build.of(b.mask, b.form, b.size), looks, looks.places())
 
 
+## Another shape of this part (0, 1, 2, 0 ...), once a fossil has given the third. The part is swapped with a small kick of the body:
+## it costs no clay and changes no attribute, and the place, the size and the form stay.
+func next_shape(g: int) -> bool:
+	if not shape_open(g) or any_busy() or not _drag.is_empty():
+		return false
+	var count := mini(Fossils.SHAPE + 1, (Looks.SHAPES.values()[g] as Array).size())
+	looks.shape[g] = (looks.shape[g] + 1) % count
+	_make_view()
+	_glow_gene = -1
+	view.kick(-0.12)
+	Sfx.play("sfx_press", 1.0, -14.0)
+	_ghost_dirty = true
+	_sync_hud()
+	return true
+
+
+## Is there more than one shape of this part to choose from?
+func shape_open(g: int) -> bool:
+	return active and not simple and owned & (1 << g) != 0 and Fossils.unlocked(fossils, g)
+
+
 ## A new species seed: same build, new colours, shapes and name.
 func reroll(text: String) -> void:
 	if not active or any_busy():
@@ -738,6 +763,8 @@ func _sync_hud() -> void:
 	for g in 6:
 		hud.beads[g] = {"owned": owned & (1 << g) != 0 and not simple, "worn": worn(g), "taken": taken & (1 << g) != 0}
 	hud.pips = Traits.pips(species(), tuning)
+	for g in 6:
+		hud.bead_shape[g] = int(looks.shape[g]) if shape_open(g) else -1
 
 
 func _update_hud(delta: float) -> void:
@@ -749,23 +776,30 @@ func _update_hud(delta: float) -> void:
 	var text := ""
 	var hover := hud.hover
 	var gene := -1
+	var about := -1                      # the part the hint is about
 	var parts_on := not simple and _drag.is_empty()
 	if parts_on:
 		if hover.kind == "ghost":
 			text = part_hint(int(hover.id), true)
+			about = int(hover.id)
 		elif hover.kind == "bead":
 			var g := int(hover.id)
 			if hud.beads[g].taken:
 				text = "%s: this island has taken them." % NAMES[g]
 			else:
 				text = part_hint(g, not worn(g))
+				about = g
 		elif hover.kind == "":
 			var pk := pick(_mouse)
 			if pk.kind == "part" and pk.gene >= 0 and not busy(int(pk.gene)):
 				gene = int(pk.gene)
 				text = part_hint(gene, false)
+				about = gene
 	if _kb_bead >= 0 and hover.kind == "" and gene < 0 and not simple:
 		text = part_hint(_kb_bead, not worn(_kb_bead)) if not hud.beads[_kb_bead].taken else "%s: this island has taken them." % NAMES[_kb_bead]
+		about = _kb_bead if not hud.beads[_kb_bead].taken else -1
+	if about >= 0 and shape_open(about) and text != "":
+		text += KIND_TAIL
 	if _msg_t > 0.0:
 		text = _msg
 	hud.hint = "" if simple else text
@@ -840,12 +874,35 @@ func _unhandled_input(ev: InputEvent) -> void:
 				_press_at(mb.position)
 			else:
 				_release_at(mb.position)
+		elif mb.button_index == MOUSE_BUTTON_RIGHT:
+			if mb.pressed:
+				_right = {"pos": mb.position, "at": Time.get_ticks_msec()}
+			else:
+				_right_click(mb.position)
 		elif mb.pressed and (mb.button_index == MOUSE_BUTTON_WHEEL_UP or mb.button_index == MOUSE_BUTTON_WHEEL_DOWN):
 			if _wheel_at(mb.position, 1 if mb.button_index == MOUSE_BUTTON_WHEEL_UP else -1):
 				get_viewport().set_input_as_handled()
 	elif ev is InputEventKey and ev.pressed and not ev.echo:
 		if _key(ev as InputEventKey):
 			get_viewport().set_input_as_handled()
+
+
+## A right press and release that stayed put is a click on a part or its bead: the next shape. A longer or wider one turns the camera.
+func _right_click(pos: Vector2) -> void:
+	var d := _right
+	_right = {}
+	if d.is_empty() or simple or pos.distance_to(d.pos) >= DRAG_PX or Time.get_ticks_msec() - int(d.at) > CLICK_MS:
+		return
+	var g := -1
+	var w: Dictionary = hud.widget_at(d.pos) if hud else {"kind": ""}
+	if w.kind == "bead":
+		g = int(w.id)
+	elif w.kind == "":
+		var pk := pick(d.pos)
+		if pk.kind == "part" and pk.gene >= 0:
+			g = int(pk.gene)
+	if g >= 0 and next_shape(g):
+		get_viewport().set_input_as_handled()
 
 
 func _press_at(pos: Vector2) -> void:
@@ -1050,6 +1107,10 @@ func _key(ev: InputEventKey) -> bool:
 		KEY_UP, KEY_DOWN:
 			if _kb_bead >= 0:
 				resize(_kb_bead, 1 if k == KEY_UP else -1)
+			return true
+		KEY_C:
+			if _kb_bead >= 0:
+				next_shape(_kb_bead)
 			return true
 		KEY_Q, KEY_E:
 			_kb_ball = 0 if k == KEY_Q else 3

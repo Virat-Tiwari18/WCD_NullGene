@@ -7,6 +7,7 @@ signal first_death(cause: int, who: int)
 signal died(cause: int, who: int)
 signal finished
 signal lifted
+signal fossil_found(who: int)           # a creature reached the fossil of this island and it was not dug up yet
 
 const HERD_SCALE := 0.9
 const WARM := Color("FFC36B")
@@ -32,6 +33,7 @@ var playing := false
 var done := false
 var follow := true
 var reduced_motion := false
+var fossil: FossilView                   # the fossil that can still be dug up here, or null (Main sets it before play)
 
 var _spawn := PackedInt32Array()
 var _dead_t := PackedFloat32Array()
@@ -69,6 +71,8 @@ var _home_t := PackedFloat32Array()
 var _off := PackedVector2Array()
 var _probe: Camera3D
 var _look_up := 0.0                      # the whistle: every living animal looks at the camera for this long
+var _dig_who := -1                       # the one that found the fossil looks at it for a moment
+var _dig_t := 0.0
 
 
 # ---------------------------------------------------------------------------------------------- start and stop
@@ -91,6 +95,8 @@ func play(p_isl: Island, p_rec: RunRecord, p_view: IslandView, p_looks: Looks, p
 	_cam_t = 0.0
 	_near_stalker = false
 	_end_hold = 0.0
+	_dig_who = -1
+	_dig_t = 0.0
 	_lift_at = rec.lifted_at()
 	_lift_t = -1.0
 	_alive = Tuning.HERD
@@ -195,6 +201,7 @@ func advance(dt: float) -> void:
 		return
 	_clock += dt
 	_look_up = maxf(_look_up - dt, 0.0)
+	_dig_t = maxf(_dig_t - dt, 0.0)
 	var slow := 1.0
 	if _slow > 0.0:
 		_slow -= dt
@@ -313,6 +320,8 @@ func advance(dt: float) -> void:
 		var wnow := rec.wind_now[k] if k < rec.wind_now.size() else 0.0
 		if _look_up > 0.0 and not dead:
 			a.look_at_point(rig.camera.global_position)
+		elif _dig_t > 0.0 and i == _dig_who and not dead and is_instance_valid(fossil):
+			a.look_at_point(fossil.body.global_position + Vector3(0, 0.4, 0))
 		a.pose({"dt": maxf(dt, 0.001), "time": _clock, "moved": moved_b, "speed": moved_b / maxf(dt, 0.001), "state": pose_state, "sink": sink, "wind": wnow,
 			"ground": Callable(island_view, "ground"), "axis": (a.global_transform.basis.inverse() * wind_axis).normalized(), "death": death})
 		if not dead and moved_b > 0.0 and rec.mask & Species.LEGS != 0 and pose_state == RunRecord.State.WALK:
@@ -644,11 +653,27 @@ func _event(e: Dictionary) -> void:
 			Sfx.play("sfx_chirp", 1.6, -12.0)
 			get_tree().create_timer(0.16).timeout.connect(func() -> void: Sfx.play("sfx_chirp", 1.6, -12.0))
 			_look_up = 0.4
+		RunRecord.Ev.FOSSIL:
+			if int(e.get("spot", -1)) == 0 and is_instance_valid(fossil) and not fossil.dug:
+				_dig(int(e.who))
 		RunRecord.Ev.SPAWN:
 			if int(e.who) % 3 == 0:
 				Sfx.play("sfx_chirp", randf_range(0.85, 1.25), -12.0)
 		RunRecord.Ev.DEAD:
 			_die(int(e.who), int(e.cause))
+
+
+## The finder looks at the fossil, the fossil comes up (see FossilView), the camera takes in both for a moment, then goes on.
+func _dig(who: int) -> void:
+	var a: CreatureView = animals[who] if who >= 0 and who < animals.size() else null
+	fossil.dig(a, looks, reduced_motion)
+	_dig_who = who
+	_dig_t = FossilView.DIG_TIME
+	if follow and not reduced_motion and a != null:
+		var mid := (a.global_position + fossil.spot()) * 0.5
+		rig.frame(mid + Vector3(0, 0.7, 0), 10.0, island_view.best_yaw(), 30.0, 0.7)
+		_cam_t = FossilView.DIG_TIME + 0.2
+	fossil_found.emit(who)
 
 
 func _die(i: int, cause: int) -> void:

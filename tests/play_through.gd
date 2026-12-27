@@ -99,6 +99,41 @@ func key(code: Key) -> void:
 		await frames(2)
 
 
+## A right press and release at once, on the spot: what the creator takes for a click. `drag` moves the mouse in between.
+func right_click(p: Vector2, drag := Vector2.ZERO) -> void:
+	await motion(p)
+	for down in [true, false]:
+		var at := p + (drag if not down else Vector2.ZERO)
+		if not down and drag != Vector2.ZERO:
+			var m := InputEventMouseMotion.new()
+			m.position = at
+			m.global_position = at
+			m.relative = drag
+			m.button_mask = MOUSE_BUTTON_MASK_RIGHT
+			root.push_input(m, true)
+			await frames(1)
+		var e := InputEventMouseButton.new()
+		e.position = at
+		e.global_position = at
+		e.button_index = MOUSE_BUTTON_RIGHT
+		e.pressed = down
+		e.button_mask = MOUSE_BUTTON_MASK_RIGHT if down else 0
+		root.push_input(e, true)
+		await frames(1)
+
+
+## A point on screen where the creator's animal shows this part, or INF.
+func find_creator_part(gene: int) -> Vector2:
+	var c := screen_of(main.creator.view.global_position + Vector3(0, 0.3, 0))
+	for r in range(0, 400, 8):
+		for k in 24 if r > 0 else 1:
+			var p: Vector2 = c + Vector2.from_angle(TAU * k / 24.0) * r
+			var h := main.creator.pick(p)
+			if h.kind == "part" and int(h.gene) == gene:
+				return p
+	return Vector2.INF
+
+
 func screen_of(world: Vector3) -> Vector2:
 	return root.get_viewport().get_camera_3d().unproject_position(world)
 
@@ -193,6 +228,8 @@ func play_island(i: int) -> void:
 	print("-- island ", i + 1)
 	check(main.state == Main.S.CREATE and main.island_index == i, "island %d: the creator is open" % (i + 1))
 	main.settle(1.6)
+	if i == 1:
+		check(main.creator.looks.shape[1] == 2 and main.creator.view.looks.shape[1] == 2, "island 2: the frog legs chosen on island 1 walk on with the species")
 	check(main.creator.cap == int(c.clay) and main.creator.owned == int(c.owned) and main.creator.taken == int(c.taken), "island %d: clay %d, owned %d, taken %d" % [i + 1, c.clay, c.owned, c.taken])
 	if i > 0:
 		var brings := int(Campaign.ISLANDS[i - 1].brings)
@@ -231,6 +268,8 @@ func play_island(i: int) -> void:
 		main.do_reshape()
 	check(main.state == Main.S.CREATE, "island %d: Reshape returns to the creator" % (i + 1))
 	main.settle(1.2)
+	if i == 0:
+		await fossil_checks()
 
 	# the winner
 	var want: int = WINNERS[i]
@@ -263,6 +302,9 @@ func play_island(i: int) -> void:
 	await until(func() -> bool: return main.table.input_enabled, 1500, 10.0)
 	check(main.table.done == i + 1, "island %d: %d pieces are set in" % [i + 1, main.table.done])
 	check(main.table.resident(i) != null, "island %d: the species that carried it stands on it" % (i + 1))
+	await motion(Vector2(40, 540))
+	await motion(screen_of(main.table.stand_world(i)))
+	check((main.table._label_sub.text == "Something is still buried there.") == (i != 0), "island %d: hovering its piece says whether something is still buried (%s)" % [i + 1, main.table._label_sub.text])
 	# the real click on the next gap
 	var at := screen_of(main.table.stand_world(i + 1))
 	await motion(at)
@@ -271,6 +313,96 @@ func play_island(i: int) -> void:
 	check(await until(state_is(Main.S.CREATE), 2500, 10.0), "island %d: a click on the next gap opens island %d" % [i + 1, i + 2])
 	check(main.island_index == i + 1, "island %d is open" % (i + 2))
 	await until(func() -> bool: return main.creator.worn(ResultText.gene_index(int(Campaign.ISLANDS[i].brings))), 600, 10.0)
+
+
+## Island 1 with eyes and legs: a real click on the land whistles them to the fossil, it is dug up, said, kept and saved; then the part
+## gets another shape by real right clicks, by the bead and by the key, and the shape goes with the species.
+func fossil_checks() -> void:
+	print("-- fossil")
+	var f: Vector2 = main.isl.fossils[0]
+	check(main.fossil != null and not main.game.has_fossil(0) and main.game.fossils == 0, "a fossil lies on island 1 and nothing is dug up yet")
+	main.do_release()
+	check(main.state == Main.S.RUN and main.run.fossil == main.fossil, "the run knows the fossil")
+	var t := 0
+	while main.run.tick_f < 20.0 and t < 500:
+		main.step(0.05)
+		t += 1
+	main.run.follow = false
+	main.studio.rig.frame(Vector3(0, 0.2, 0), 40.0, main.view.best_yaw(), 36.0, 0.0)      # a still camera, so the click lands where it is aimed
+	await frames(2)
+	await click(screen_of(Vector3(f.x, main.view.ground(f), f.y)))
+	check(main._whistle.used and main._whistle.place.distance_to(f) < 1.0, "a real click on the land whistles the herd to the fossil (%s)" % str(main._whistle.place))
+	var n := 0
+	while main.state == Main.S.RUN and not main.game.has_fossil(0) and n < 3000:
+		if main._whistle.pending():
+			var guard := 0
+			while not main._whistle.ready() and guard < 2000:
+				OS.delay_msec(2)
+				guard += 1
+		main.step(0.05)
+		n += 1
+	check(main.game.has_fossil(0) and main.game.fossils == 1, "the fossil is found: bit 1 is set (%d)" % main.game.fossils)
+	check(main.hud.note.size() == 1 and main.hud.note[0] == "They dug up frog legs.", "the line is said: %s" % str(main.hud.note))
+	check(main.fossil != null and main.fossil.dug, "the fossil is being dug up")
+	var saved := Save.new(SAVE).load_game()
+	check(saved != null and saved.fossils == 1, "it is saved at once")
+	check(main.run_until(Main.S.RESULT), "the run goes on to its end")
+	await frames(3)
+	check(not is_instance_valid(main.fossil), "the fossil has gone into the finder")
+	check(not main.won and main.lines.size() == 2 and main.lines[1] == "They dug up frog legs.", "line 2 of the result says it: %s" % str(main.lines))
+	if main.rec.rest > 0:
+		check(main.lines[0].ends_with("waiting where you called them.") or main.lines[0].ends_with("waiting where you called them"), "line 1 says they wait where they were called: %s" % main.lines[0])
+	check(main._focus_next == -1, "no blame on a part in a run that dug something up")
+	main.do_reshape()
+	check(main.state == Main.S.CREATE, "Reshape returns to the creator")
+	main.settle(1.2)
+	var cr := main.creator
+	check(cr.fossils == 1 and cr.shape_open(1) and not cr.shape_open(0) and not cr.shape_open(3), "the legs have another shape to choose, nothing else does")
+	check(main.hud.bead_shape[1] >= 0 and main.hud.bead_shape[0] == -1 and main.hud.bead_shape[2] == -1, "three dots under the legs bead and nowhere else")
+	var clay := cr.clay_left()
+	var mask := cr.build.mask
+	var at := find_creator_part(1)
+	check(at.is_finite(), "the legs can be found on screen")
+	await motion(at)
+	await frames(3)
+	check(main.hud.hint.ends_with(Creator.KIND_TAIL), "the hint on the legs ends with the right-click words: %s" % main.hud.hint)
+	var first := cr.looks.shape[1]
+	await right_click(at)
+	check(cr.looks.shape[1] == (first + 1) % 3, "a right click on the legs goes to the next shape (%d to %d)" % [first, cr.looks.shape[1]])
+	check(cr.clay_left() == clay and cr.build.mask == mask and cr.build.size == Build.of(mask).size, "it costs nothing and changes nothing else")
+	# a right drag still turns the camera
+	cr.frame_camera(0.0)                  # the glide that opened the creator is still going on, and would take the yaw back
+	await frames(2)
+	var yaw0: float = main.studio.rig._yaw_g
+	var shape0 := cr.looks.shape[1]
+	at = find_creator_part(1)
+	await right_click(at, Vector2(70, 0))
+	check(cr.looks.shape[1] == shape0 and absf(main.studio.rig._yaw_g - yaw0) > 0.1, "a right drag turns the camera and does not change the shape (%d to %d, yaw %.2f to %.2f, from %s)" % [shape0, cr.looks.shape[1], yaw0, main.studio.rig._yaw_g, str(at)])
+	n = 0
+	while cr.looks.shape[1] != 2 and n < 3:
+		await right_click(find_creator_part(1))
+		n += 1
+	check(cr.looks.shape[1] == 2, "the third shape (frog) is reached by right clicks")
+	await key(KEY_RIGHT)
+	await key(KEY_RIGHT)
+	await key(KEY_C)
+	check(cr.looks.shape[1] == 0, "C changes the shape of the chosen bead (%d)" % cr.looks.shape[1])
+	await right_click(main.hud._bead_pos(1))
+	check(cr.looks.shape[1] == 1, "a right click on the bead does the same (%d)" % cr.looks.shape[1])
+	await right_click(find_creator_part(1))
+	check(cr.looks.shape[1] == 2, "and the legs are frog legs again")
+	main.settle(0.6)
+	check(cr.view.looks.shape[1] == 2 and cr.clay_left() == clay, "the animal on the nest wears them")
+	main.do_release()
+	check(main.state == Main.S.RUN, "released")
+	check(int(main.game.last[0].places.shape[1]) == 2, "the shape goes with the species: kept in the game")
+	var h := Save.new(SAVE).load_game()
+	check(h != null and int(h.last[0].places.shape[1]) == 2 and h.fossils == 1, "and in the save")
+	check(main.run_until(Main.S.RESULT), "the run ends")
+	check(not main.lines[1].begins_with("They dug up"), "a fossil that was found before says nothing again: %s" % main.lines[1])
+	main.do_reshape()
+	check(main.state == Main.S.CREATE and main.creator.looks.shape[1] == 2, "back in the creator with the same shape")
+	main.settle(1.2)
 
 
 func whistle_checks() -> void:
@@ -396,9 +528,16 @@ func reload_checks() -> void:
 	await new_main()
 	check(main.state == Main.S.TITLE and main.game.done == 5 and main.game.ended, "a reload finds the finished game")
 	check(main.title.has_save, "the title offers Start over")
+	check(main.game.fossils == 1 and int(main.game.last[0].places.shape[1]) == 2, "the fossil and the shape of the legs are still there after a reload")
 	await click(main.title.gap_rect().get_center())
 	check(await until(state_is(Main.S.TABLE), 1500, 10.0), "with pieces on the table the title goes to the table")
 	await frames(5)
+	check(main.table.resident(0) != null and main.table.resident(0).looks.shape[1] == 2, "the species on piece 1 wears the frog legs")
+	main.start_island(1)
+	check(main.creator.looks.shape[1] == 2, "after a reload the frog legs are still on the feet on island 2")
+	main.go(Main.S.TABLE)
+	await frames(3)
+	check(main.table.piece_node(0).find_child("Buried", true, false) == null and main.table.piece_node(1).find_child("Buried", true, false) != null, "piece 1 shows the part, the others a dashed silhouette")
 	check(main.table.done == 5 and main.table._ball != null, "the ball is in the hole after a reload")
 	# Start over, asked and answered
 	main.go(Main.S.TITLE)
