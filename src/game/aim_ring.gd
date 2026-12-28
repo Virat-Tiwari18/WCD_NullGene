@@ -1,13 +1,14 @@
 class_name AimRing
 extends MeshInstance3D
 ## A plain dashed ring on the ground, 1.1 m from the middle to the line. It follows the cursor while the whistle is being aimed,
-## and one more stays where the herd was called. Every vertex is lifted to the ground under it, so it reads on a slope too.
+## one more stays where the herd was called, and a smaller one lies under the animal that was chosen on the result. Every vertex is lifted to the ground under it, so it reads on a slope too.
 
 const RADIUS := 1.1
 const MOVE := 0.15                       # the ring is rebuilt only when the point has moved this far
 const LIFT := 0.06
 
 var at := Vector2.INF
+var radius := RADIUS                      # set before setup()
 var pulse := true                        # the ink breathes a little; with less motion it does not
 
 var _view: IslandView
@@ -23,7 +24,7 @@ func setup(p_view: IslandView) -> void:
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var pts: Array[Vector2] = []
 	for k in 48:
-		pts.append(Vector2.from_angle(TAU * k / 48.0) * RADIUS)
+		pts.append(Vector2.from_angle(TAU * k / 48.0) * radius)
 	_flat = IslandView.dashed_loop(pts, 0.45)
 	_mats = IslandView.dress_dashes(_flat, true)
 	visible = false

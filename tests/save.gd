@@ -97,6 +97,46 @@ func _init() -> void:
 	check((rub.last[1].places.bumps as Array).is_empty() and rub.last[1].places.long == [1.0, 1.0, 1.0, 1.0, 1.0, 1.0] and rub.last[1].places.wide == [1.0, 1.0, 1.0, 1.0, 1.0, 1.0], "rubbish: seven bumps, three lengths, a letter: all dropped")
 	check((rub.last[2].places.bumps as Array).is_empty() and rub.last[2].places.long.size() == 6 and rub.last[2].places.wide.size() == 6, "rubbish: wrong types are dropped")
 
+	# generations: the count, the choice, the line of parents and the tone go through the file; an old file is generation 1
+	var tl := Looks.roll("moss")
+	tl.set_tone(Vector3(0.1, -0.1, 0.05))
+	var gg := Game.new()
+	gg.island = 0
+	gg.generation = 4
+	gg.hand_on({"balls": balls, "places": tl.places(), "key": Build.of(3).key()})
+	gg.hand_on({"balls": [], "places": {}, "key": Build.of(3).key()})
+	gg.remember(Build.of(3), tl, tl.places(), balls, 8)
+	check(s.write(gg), "a species with a tone, a generation and a line is written")
+	var hg := s.load_game()
+	var tback := Looks.roll("moss")
+	tback.apply_places(hg.last[0].places)
+	check(hg.generation == 6 and hg.line.size() == 2 and int(hg.line[0].generation) == 4 and int(hg.line[1].generation) == 5, "round trip: generation and the line (%d, %d ancestors)" % [hg.generation, hg.line.size()])
+	check(tback.tone.is_equal_approx(Vector3(0.1, -0.1, 0.05)) and tback.base.is_equal_approx(tl.base) and tback.base != tback.root_base, "round trip: the tone and the colours it gives")
+	check(int(hg.made[0].generation) == 6 and (hg.line[0].balls as Array).size() == 16 and hg.line[0].places.has("tone"), "round trip: the generation in the species list, the body and tone of an ancestor")
+	var sg := Save.new(PATH)
+	sg.write(hg)
+	check(JSON.stringify(Save.to_dict(sg.load_game())) == JSON.stringify(Save.to_dict(hg)), "a second round trip changes nothing, generations and all")
+	put(JSON.stringify({"done": 0, "last": {"0": {"key": "3 000000 0,0,0"}}}))
+	var og := s.load_game()
+	check(og.generation == 1 and og.line.is_empty(), "an old file: generation 1, no line")
+	var long_line: Array = []
+	for k in 30:
+		long_line.append({"balls": [], "places": {"tone": [0.0, 0.0, 0.0]}, "key": "3 000000 0,0,0", "generation": k + 1})
+	put(JSON.stringify({"generation": 7, "line": long_line}))
+	var lg := s.load_game()
+	check(lg.line.size() == Game.LINE_MAX and int(lg.line[0].generation) == 19 and int(lg.line[-1].generation) == 30, "a line longer than %d keeps the newest %d" % [Game.LINE_MAX, Game.LINE_MAX])
+	put(JSON.stringify({"generation": "many", "line": "no", "last": {"0": {"key": "3 000000 0,0,0", "places": {"tone": [9, -9, 9]}}}, "made": [{"seed": "a", "key": "3 000000 0,0,0", "generation": -4}]}))
+	var rg := s.load_game()
+	var rl := Looks.roll("moss")
+	rl.apply_places(rg.last[0].places)
+	check(rg.generation == 1 and rg.line.is_empty() and int(rg.made[0].generation) == 1, "rubbish: a word for the generation, a line that is no list: all ignored")
+	check(absf(rl.tone.x) <= Looks.TONE_MAX.x and absf(rl.tone.y) <= Looks.TONE_MAX.y and absf(rl.tone.z) <= Looks.TONE_MAX.z and rl.tone != Vector3.ZERO, "rubbish: a tone far out of range is put back inside it (%s)" % str(rl.tone))
+	put(JSON.stringify({"generation": 3, "line": [1, "x", {"key": 7}, {"key": "3 000000 0,0,0", "balls": ["a"], "places": {"tone": "no", "bumps": 5}, "generation": 2.9}, null], "last": {"0": {"key": "3 000000 0,0,0", "places": {"tone": ["a", 1, 2]}}}}))
+	var jg := s.load_game()
+	var jl := Looks.roll("moss")
+	jl.apply_places(jg.last[0].places)
+	check(jg.generation == 3 and jg.line.size() == 1 and int(jg.line[0].generation) == 2 and (jg.line[0].balls as Array).is_empty() and (jg.line[0].places.tone as Array) == [0.0, 0.0, 0.0] and jl.tone == Vector3.ZERO, "rubbish: junk ancestors are dropped, a broken one is repaired, a tone that is no numbers is ignored")
+
 	# broken JSON
 	put("{this is not json")
 	check(s.load_game() == null and not FileAccess.file_exists(PATH) and FileAccess.file_exists("user://test_save.broken"), "broken JSON: moved to .broken, nothing loaded")

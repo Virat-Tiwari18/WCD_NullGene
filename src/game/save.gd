@@ -65,7 +65,7 @@ static func to_dict(g: Game) -> Dictionary:
 		d.merge({"name": e.get("name", ""), "species_seed": e.get("species_seed", ""), "key": e.get("key", ""), "balls": e.get("balls", []), "places": e.get("places", {}), "clay": e.get("clay", 0)})
 		pebbles.append(d)
 	return {"v": VERSION, "done": g.done, "ended": g.ended, "island": g.island, "species_seed": g.species_seed, "last": last, "made": g.made, "final": g.final, "fossils": g.fossils,
-		"loose": _row_to_dict(g.loose_row), "pebbles": pebbles}
+		"loose": _row_to_dict(g.loose_row), "pebbles": pebbles, "generation": g.generation, "line": g.line}
 
 
 ## What a loose row needs to be built again: the word, the attempt, the starter and the natives. The dials are worked out from the word.
@@ -123,7 +123,14 @@ static func from_dict(d: Dictionary) -> Game:
 			g.made.append({
 				"seed": e.seed, "name": e.get("name", "") if e.get("name", "") is String else "", "key": b.key(),
 				"balls": _balls(e.get("balls", [])), "places": _places(e.get("places", {}), e.seed, g.fossils), "island": i,
-				"home": clampi(_int(e.get("home", 0)), 0, 14)})
+				"home": clampi(_int(e.get("home", 0)), 0, 14), "generation": _generation(e.get("generation", 1))})
+	g.generation = _generation(d.get("generation", 1))
+	var line: Variant = d.get("line", [])
+	if line is Array:
+		for e in (line as Array).slice(maxi(0, (line as Array).size() - Game.LINE_MAX)):
+			var a := _ancestor(e, g.species_seed, g.fossils)
+			if not a.is_empty():
+				g.line.append(a)
 	var fin: Variant = d.get("final", {})
 	if fin is Dictionary and fin.get("seed", null) is String:
 		g.final = {"seed": fin.seed, "name": fin.get("name", "") if fin.get("name", "") is String else ""}
@@ -151,6 +158,19 @@ static func _pebble(e: Variant, fossils: int) -> Dictionary:
 		return {}
 	return {"seed": row.seed, "row": row, "name": _text(e.get("name", "")), "species_seed": _text(e.get("species_seed", "")),
 		"key": b.key(), "balls": _balls(e.get("balls", [])), "places": _places(e.get("places", {}), _text(e.get("species_seed", "")), fossils), "clay": b.clay()}
+
+
+## How many generations: a whole number from 1 up, or 1.
+static func _generation(v: Variant) -> int:
+	return clampi(_int(v), 1, 9999)
+
+
+## One past parent from a file: its body, places (cleaned like any), build key and generation, or {} when it is not a dictionary of that shape.
+static func _ancestor(e: Variant, seed_text: String, fossils: int) -> Dictionary:
+	if not (e is Dictionary) or not (e.get("key", null) is String):
+		return {}
+	var b := Build.from_key(e.key)
+	return {"balls": _balls(e.get("balls", [])), "places": _places(e.get("places", {}), seed_text, fossils), "key": Build.of(b.mask, b.form, b.size).key(), "generation": _generation(e.get("generation", 1))}
 
 
 static func _text(v: Variant) -> String:

@@ -12,6 +12,10 @@ On each island you shape a single species at the nest using a fixed lump of clay
 
 Seven of the fourteen must arrive to carry the piece home. An animal that falls melts into a low drop of its own clay. After a run, two short lines say how many made it home, what killed the others, and, after a win, how many you saved by leaving a part off. Winning sets the island piece into a five-piece table and brings home a new part plus extra clay for the next island. After a loss, press Reshape and the clay of the fallen rolls back to the nest and into your creature. The shape you give it stays with it from island to island, onto the table and into the ending.
 
+No two of the fourteen look quite alike: each hatches with its own colour, proportions and bumps. After a run, click "Choose who carries on" to go up to the ones that got home, and click one. The next herd takes after it, so your species drifts, generation by generation, toward the ones you pick. If you choose nobody, your own design carries on unchanged.
+
+![A family of clay creatures gathered round the dashed outline of the missing piece, a dashed ring under the chosen one](docs/captures/28_who_carries_on.png)
+
 ![Six clay species moulded into different shapes: long neck, hump, big belly, thin waist, horns with a snout, and a small tail](docs/captures/26_shaped_six.png)
 
 Each of the five islands also hides a fossil away from the main route, marked by a dashed ring on the ground. To dig it up, put on a part that hurts you there and whistle the herd over (press Whistle, then click the ring). The herd that does it will probably not get home, but you keep what it finds: a new shape for that part. Shapes only change how a part looks. A win brings the whole island to life, so you can see where a fossil is still buried and go back for it.
@@ -48,6 +52,8 @@ After the ending, a dashed outline lies beside the table for loose seeds. Click 
 | Run | Or click To the piece, or W again | Call the herd to the missing piece |
 | Run | Space, or click Speed | Switch between 1x and 4x (kept when you try the same island again) |
 | Result | Space, Enter, or click the button | Reshape after a loss, or Take it home after a win |
+| Result | Click Choose who carries on, or an animal that got home | Go up to them; Whole island or Esc goes back |
+| Result | Then click one, or Left / Right | Choose the one the next herd takes after (click it again to take that back) |
 | Table | Click the next dashed gap, or Enter | Open the next island (or replay a set piece by clicking it) |
 | Ending | Click a species, or Left / Right and Enter | Choose which species enters the round gap |
 | Ending | Click a part, or drag it away | Pull parts off until only the bare body remains |

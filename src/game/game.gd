@@ -6,6 +6,7 @@ extends RefCounted
 const KEEP := 24                   # species kept in `made`
 const MADE_CAP := 24
 const PEBBLES := 12                # loose islands kept on the table
+const LINE_MAX := 12               # past chosen parents kept for the ending
 
 var done := 0                      # islands set into the table, 0..5
 var ended := false
@@ -17,6 +18,8 @@ var loose_row: Dictionary = {}     # the loose island being played (a Campaign r
 var pebbles: Array[Dictionary] = [] # {seed, row, name, species_seed, key, balls, places, clay}: loose islands won, oldest first, at most PEBBLES
 var fossils := 0                   # a bit per island 0..4 whose fossil has been dug up
 var final: Dictionary = {}         # the species that went into the round gap: {seed, name}. Empty until the ending is over
+var generation := 1                # how many times the herd has carried on from a chosen one (1 = the species as it was made)
+var line: Array[Dictionary] = []   # the chosen parents of this species, oldest first, at most LINE_MAX: {balls, places, key, generation}
 
 
 ## The fossil of island i was dug up. False if it already was.
@@ -81,20 +84,39 @@ func add_pebble(entry: Dictionary) -> int:
 
 
 ## Keep what the player released: the last build of this island, and the species in the list.
-func remember(build: Build, looks: Looks, places: Dictionary, balls: Array, home: int) -> void:
+func remember(build: Build, looks: Looks, places: Dictionary, balls: Array, home: int, force := false) -> void:
 	var b: Array = []
 	for v in balls:
 		b.append(float(v))
 	last[island] = {"key": build.key(), "balls": b.duplicate(), "places": places.duplicate(true)}
-	var entry := {"seed": looks.seed_text, "name": looks.name, "key": build.key(), "balls": b.duplicate(), "places": places.duplicate(true), "island": island, "home": home}
+	var entry := {"seed": looks.seed_text, "name": looks.name, "key": build.key(), "balls": b.duplicate(), "places": places.duplicate(true), "island": island, "home": home,
+		"generation": generation}
 	for k in made.size():
 		if made[k].seed == entry.seed and made[k].key == entry.key:
-			if home >= int(made[k].home):
+			if force or home >= int(made[k].home):
+				entry["home"] = maxi(home, int(made[k].home)) if force else home
 				made[k] = entry
+				if force:                          # the one the player carries on with is the newest of the species
+					made.remove_at(k)
+					made.append(entry)
 			trim()
 			return
 	made.append(entry)
 	trim()
+
+
+## The parent of this generation steps back into the line of ancestors, and the next generation begins.
+func hand_on(parent: Dictionary) -> void:
+	line.append({"balls": (parent.balls as Array).duplicate(), "places": (parent.places as Dictionary).duplicate(true), "key": str(parent.key), "generation": generation})
+	while line.size() > LINE_MAX:
+		line.remove_at(0)
+	generation += 1
+
+
+## A new species seed: the line starts again.
+func restart_line() -> void:
+	generation = 1
+	line.clear()
 
 
 ## At most KEEP species. First to go are those that never carried a piece, then those of loose islands (their pebble keeps them),

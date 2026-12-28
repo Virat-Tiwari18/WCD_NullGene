@@ -234,14 +234,37 @@ Finding all five also gives the fins a wing shape. Loose islands have no fossils
 
 A herd that waits where you called it is reported that way after the run, instead of as "None of them made it." A fossil is saved the moment it is found, so losing the run does not lose the find.
 
-## 11. Sound and performance
+## 11. Generations
+
+A species is one design, but the herd that hatches from it is fourteen individuals. The first is the design exactly. The other thirteen differ a little in colour, in the length and thickness of their parts, in their bumps and in the clay of the body (`Looks.vary()` and `Looks.vary_balls()` in `src/creature/looks.gd`). The same species, generation and number always give the same individual.
+
+**Looks only.** The simulation never sees the differences. Each varied body is squeezed until it measures the same form steps as the design, so its clay, attributes and chances stay the same. Survival depends on the parts and the shape you built. What you select is the look of the family.
+
+| What varies | Most it changes per generation |
+| --- | --- |
+| Hue, saturation, value | 0.05, 0.07, 0.06 |
+| Length and thickness of each part worn | 18 % |
+| Radius and place of each body ball | 11 % and 0.08, before the fit |
+| Bumps | One in three grows a new one, one in three changes one, one in eight loses its smallest |
+
+Limits on every value keep a long line healthy: a test follows fifty generations of random choices and checks that colours never turn grey or black and that every body still measures its form.
+
+**Choosing.** The result shows the whole island, where the survivors are too small to tell apart. "Choose who carries on" brings the camera to them, and there a click chooses one. They turn round to look at you, and the piece they carry rises out of the way. The chosen one hops and chirps, and a dashed ring lies under it. Its look becomes the species' own, in the creator, on the next island and on the table. Choosing is optional: if you choose nobody, your own design carries on.
+
+![A family of clay creatures gathered round the dashed outline of the missing piece, a dashed ring under the chosen one](captures/28_who_carries_on.png)
+
+**Seeing it add up.** From the second generation the creator shows the number beside the name, and the table caption names it. The game keeps up to twelve ancestors. In the ending, once the ball is in the gap, they walk past in a row from oldest to newest before the credits. A new species seed starts a new line.
+
+![The ancestors of the species walk past the finished table in a row](captures/29_ancestors.png)
+
+## 12. Sound and performance
 
 - **Looping beds:** `src/game/sfx.gd` cross-fades the music (`music_table`) and room sound (`amb_table`) into their own beginnings using equal-power (`sin`/`cos`) overlaps of `4.0` s and `2.5` s, since neither track ends on a beat. After measuring loudness, the beds were raised by `7.0` dB (`music_table`) and `10.0` dB (`amb_table`) to sit just under the effects.
 - **Table shadows:** On the table and ending screens, `Studio.small_things()` (`src/studio/studio.gd`) switches the key light from a widening shadow (`light_angular_distance` `1.6`, `shadow_blur` `1.6`) to a plain soft-edge shadow (`light_angular_distance` `0.0`, `shadow_blur` `3.0`) because small casters speckled under the widening filter.
 - **Creator shadows:** The creature stands close to the camera there, and its eye stalks, lids and horns shade each other. `Studio.close_up()` uses a narrow even edge (`shadow_blur` `1.2`), because light leaked through a wide one as speckles.
 - **Measured performance:** On an RTX 3050 6 GB laptop at 1080p with no frame cap, island 5 runs at 91 fps, the ending at 187 fps, and the finished table with 17 species at 178 fps. Video memory is 229 MB by Godot's count.
 
-## 12. Known limits
+## 13. Known limits
 
 A few planned ideas were cut or left rough to keep the game finished and reliable:
 

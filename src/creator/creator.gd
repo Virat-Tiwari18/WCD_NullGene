@@ -54,6 +54,7 @@ var base := Vector3.ZERO                 # where the nest is
 var cam_yaw := 0.0                       # degrees
 var focus_gene := -1                     # after a loss: the creature looks at this part until the first input
 var fossils := 0                         # Game.fossils: the parts that have another shape to choose
+var generation := 1                      # Game.generation: shown beside the name from the second on
 var hint_text := ""
 var last_hint := ""
 
@@ -973,6 +974,7 @@ func _sync_hud() -> void:
 	hud.clay_line = "" if simple else (("%d clay left" % clay_left()) if clay_left() > 0 else "No clay left")
 	hud.release_label = "Release"
 	hud.species_name = looks.name if not simple else ""
+	hud.generation = generation if not simple else 1
 	hud.bead_colour = looks.base
 	for g in 6:
 		hud.beads[g] = {"owned": owned & (1 << g) != 0 and not simple, "worn": worn(g), "taken": taken & (1 << g) != 0}

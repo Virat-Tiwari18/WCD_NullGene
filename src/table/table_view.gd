@@ -715,7 +715,9 @@ func set_labels(made: Array) -> void:
 		if i < 0 or i > 4 or int(e.get("home", 0)) < Campaign.HEAVY:
 			continue
 		var n := Build.from_key(str(e.get("key", ""))).clay()
-		var text := "Seed %s. %s did it with %d clay." % [Campaign.ISLANDS[i].seed, str(e.get("name", "")), n]
+		var gen := int(e.get("generation", 1))
+		var who := str(e.get("name", ""))
+		var text := ("Seed %s. %s did it with %d clay." % [Campaign.ISLANDS[i].seed, who, n]) if gen <= 1 else ("Seed %s. %s, generation %d, did it with %d clay." % [Campaign.ISLANDS[i].seed, who, gen, n])
 		if not labels.has(i) or n <= int(labels.get("_n%d" % i, 99)):
 			labels[i] = text
 			labels["_n%d" % i] = n

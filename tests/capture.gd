@@ -1,5 +1,5 @@
 extends Node
-## The 18 captures of the whole game, 1920 x 1080, to docs/captures/. Fixed seeds, so they can be repeated.
+## The captures of the whole game, 1920 x 1080, to docs/captures/. Fixed seeds, so they can be repeated.
 ##   python tools/gpu_run.py --timeout 240 -- res://tests/capture.tscn
 ## It drives the real main.tscn with its own save and settings files and never touches the player's.
 const OUT := "res://docs/captures/"
@@ -239,10 +239,23 @@ func _game() -> void:
 	var lift := main.rec.lifted_at()
 	await play_to(float(lift) + 26.0 if lift >= 0 else main.rec.ticks * 0.8)
 	await snap("18_win_lift")
+	main.time_scale = 4.0
+	while main.state == Main.S.RUN:
+		await frames(1)
 	main.time_scale = 1.0
+	await wait(2.6)
+	await click(main.hud._link_rect().get_center())
+	await wait(2.2)
+	await motion(Vector2(200, 200))
+	await click(main.run.screen_of(main.run.homed_animals()[2]))
+	await wait(1.2)
+	await motion(Vector2(200, 200))
+	await wait(0.6)
+	await snap("28_who_carries_on")
 
 	# the table with three pieces
 	main.game.done = 3
+	main._table_fresh = -1               # the win above already happened: no piece is still on its way down
 	for i in 3:
 		main.game.made.append({"seed": "capture%d" % i, "name": "Bobble", "key": ["3 000000 0,0,0", "1 000000 0,0,0", "10 000000 0,0,0"][i], "balls": [], "places": {}, "island": i, "home": 9 + i})
 	main.go(Main.S.TABLE)
@@ -298,6 +311,13 @@ func _game() -> void:
 		main.game.made.append({"seed": "ring%d" % i, "name": "Ring %d" % i, "key": ["3 000000 0,0,0", "1 000000 0,0,0", "10 000000 0,0,0", "11 000000 0,0,0", "35 000000 0,0,0", "0 000000 0,0,0"][i % 6], "balls": [], "places": {}, "island": i % 5, "home": 8 if i < 5 else 3})
 	main.go(Main.S.TABLE)
 	await wait(1.5)
+	var cur := main.looks
+	var cur_balls: Array = main.balls
+	for g in 6:
+		main.game.line.append({"balls": cur_balls, "places": cur.places(), "key": main.build.key(), "generation": g + 1})
+		cur = cur.vary("line:%d" % g, 3 + g, main.build.mask)
+		cur_balls = Looks.vary_balls("line:%d" % g, 3 + g, cur_balls, main.build.form)
+	main.game.generation = 7
 	main._start_ending()
 	await until(func() -> bool: return main.ending != null and main.ending.state == Ending.S.CHOOSE, 1500)
 	await wait(2.0)
@@ -324,6 +344,9 @@ func _game() -> void:
 	await until(func() -> bool: return e.state == Ending.S.WAIT_ROLL, 1500)
 	await wait(0.6)
 	await click(screen_of(e.to_global(e._view.position + Vector3(0, 0.55, 0))))
+	await until(func() -> bool: return not e._line_views.is_empty(), 2000)
+	await wait(2.0)
+	await snap("29_ancestors")
 	await until(func() -> bool: return e.state == Ending.S.CREDITS, 2000)
 	await wait(1.0)
 	await snap("17_ending_fits")

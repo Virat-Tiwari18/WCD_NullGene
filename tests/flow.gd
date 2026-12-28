@@ -170,6 +170,7 @@ func _initialize() -> void:
 	await carrying()
 	main.start_island(0)
 	result_lines()
+	generations()
 
 	main.queue_free()
 	await process_frame
@@ -610,3 +611,229 @@ func result_lines() -> void:
 	check(longest <= 75, "the result lines of all %d runs are at most 75 characters (longest %d: %s)" % [shown, longest, worst])
 	check(bad_win == 0, "every win begins with a count and says made it home")
 	check(bad_loss == 0, "every loss ends line 2 with The piece needs seven.")
+
+
+## Generations: the herd varies (looks only), and after a run the player may click one that made it home: the next ones take after it.
+func generations() -> void:
+	var swan := [Vector4(0.05, 0.45, 0.28, 1), Vector4(0, 0.10, 0.50, 1), Vector4(0.30, -0.40, 0.26, 1), Vector4(0.95, -0.62, 0.30, 1)]
+	var flat: Array = []
+	for b in swan:
+		flat.append_array([b.x, b.y, b.z, b.w])
+	var bf := BodyField.new()
+	bf.ball.assign(swan)
+	var form := bf.measure()
+	var mask := 63
+	var parent := Looks.roll("gen")
+	parent.bumps.append(Looks.clean_bump(Vector3(0.7, 0.5, 0.2), 0.25, 0.18, Vector2.ZERO))
+	parent.bumps.append(Looks.clean_bump(Vector3(0.0, 0.9, 0.4), 0.30, 0.14, Vector2.ZERO))
+	# every hatchling: deterministic, the first is the parent exactly, the rest differ and keep the species
+	var same := true
+	var differ := 0
+	var tones := {}
+	for i in 14:
+		var a := parent.vary("gen:1", i, mask)
+		var b := parent.vary("gen:1", i, mask)
+		same = same and JSON.stringify(a.places()) == JSON.stringify(b.places()) and a.base == b.base and a.second == b.second
+		same = same and Looks.vary_balls("gen:1", i, flat, form) == Looks.vary_balls("gen:1", i, flat, form)
+		if i > 0 and (JSON.stringify(a.places()) != JSON.stringify(parent.places()) or a.base != parent.base):
+			differ += 1
+		tones[a.tone] = true
+	check(same, "generations: the same species, generation and number always give the same hatchling")
+	var zero := parent.vary("gen:1", 0, mask)
+	check(JSON.stringify(zero.places()) == JSON.stringify(parent.places()) and zero.base == parent.base and zero.second == parent.second and zero.name == parent.name and zero.shape == parent.shape and zero.pattern == parent.pattern, "generations: hatchling 0 is the parent exactly")
+	check(Looks.vary_balls("gen:1", 0, flat, form) == flat, "generations: hatchling 0 has the parent's body exactly")
+	check(differ == 13 and tones.size() >= 12, "generations: the other thirteen all differ from the parent (%d differ, %d tones)" % [differ, tones.size()])
+	check(JSON.stringify(parent.vary("gen:2", 3, mask).places()) != JSON.stringify(parent.vary("gen:1", 3, mask).places()), "generations: another generation gives another herd")
+	# looks only: the same form, the same build, the same run
+	var rec0 := Sim.run(main.isl, Build.of(3, form).species(main.tuning), main.tuning, true).digest()
+	var all_fit := true
+	var runs_same := true
+	var moved := 0.0
+	for i in 14:
+		var vb := Looks.vary_balls("gen:1", i, flat, form)
+		var f := BodyField.new()
+		for k in 4:
+			f.ball[k] = Vector4(vb[k * 4], vb[k * 4 + 1], vb[k * 4 + 2], vb[k * 4 + 3])
+		var fm := f.measure(form)
+		all_fit = all_fit and fm == form
+		if i > 0:
+			moved = maxf(moved, absf(float(vb[2]) - flat[2]) + absf(float(vb[6]) - flat[6]))
+		runs_same = runs_same and Sim.run(main.isl, Build.of(3, fm).species(main.tuning), main.tuning, true).digest() == rec0
+	check(all_fit, "generations: every hatchling's body measures the released form exactly")
+	check(runs_same, "generations: the Sim record of every hatchling's build is the one of the parent")
+	check(moved > 0.01, "generations: the bodies differ (%.3f)" % moved)
+
+	# 50 generations of random choice: everything stays inside its limits
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 77
+	var cur := parent.copy()
+	var cur_balls: Array = flat.duplicate()
+	var ok := true
+	var worst := ""
+	for g in range(1, 51):
+		var pick := rng.randi() % 14
+		var nl := cur.vary("gen:%d" % g, pick, mask)
+		var nb := Looks.vary_balls("gen:%d" % g, pick, cur_balls, form)
+		var f := BodyField.new()
+		for k in 4:
+			f.ball[k] = Vector4(nb[k * 4], nb[k * 4 + 1], nb[k * 4 + 2], nb[k * 4 + 3])
+		var t := nl.tone
+		var good := absf(t.x) <= Looks.TONE_MAX.x + 1e-5 and absf(t.y) <= Looks.TONE_MAX.y + 1e-5 and absf(t.z) <= Looks.TONE_MAX.z + 1e-5
+		good = good and nl.base.s >= minf(nl.root_base.s, Looks.TONE_FLOOR_S) - 1e-4 and nl.base.v >= minf(nl.root_base.v, Looks.TONE_FLOOR_V) - 1e-4
+		good = good and nl.second.s >= minf(nl.root_second.s, Looks.TONE_FLOOR_S) - 1e-4 and nl.second.v >= minf(nl.root_second.v, Looks.TONE_FLOOR_V) - 1e-4
+		good = good and nl.bumps.size() <= Looks.MAX_BUMPS and f.measure(form) == form
+		for k in 6:
+			good = good and nl.part_long[k] >= Looks.PART_MIN - 1e-5 and nl.part_long[k] <= Looks.PART_MAX + 1e-5 and nl.part_wide[k] >= Looks.PART_MIN - 1e-5 and nl.part_wide[k] <= Looks.PART_MAX + 1e-5
+		for b in nl.bumps:
+			good = good and float(b.out) >= 0.0 and float(b.out) <= Looks.BUMP_OUT_MAX and float(b.r) >= Looks.BUMP_R_MIN and float(b.r) <= Looks.BUMP_R_MAX
+		for v in nb:
+			good = good and is_finite(float(v))
+		if not good and ok:
+			worst = "generation %d, pick %d, tone %s, %d bumps" % [g, pick, str(t), nl.bumps.size()]
+		ok = ok and good
+		cur = nl
+		cur_balls = nb
+	check(ok, "generations: 50 generations of random choice stay in their limits (%s)" % worst)
+	check(cur.root_base == parent.root_base and cur.name == parent.name and cur.pattern == parent.pattern and cur.shape == parent.shape, "generations: the species keeps its seed colours, name, pattern and part shapes")
+
+	# the result: a winning run, then choose by click and by keys
+	main.start_island(0)
+	main.do_release()
+	check(main.run_until(Main.S.RESULT), "generations: a run to its end")
+	var run := main.run
+	var homed := run.homed_animals()
+	check(homed.size() == main.rec.home and homed.size() >= 1, "generations: %d got home and can be chosen" % homed.size())
+	check(main.hud.lines == main.lines and main.hud.link == Main.LINK_NEAR and not run.near, "generations: the result keeps its own words, and a link leads to those that got home")
+	var speck: float = main.studio.rig.fit_distance(run._fit_end(main.view.best_yaw() + 8.0, 31.0).size)
+	main.hud._gui_input(_click_at(run.screen_of(homed[0])))
+	check(run.near and run.chosen == -1 and main.hud.lines == [Main.CHOOSE_FIRST] and main.hud.link == Main.LINK_FAR, "generations: from far away a click on one only brings the camera to them")
+	main._on_link()
+	check(not run.near and main.hud.lines == main.lines and main.hud.link == Main.LINK_NEAR, "generations: the link goes back to the whole island and its words")
+	main.hud._gui_input(_click_at(main.hud._link_rect().get_center()))
+	check(run.near, "generations: the link goes near again")
+	run.go_near(0.0)
+	var sz0 := main.hud._size()
+	var inside := true
+	for i in homed:
+		var q := run.screen_of(i)
+		inside = inside and q.x > sz0.x * 0.05 and q.x < sz0.x * 0.95 and q.y > sz0.y * 0.05 and q.y < sz0.y - 185.0
+	check(inside and main.studio.rig.dist < speck * 0.5, "generations: near, all that got home are in the picture, clear of the words (%.1f m away, %.1f before)" % [main.studio.rig.dist, speck])
+	var cam0 := main.studio.rig.camera.global_position
+	var someone := -1
+	for i in 14:
+		if not (i in homed):
+			someone = i
+			break
+	if someone >= 0:
+		var nowhere := run.screen_of(someone)
+		main.hud.test_mouse = nowhere
+		check(run.pick_animal(nowhere) == -1 or not (run.pick_animal(nowhere) in homed) or someone in homed, "generations: one that did not get home cannot be picked")
+	var first := homed[0]
+	var at := run.screen_of(first)
+	main.hud.test_mouse = at + Vector2(18.0, -14.0)
+	var w := main.hud.widget_at(main.hud.test_mouse)
+	check(w.kind == "animal" and w.id == first or w.kind == "animal", "generations: the cursor 22 px off the middle is still on an animal (%s)" % str(w))
+	var hit := run.pick_animal(at)
+	check(hit == first, "generations: the middle of a homed animal picks it")
+	main.hud.test_mouse = at
+	main.hud._process(0.016)
+	check(main.hud.hover.kind == "animal" and main.hud.mouse_default_cursor_shape == Control.CURSOR_POINTING_HAND, "generations: the hand cursor shows over a homed animal")
+	main.step(0.3)
+	check(run._warm[first] > 0.2, "generations: the one under the cursor glows warm (%.2f)" % run._warm[first])
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	click.position = at
+	main.hud._gui_input(click)
+	check(run.chosen == first and main.hud.lines == [Main.CHOOSE_AFTER], "generations: a click chooses it; the line now says what that does")
+	for k in 12:
+		main.step(0.05)
+	check(run._warm[first] > 0.25 and run._ring != null and run._ring.visible and run.animals[first].position.y <= run._base_y[first] + 0.001, "generations: it keeps a warm glow and has landed again")
+	check(main.studio.rig.camera.global_position.is_equal_approx(cam0), "generations: the camera did not move")
+	if homed.size() >= 2:
+		var other := homed[1]
+		main.hud._gui_input(_click_at(run.screen_of(other)))
+		check(run.chosen == other, "generations: another click changes the choice")
+	main.hud._gui_input(_click_at(run.screen_of(run.chosen)))
+	check(run.chosen == -1 and main.hud.lines == [Main.CHOOSE_FIRST], "generations: clicking the chosen one again takes the choice back")
+	check(main.choose_step(1) and run.chosen == _leftmost(run, homed), "generations: Right from nothing chooses the leftmost")
+	if homed.size() >= 2:
+		var c0 := run.chosen
+		main.choose_step(1)
+		check(run.chosen != c0 and run.screen_of(run.chosen).x > run.screen_of(c0).x - 0.01, "generations: Right steps on to the next one along the screen")
+		main.choose_step(-1)
+		check(run.chosen == c0, "generations: Left steps back")
+	# the link stands clear of the button and inside the narrowest picture (4:3)
+	var lr := main.hud._link_rect()
+	check(not lr.intersects(main.hud._button_rect()) and lr.end.x < main.hud._size().x, "generations: the link is clear of the button and inside the screen")
+	var esc := InputEventKey.new()
+	esc.keycode = KEY_ESCAPE
+	esc.pressed = true
+	main._unhandled_key_input(esc)
+	check(not run.near and not main.settings.is_open and main.hud.lines == main.lines, "generations: Esc steps back to the island first, it does not open the settings")
+
+	# nobody chosen: everything stays as the player made it
+	main.run.chosen = -1
+	var places0 := main.places.duplicate(true)
+	var balls0 := main.balls.duplicate()
+	var gen0 := main.game.generation
+	var line0 := main.game.line.size()
+	var got := [0]
+	main.on_win = func(_i: int, _r: RunRecord, _b: Build, _l: Looks) -> void: got[0] += 1
+	main.do_reshape()
+	check(got[0] == 1 and main.places == places0 and main.balls == balls0 and main.game.generation == gen0 and main.game.line.size() == line0, "generations: with nobody chosen the parent carries on unchanged")
+
+	# somebody chosen: their looks and body are the species' now, everywhere
+	main.start_island(0)
+	main.do_release()
+	check(main.run_until(Main.S.RESULT), "generations: a second run to its end")
+	run = main.run
+	homed = run.homed_animals()
+	var pick_i := homed[homed.size() - 1]
+	check(main.choose_step(-1) and run.chosen >= 0, "generations: Left from nothing chooses one")
+	run.chosen = -1
+	run.choose(pick_i)
+	var h := run.chosen_hatch()
+	var chosen_places := (h.looks as Looks).places()
+	var chosen_balls: Array = (h.balls as Array).duplicate()
+	var chosen_base: Color = (h.looks as Looks).base
+	var parent_places := main.places.duplicate(true)
+	main.do_reshape()
+	check(main.game.generation == gen0 + 1 and main.game.line.size() == line0 + 1, "generations: the generation counts on and the parent joins the line (generation %d, %d ancestors)" % [main.game.generation, main.game.line.size()])
+	check(JSON.stringify(main.game.line[-1].places) == JSON.stringify(parent_places) and int(main.game.line[-1].generation) == gen0, "generations: the line holds the parent as it was")
+	check(JSON.stringify(main.places) == JSON.stringify(chosen_places) and main.balls == chosen_balls, "generations: the species now looks like the chosen one")
+	check(JSON.stringify(main.game.latest_places(main.game.species_seed)) == JSON.stringify(chosen_places) and main.game.latest_balls(main.game.species_seed) == chosen_balls, "generations: the next island takes the chosen one's looks and body")
+	check(JSON.stringify(main.game.last[0].places) == JSON.stringify(chosen_places), "generations: the island's last build is the chosen one")
+	var entry: Dictionary = main.game.made[-1]
+	check(int(entry.generation) == gen0 + 1 and JSON.stringify(entry.places) == JSON.stringify(chosen_places), "generations: the species list holds it, with its generation")
+	var tv := TableView.make_view(entry)
+	check(tv.looks.base.is_equal_approx(chosen_base) and tv.looks.bumps.size() == (h.looks as Looks).bumps.size(), "generations: the table shows that individual (colour, bumps)")
+	tv.free()
+	var tview := TableView.new()
+	tview.set_labels([{"seed": "x", "name": "Borro", "key": "3 000000 0,0,0", "island": 0, "home": 9, "generation": 3}])
+	check(tview.labels.get(0, "").contains("Borro, generation 3"), "generations: the table caption names the generation (%s)" % str(tview.labels.get(0, "")))
+	tview.free()
+	var round := Save.from_dict(JSON.parse_string(JSON.stringify(Save.to_dict(main.game))))
+	check(round.generation == main.game.generation and round.line.size() == main.game.line.size() and JSON.stringify(round.made[-1].places) == JSON.stringify(chosen_places), "generations: the generation, the line and the chosen looks survive a save")
+	main.start_island(0)
+	check(main.creator.looks.base.is_equal_approx(chosen_base) and JSON.stringify(main.creator.looks.places()) == JSON.stringify(chosen_places) and main.hud.generation == gen0 + 1, "generations: the creator opens with the chosen one, and says its generation")
+	main.on_win = Callable()
+	# a new seed starts again
+	main.reroll("another")
+	check(main.game.generation == 1 and main.game.line.is_empty() and main.creator.looks.tone == Vector3.ZERO and main.hud.generation == 1, "generations: a new seed is generation 1 again, with the seed's own colours")
+
+
+func _click_at(p: Vector2) -> InputEventMouseButton:
+	var ev := InputEventMouseButton.new()
+	ev.button_index = MOUSE_BUTTON_LEFT
+	ev.pressed = true
+	ev.position = p
+	return ev
+
+
+func _leftmost(run: RunView, ids: Array[int]) -> int:
+	var best := ids[0]
+	for i in ids:
+		if run.screen_of(i).x < run.screen_of(best).x:
+			best = i
+	return best

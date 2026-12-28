@@ -31,7 +31,7 @@ static func clean_places(places: Dictionary, seed_text: String, mask: int) -> Di
 	var out := places.duplicate(true)
 	# the bumps and the hand-shaped parts: only what Looks would read, in range, or nothing at all
 	var tidy := Looks.new()
-	for k in ["bumps", "long", "wide"]:
+	for k in ["bumps", "long", "wide", "tone"]:
 		if out.has(k):
 			tidy.apply_places({k: out[k]})
 			out[k] = tidy.places()[k]

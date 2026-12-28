@@ -19,6 +19,10 @@ signal island_won(index: int, rec: RunRecord, build: Build, looks: Looks)
 
 const DEFAULT_SAVE := "user://save.json"
 const DEFAULT_SETTINGS := "user://settings.cfg"
+const CHOOSE_FIRST := "Click the one that carries on."
+const CHOOSE_AFTER := "The next ones take after this one."
+const LINK_NEAR := "Choose who carries on"
+const LINK_FAR := "Whole island"
 const RESULT_KEYS_MS := 1200             # Space and Enter do nothing for this long after the result comes up (the mouse works at once)
 
 @export var autostart := true
@@ -133,6 +137,9 @@ func _ready() -> void:
 	hud.button_pressed.connect(do_reshape)
 	hud.speed_pressed.connect(func() -> void: run.cycle_speed())
 	hud.whistle_pressed.connect(_whistle_word)
+	hud.pick_animal = Callable(run, "pick_animal")
+	hud.animal_clicked.connect(_on_animal_clicked)
+	hud.link_pressed.connect(_on_link)
 	hud.leave_answer.connect(_on_leave_answer)
 	creator.released.connect(_on_released)
 	run.finished.connect(_on_run_finished)
@@ -223,6 +230,7 @@ func _leave(s: int, next := -1) -> void:
 				view.set_gaze(0.0, false)
 		S.RESULT:
 			_clear_called()
+			hud.link = ""
 			hud.lines = []
 			hud.lines_alpha = 0.0
 			hud.button = ""
@@ -263,6 +271,7 @@ func _clear_hud() -> void:
 	hud.clear_note()
 	hud.seed_text = ""
 	hud.lines = []
+	hud.link = ""
 	hud.lines_alpha = 0.0
 	hud.button = ""
 	hud.running = false
@@ -487,6 +496,7 @@ func _enter_create() -> void:
 	var nest := Vector3(isl.nest.x, IslandView.BLANK_Y, isl.nest.y)
 	var yaw := view.best_yaw()
 	creator.fossils = game.fossils
+	creator.generation = game.generation
 	creator.skip = Traits.absent(c)
 	creator.open(build, looks, int(c.owned), int(c.taken), int(c.clay), nest, Callable(view, "ground"), yaw, b, first_run)
 	creator.focus_gene = _focus_next
@@ -518,7 +528,7 @@ func _enter_run() -> void:
 	_clear_called()
 	run.fossil = fossil if (fossil and is_instance_valid(fossil) and not game.has_fossil(island_index)) else null
 	_whistle = Whistle.new()
-	run.play(isl, rec, view, looks, build, balls)
+	run.play(isl, rec, view, looks, build, balls, game.generation)
 	hud.show_whistle = true
 	Sfx.level("music_table", -26.0)
 
@@ -534,8 +544,7 @@ func _enter_result() -> void:
 		gift = game.win()
 		_table_fresh = island_index
 	elif won and island_index == Loose.INDEX:
-		_pebble_fresh = game.add_pebble({"seed": str(Campaign.loose.seed), "row": Campaign.loose.duplicate(true), "name": looks.name,
-			"species_seed": looks.seed_text, "key": build.key(), "balls": balls.duplicate(), "places": places.duplicate(true), "clay": build.clay()})
+		_pebble_fresh = game.add_pebble(_pebble_entry())
 	if won:
 		view.reveal_all(2.5)                 # the whole island comes alive, and with it whatever is still buried there
 	hud.lines = lines
@@ -543,6 +552,7 @@ func _enter_result() -> void:
 	hud.running = false
 	hud.show_whistle = false
 	hud.button = "Take it home" if won else "Reshape"
+	_show_choice()
 	_lines_alpha_goal = 1.0
 	if first_run:
 		first_run = false
@@ -553,6 +563,74 @@ func _enter_result() -> void:
 	result_ready.emit(island_index, rec, why, won)
 	if won:
 		island_won.emit(island_index, rec, build, looks)
+
+
+func _pebble_entry() -> Dictionary:
+	return {"seed": str(Campaign.loose.seed), "row": Campaign.loose.duplicate(true), "name": looks.name,
+		"species_seed": looks.seed_text, "key": build.key(), "balls": balls.duplicate(), "places": places.duplicate(true), "clay": build.clay()}
+
+
+# ------------------------------------------------------------------------------------------------ who carries on
+
+## The words on the result. From far away: what happened, and the way to those that got home. Near them: what a click does, or did.
+func _show_choice() -> void:
+	hud.link = "" if not run.can_choose() else (LINK_FAR if run.near else LINK_NEAR)
+	if not run.near:
+		hud.lines = lines
+	else:
+		hud.lines = [CHOOSE_AFTER if run.chosen >= 0 else CHOOSE_FIRST] as Array[String]
+
+
+## The link: to those that got home, or back to the whole island.
+func _on_link() -> void:
+	if state != S.RESULT or _fading:
+		return
+	if run.near:
+		run.go_far()
+	else:
+		run.go_near()
+	_show_choice()
+
+
+## The player clicked a homed animal: from far away the camera goes to them, near it is chosen. Clicking the chosen one again takes the choice back.
+func _on_animal_clicked(i: int) -> void:
+	if state != S.RESULT or _fading:
+		return
+	if run.near:
+		run.choose(i)
+	else:
+		run.go_near()
+	_show_choice()
+
+
+## Left and right on the result go to those that got home and step through them.
+func choose_step(dir: int) -> bool:
+	if state != S.RESULT or _fading:
+		return false
+	if not run.near:
+		run.go_near()
+	var ok := run.step_choice(dir)
+	_show_choice()
+	return ok
+
+
+## Leaving the result with somebody chosen: its looks and body become the species', and the parent goes into the line of ancestors.
+## With nobody chosen nothing changes: the player's own design carries on as it is.
+func _carry_on() -> void:
+	var h := run.chosen_hatch()
+	if h.is_empty():
+		return
+	game.hand_on({"balls": balls, "places": places, "key": build.key()})
+	looks = h.looks
+	places = looks.places()
+	balls = (h.balls as Array).duplicate()
+	var at := game.island
+	game.island = island_index             # a win has already moved it on to the next island
+	game.remember(build, looks, places, balls, rec.home, true)
+	game.island = at
+	if won and island_index == Loose.INDEX:
+		game.add_pebble(_pebble_entry())
+	_save()
 
 
 # ------------------------------------------------------------------------------------------------ what the player does
@@ -603,6 +681,7 @@ func _on_run_finished() -> void:
 func do_reshape() -> void:
 	if state != S.RESULT or _fading:
 		return
+	_carry_on()
 	if won:
 		if on_win.is_valid():
 			on_win.call(island_index, rec, build, looks)
@@ -616,10 +695,15 @@ func do_reshape() -> void:
 
 func reroll(text: String) -> void:
 	game.species_seed = text
+	game.restart_line()                      # a new species starts again from the first generation, with the seed's own colours
+	for k in game.last:
+		(game.last[k].places as Dictionary).erase("tone")
 	if state == S.CREATE:
 		creator.reroll(text)
 		looks = creator.looks
 		hud.species_name = looks.name
+		creator.generation = game.generation
+		hud.generation = game.generation
 
 
 # ------------------------------------------------------------------------------------------------ the whistle
@@ -910,6 +994,7 @@ func _enter_ending() -> void:
 	ending.name = "Ending"
 	add_child(ending)
 	ending.less_motion = less_motion
+	ending.line = game.line
 	ending.setup(studio.rig, table, game.made, cur)
 	ending.chosen.connect(func(e: Dictionary) -> void:
 		game.final = {"seed": str(e.get("seed", "")), "name": str(e.get("name", ""))})
@@ -974,6 +1059,8 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 		KEY_ESCAPE:
 			if aiming:
 				stop_aim()                   # Esc ends aiming first; settings open on the next press
+			elif state == S.RESULT and run.near:
+				_on_link()                   # and it steps back from those that got home
 			else:
 				_open_settings()
 			get_viewport().set_input_as_handled()
@@ -983,6 +1070,14 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 				S.RESULT:
 					if manual_time or Time.get_ticks_msec() - _result_ms >= RESULT_KEYS_MS:
 						do_reshape()
+		KEY_LEFT:
+			if state == S.RESULT:
+				choose_step(-1)
+				get_viewport().set_input_as_handled()
+		KEY_RIGHT:
+			if state == S.RESULT:
+				choose_step(1)
+				get_viewport().set_input_as_handled()
 		KEY_W:
 			if state == S.RUN:
 				_whistle_word()
@@ -1040,6 +1135,9 @@ func step(dt: float) -> void:
 	if settings and settings.is_open:
 		dt = 0.0
 	run.gather_step(dt)
+	if state == S.RESULT:
+		var over := hud.widget_at(hud.mouse_at())
+		run.result_step(dt, int(over.id) if over.kind == "animal" else -1)
 	if state == S.RUN:
 		run.advance(dt)
 		_whistle_poll()

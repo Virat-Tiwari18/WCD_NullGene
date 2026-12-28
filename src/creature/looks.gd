@@ -35,6 +35,9 @@ var shell_reach := 1.25
 var bumps: Array[Dictionary] = []       # pulled-out pieces of clay, looks only: {n: unit direction on the right side, out: metres, r: radius, lean: Vector2}
 var part_long := PackedFloat32Array([1.0, 1.0, 1.0, 1.0, 1.0, 1.0])   # per gene: longer or shorter by hand
 var part_wide := PackedFloat32Array([1.0, 1.0, 1.0, 1.0, 1.0, 1.0])   # per gene: thicker or thinner by hand
+var root_base := COLOURS[0]             # the colours the seed rolled, before any tone
+var root_second := COLOURS[1]
+var tone := Vector3.ZERO                # inherited shift of both colours from the seed's: hue, saturation, value (see TONE_MAX)
 
 
 static func roll(text: String, unlocked: Dictionary = {}) -> Looks:
@@ -47,6 +50,8 @@ static func roll(text: String, unlocked: Dictionary = {}) -> Looks:
 	l.base = COLOURS[c]
 	l.base.h = fposmod(l.base.h + r.randf_range(-0.015, 0.015), 1.0)
 	l.second = l.base.lightened(0.28) if r.randf() < 0.5 else l.base.lerp(COLOURS[(c + r.randi_range(1, 7)) % COLOURS.size()], 0.75)
+	l.root_base = l.base
+	l.root_second = l.second
 	l.pattern = r.randi() % 4
 	l.phase = Vector3(r.randf(), r.randf(), r.randf()) * TAU
 	var keys := SHAPES.keys()
@@ -111,6 +116,7 @@ func places() -> Dictionary:
 	d["bumps"] = bl
 	d["long"] = Array(part_long)
 	d["wide"] = Array(part_wide)
+	d["tone"] = [tone.x, tone.y, tone.z]
 	return d
 
 
@@ -119,6 +125,7 @@ func keep() -> Dictionary:
 	var d := {}
 	for k in PLACE_KEYS:
 		d[k] = get(k)
+	d["tone"] = tone
 	d["shape"] = shape.duplicate()
 	d["bumps"] = bumps.duplicate(true)
 	d["long"] = part_long.duplicate()
@@ -133,6 +140,7 @@ func put_back(d: Dictionary) -> void:
 	bumps.assign((d.bumps as Array).duplicate(true))
 	part_long = (d.long as PackedFloat32Array).duplicate()
 	part_wide = (d.wide as PackedFloat32Array).duplicate()
+	set_tone(d.get("tone", Vector3.ZERO))
 
 
 func apply_places(d: Dictionary) -> void:
@@ -146,6 +154,14 @@ func apply_places(d: Dictionary) -> void:
 	_apply_bumps(d.get("bumps", null))
 	part_long = _apply_scales(d.get("long", null))
 	part_wide = _apply_scales(d.get("wide", null))
+	var t: Variant = d.get("tone", null)
+	if t is Array and (t as Array).size() == 3:
+		var ok := true
+		for x in t:
+			if not (x is int or x is float) or not is_finite(float(x)):
+				ok = false
+		if ok:
+			set_tone(Vector3(float(t[0]), float(t[1]), float(t[2])))
 
 
 ## One bump made safe: a direction on the right side (snapped to the middle line when it is close), out, radius and lean inside their limits.
@@ -204,3 +220,152 @@ func _apply_shape(v: Variant) -> void:
 	var sizes := SHAPES.values()
 	for g in 6:
 		shape[g] = clampi(int(v[g]), 0, mini(Fossils.SHAPE, (sizes[g] as Array).size() - 1))
+
+# ----------------------------------------------------------------------------------------------- generations
+# The herd varies a little, looks only: nothing here touches the Sim, the Build, the clay or the form step.
+
+const TONE_MAX := Vector3(0.25, 0.20, 0.16)    # most a colour may drift from the seed's, hue / saturation / value
+const TONE_STEP := Vector3(0.05, 0.07, 0.06)   # most one hatchling differs from its parent
+const TONE_FLOOR_S := 0.20                     # never greyer than this (or than the seed's own, when that was paler)
+const TONE_FLOOR_V := 0.40                     # never darker than this (or than the seed's own)
+const PART_STEP := 0.18
+const BALL_R_STEP := 0.11
+const BALL_POS_STEP := 0.08
+const BUMP_NEW_OUT := Vector2(0.10, 0.26)
+const BUMP_NEW_R := Vector2(0.09, 0.16)
+
+
+## The colour `c` moved by tone `t` (hue, saturation, value), kept clear of grey and black.
+static func toned(c: Color, t: Vector3) -> Color:
+	if t == Vector3.ZERO:
+		return c
+	var s := clampf(c.s + t.y, minf(c.s, TONE_FLOOR_S), 1.0)
+	var v := clampf(c.v + t.z, minf(c.v, TONE_FLOOR_V), 1.0)
+	return Color.from_hsv(fposmod(c.h + t.x, 1.0), s, v, c.a)
+
+
+## Both colours at the seed's, moved by `t` (clamped to TONE_MAX).
+func set_tone(t: Vector3) -> void:
+	if not t.is_finite():
+		t = Vector3.ZERO
+	tone = Vector3(clampf(t.x, -TONE_MAX.x, TONE_MAX.x), clampf(t.y, -TONE_MAX.y, TONE_MAX.y), clampf(t.z, -TONE_MAX.z, TONE_MAX.z))
+	base = toned(root_base, tone)
+	second = toned(root_second, tone)
+
+
+## An exact copy: the same seed, every place, bump, part shape and tone.
+func copy() -> Looks:
+	var l := Looks.roll(seed_text)
+	l.put_back(keep())
+	return l
+
+
+## 0.35..1 of a step, either way: a hatchling is never "a little different by nothing".
+static func _spread(r: RandomNumberGenerator) -> float:
+	var m := 0.35 + 0.65 * r.randf()
+	return m if r.randf() < 0.5 else -m
+
+
+## Hatchling i of the herd of generation `text` (the species seed and the generation): a copy of this one, changed a little. Hatchling 0 is this one exactly.
+## `mask` is what the species wears; only those parts get another length or thickness. Same text and i always give the same look.
+func vary(text: String, i: int, mask := 63) -> Looks:
+	var l := copy()
+	if i <= 0:
+		return l
+	var r := RandomNumberGenerator.new()
+	r.seed = ("%s:vary:%d" % [text, i]).hash()
+	l.set_tone(tone + Vector3(_spread(r) * TONE_STEP.x, _spread(r) * TONE_STEP.y, _spread(r) * TONE_STEP.z))
+	for g in 6:
+		var dl := _spread(r)
+		var dw := _spread(r)
+		if mask & (1 << g) != 0:
+			l.part_long[g] = clampf(l.part_long[g] * (1.0 + PART_STEP * dl), PART_MIN, PART_MAX)
+			l.part_wide[g] = clampf(l.part_wide[g] * (1.0 + PART_STEP * dw), PART_MIN, PART_MAX)
+	var lose := r.randf() < 0.125
+	var change := r.randf() < 0.34
+	var grow := r.randf() < 0.34
+	var which := r.randi()
+	var d_out := _spread(r)
+	var d_r := _spread(r)
+	if lose and not l.bumps.is_empty():
+		var smallest := 0
+		for k in l.bumps.size():
+			if float(l.bumps[k].out) < float(l.bumps[smallest].out):
+				smallest = k
+		l.bumps.remove_at(smallest)
+	if change and not l.bumps.is_empty():
+		var b: Dictionary = l.bumps[which % l.bumps.size()]
+		var nb := clean_bump(b.n, maxf(float(b.out) * (1.0 + 0.3 * d_out), 0.05), float(b.r) * (1.0 + 0.3 * d_r), b.lean)
+		if not nb.is_empty():
+			l.bumps[which % l.bumps.size()] = nb
+	if grow and l.bumps.size() < MAX_BUMPS:
+		var nb := l._new_bump(r, mask)
+		if not nb.is_empty():
+			l.bumps.append(nb)
+	return l
+
+
+## A small new bump somewhere on the right side that is clear of the eyes, the hips, the other parts, the other bumps and the belly. {} if no place was found.
+func _new_bump(r: RandomNumberGenerator, mask: int) -> Dictionary:
+	var out := r.randf_range(BUMP_NEW_OUT.x, BUMP_NEW_OUT.y)
+	var rad := r.randf_range(BUMP_NEW_R.x, BUMP_NEW_R.y)
+	var lean := Vector2(r.randf_range(-0.2, 0.2), r.randf_range(-0.2, 0.2))
+	var avoid: Array[Vector3] = [eye, hip_front, hip_back]
+	if mask & Species.FINS != 0:
+		avoid.append(fin)
+	if mask & Species.ANTENNAE != 0:
+		avoid.append(antenna)
+	for _try in 24:
+		var v := Vector3(r.randf(), r.randf_range(-1.0, 1.0), r.randf_range(-1.0, 1.0))
+		if v.length() < 0.3:
+			continue
+		var n := v.normalized()
+		if n.y < -0.5:
+			continue
+		var clear := true
+		for a in avoid:
+			if n.angle_to(a) < 0.5:
+				clear = false
+		for b in bumps:
+			if n.angle_to(b.n) < 0.45:
+				clear = false
+		if mask & Species.SHELL != 0 and n.dot(shell_axis) > cos(shell_reach):
+			clear = false
+		if clear:
+			return clean_bump(n, out, rad, lean)
+	return {}
+
+
+## The 16 floats of hatchling i's body: the parent's moulded balls changed a little (radius by BALL_R_STEP, places by BALL_POS_STEP), then squeezed until the body measures
+## exactly `form`, so its clay, cost and attributes stay what they are. Hatchling 0, and any that cannot be fitted, get the parent's balls as they are.
+static func vary_balls(text: String, i: int, balls: Array, form: Vector3i) -> Array:
+	if i <= 0:
+		return balls
+	var work: Array = []
+	if balls.size() == 16:
+		for k in 4:
+			work.append(Vector4(balls[k * 4], balls[k * 4 + 1], balls[k * 4 + 2], balls[k * 4 + 3]))
+	else:
+		for b in BodyField.REST:
+			work.append(b)
+		var f := BodyField.new()
+		if f.measure(form) != form:
+			return balls                 # the resting lump is not what this form means: leave the body alone
+	var r := RandomNumberGenerator.new()
+	r.seed = ("%s:balls:%d" % [text, i]).hash()
+	for k in 4:
+		var b: Vector4 = work[k]
+		var dr := _spread(r)
+		var dx := _spread(r)
+		var dy := _spread(r)
+		b.z *= 1.0 + BALL_R_STEP * dr
+		b.x += BALL_POS_STEP * dx
+		b.y += BALL_POS_STEP * dy
+		work[k] = b
+	var fitted := Creator.fit_form(work, form)
+	if fitted.size() != 4:
+		return balls
+	var out: Array = []
+	for v: Vector4 in fitted:
+		out.append_array([v.x, v.y, v.z, v.w])
+	return out

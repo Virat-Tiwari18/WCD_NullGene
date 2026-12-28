@@ -10,11 +10,13 @@ signal ghost_clicked(gene: int)
 signal speed_pressed
 signal leave_answer(leave: bool)
 signal whistle_pressed
+signal animal_clicked(index: int)
+signal link_pressed
 
 const TEXT := Color("#2B2B2E")
 const CRIMSON := Color("#8E2F33")
 const NAMES: Array[String] = ["eyes", "legs", "shell", "fins", "spikes", "antennae"]
-const HANDS: Array[String] = ["bead", "release", "button", "whistle", "speed", "ghost", "stay", "leave"]   # what the pointing hand is shown over
+const HANDS: Array[String] = ["bead", "release", "button", "whistle", "speed", "ghost", "stay", "leave", "animal", "link"]   # what the pointing hand is shown over
 const ATTR: Array[String] = ["speed", "grip", "float", "toughness", "senses"]
 
 var font: Font
@@ -25,6 +27,9 @@ const HALO := Color("#E7E3DB")          # paper round the letters: unseen on the
 const HALO_W := 8
 var seed_text := ""
 var species_name := ""
+var generation := 1                     # shown beside the name from the second on
+var link := ""                          # a smaller word to the right of the button: on the result, the way to those that got home and back
+var pick_animal := Callable()           # (Vector2) -> int: the animal that got home under the cursor on the result, or -1
 var show_creator := false
 var show_beads := false
 var show_attr := false
@@ -121,6 +126,13 @@ func _button_rect() -> Rect2:
 	return Rect2(sz.x * 0.5 - w * 0.5 - 12.0, sz.y - 82.0, w + 24.0, 56.0)
 
 
+## The link stands to the right of the button, on the same underline.
+func _link_rect() -> Rect2:
+	var b := _button_rect()
+	var w := font.get_string_size(link, HORIZONTAL_ALIGNMENT_LEFT, -1, LINK_SIZE).x
+	return Rect2(b.end.x + 36.0, b.position.y, w + 24.0, b.size.y)
+
+
 func _whistle_label() -> String:
 	return "To the piece" if aiming else "Whistle"
 
@@ -131,6 +143,7 @@ func _whistle_rect() -> Rect2:
 	return Rect2(sz.x * 0.5 - w * 0.5 - 12.0, sz.y - 82.0, w + 24.0, 56.0)
 
 
+const LINK_SIZE := 24
 const TOP_RIGHT := 46.0                 # distance of the right edge of the top right lines from the screen edge
 const SPEED_Y := 120.0                  # baseline of the speed line
 
@@ -163,10 +176,16 @@ func widget_at(p: Vector2) -> Dictionary:
 		return {"kind": "release", "id": 0}
 	if button != "" and _button_rect().has_point(p):
 		return {"kind": "button", "id": 0}
+	if link != "" and _link_rect().has_point(p):
+		return {"kind": "link", "id": 0}
 	if running and show_whistle and _whistle_rect().has_point(p):
 		return {"kind": "whistle", "id": 0}
 	if running and _speed_rect().has_point(p):
 		return {"kind": "speed", "id": 0}
+	if lines.size() > 0 and button != "" and pick_animal.is_valid():
+		var who: int = pick_animal.call(p)
+		if who >= 0:
+			return {"kind": "animal", "id": who}
 	if show_creator:
 		for gh in ghosts:
 			if gh.taken or gh.gene == 4:
@@ -193,6 +212,8 @@ func _gui_input(event: InputEvent) -> void:
 			"ghost": ghost_clicked.emit(w.id)
 			"speed": speed_pressed.emit()
 			"whistle": whistle_pressed.emit()
+			"animal": animal_clicked.emit(w.id)
+			"link": link_pressed.emit()
 			"stay": leave_answer.emit(false)
 			"leave": leave_answer.emit(true)
 		accept_event()
@@ -242,6 +263,9 @@ func _draw() -> void:
 		_draw_ghosts()
 		if species_name != "":
 			_centred(species_name, sz.y - 175.0, 40, TEXT, true)
+			if generation > 1:
+				var nw := font_medium.get_string_size(species_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 40).x
+				_text("Generation %d" % generation, Vector2(sz.x * 0.5 + nw * 0.5 + 24.0, sz.y - 175.0), 22, Color(TEXT, 0.7))
 		if show_attr:
 			_draw_attributes(sz)
 		if show_beads:
@@ -283,6 +307,10 @@ func _draw() -> void:
 		var r := _button_rect()
 		_text(button, Vector2(r.position.x + 12.0, r.position.y + 38.0), 34)
 		_underline(Vector2(r.position.x + 12.0, r.position.y + 46.0), r.size.x - 24.0, 1.0 if hover.kind == "button" else 0.0)
+	if link != "" and lines_alpha > 0.01:
+		var r := _link_rect()
+		_text(link, Vector2(r.position.x + 12.0, r.position.y + 38.0), LINK_SIZE, Color(TEXT, lines_alpha))
+		_underline(Vector2(r.position.x + 12.0, r.position.y + 46.0), r.size.x - 24.0, 1.0 if hover.kind == "link" else 0.0)
 	for p in popups:
 		var k: float = p.age / 1.1
 		var a := (1.0 - k) if k > 0.5 else 1.0

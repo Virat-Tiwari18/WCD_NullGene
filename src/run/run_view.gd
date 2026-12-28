@@ -24,6 +24,12 @@ const BALL_R := 0.14                      # the ball of clay that goes home
 const MOUND_RISE := 0.45                  # seconds from flat to full height
 const MOUND_SINK := 0.05                  # the skirt goes this far under the ground, so a slope shows no gap
 const MOUND_BOG := 0.55                   # a bog swallowed it: a lower mound
+const PICK_PX := 28.0                     # how near (screen pixels) the cursor must be to a homed animal to choose it, at least
+const NEAR_MIN := 7.0                     # metres across the screen when choosing: never nearer, never farther
+const NEAR_MAX := 17.0
+const RISE := 4.0                         # how much higher the carried piece goes then, so that it hides nobody
+const HOP_TIME := 0.5                     # the hop of the one that was chosen
+const BUILD_MS := 6.0                     # per frame, what the herd may spend on dressing the hatchlings that are not out yet
 
 var rig: CameraRig
 var hud: Hud
@@ -32,8 +38,13 @@ var rec: RunRecord
 var island_view: IslandView
 var looks: Looks
 var build: Build
-var kit: SpeciesKit
+var kit: SpeciesKit                      # the parent's: hatchling 0 wears it and the mounds and clay balls of the herd are made from its looks
+var generation := 1                      # which generation this herd is (the hatchlings are varied from the parent by it)
+var herd: Array[Dictionary] = []         # per animal: {looks: Looks, balls: Array (16 floats or empty)}; 0 is the parent exactly
+var chosen := -1                         # the homed animal the player clicked on the result, or -1
 var why_getter := Callable()             # () -> Explain, blocks until it is ready
+var near := false                         # on the result: the camera stands close to those that got home, and a click chooses one
+
 var animals: Array[CreatureView] = []
 var speed_mult := 1
 var tick_f := 0.0
@@ -76,6 +87,10 @@ var _balls: Array[Dictionary] = []
 var _sounds_left := 0
 var _gale_rng := RandomNumberGenerator.new()
 var _slots: Array[Vector2] = []
+var _slots_done := true                    # the places are all found (they are found a little each frame, see _slots_step)
+var _sr_i := 0
+var _sr_deg := 0
+var _sr_ring := PackedVector2Array()
 var _slot_of := PackedInt32Array()
 var _slot_taken := PackedByteArray()
 var _home_t := PackedFloat32Array()
@@ -84,11 +99,22 @@ var _probe: Camera3D
 var _look_up := 0.0                      # the whistle: every living animal looks at the camera for this long
 var _dig_who := -1                       # the one that found the fossil looks at it for a moment
 var _dig_t := 0.0
+var _built := PackedByteArray()          # per animal: its body is made (it is made when it hatches, or a little earlier)
+var _order := PackedInt32Array()         # animals in the order they hatch
+var _next_build := 0
+var _kits: Array = []                    # per animal: the kit that is made but not yet worn by a body
+var _hover := -1                         # the homed animal under the cursor on the result
+var _hop := PackedFloat32Array()         # per animal: seconds since it was chosen, or -1
+var _near_k := 0.0                        # 0 far, 1 near: the lifted piece rises out of the way
+var _ring: AimRing                       # the dashed ring under the chosen one
+var _warm := PackedFloat32Array()        # per animal: how warm it glows now, 0..1
+var _base_y := PackedFloat32Array()      # per animal: where it stands, for the hop
+var _home_ids: Array[int] = []           # the animals that got home, in the order of the herd
 
 
 # ---------------------------------------------------------------------------------------------- start and stop
 
-func play(p_isl: Island, p_rec: RunRecord, p_view: IslandView, p_looks: Looks, p_build: Build, p_balls: Array = []) -> void:
+func play(p_isl: Island, p_rec: RunRecord, p_view: IslandView, p_looks: Looks, p_build: Build, p_balls: Array = [], p_generation := 1) -> void:
 	end_gather()
 	stop()
 	isl = p_isl
@@ -96,13 +122,14 @@ func play(p_isl: Island, p_rec: RunRecord, p_view: IslandView, p_looks: Looks, p
 	island_view = p_view
 	looks = p_looks
 	build = p_build
+	generation = p_generation
+	chosen = -1
+	near = false
+	_near_k = 0.0
+	_hover = -1
 	kit = SpeciesKit.new(build, looks, 4, true)
-	if p_balls.size() == 16:                 # the moulded body: the herd looks like the creature that was released
-		var form: Array[Vector4] = []
-		for i in 4:
-			form.append(Vector4(p_balls[i * 4], p_balls[i * 4 + 1], p_balls[i * 4 + 2], p_balls[i * 4 + 3]))
-		kit.set_balls(form)
-		kit.layout()
+	_dress(kit, p_balls)
+	_hatch(p_balls)
 	tick_f = 0.0
 	done = false
 	follow = true
@@ -136,10 +163,23 @@ func play(p_isl: Island, p_rec: RunRecord, p_view: IslandView, p_looks: Looks, p
 	for e in rec.events:
 		if int(e.ev) == RunRecord.Ev.SPAWN:
 			_spawn[int(e.who)] = int(e.t)
+	_built.resize(Tuning.HERD)
+	_built.fill(0)
+	_kits.clear()
+	_kits.resize(Tuning.HERD)
+	_hop.resize(Tuning.HERD)
+	_hop.fill(-1.0)
+	_warm.resize(Tuning.HERD)
+	_warm.fill(0.0)
+	_base_y.resize(Tuning.HERD)
+	_base_y.fill(0.0)
+	_home_ids.clear()
 	for i in Tuning.HERD:
-		var v := CreatureView.new()
+		if int(rec.fate[i]) == 0:
+			_home_ids.append(i)
+	for i in Tuning.HERD:
+		var v := CreatureView.new()               # the body is made later, one at a time, see _build_ahead
 		add_child(v)
-		v.setup(build, looks, CreatureView.Detail.HERD, kit)
 		v.scale = Vector3.ONE * HERD_SCALE
 		v.visible = false
 		var f := _frame(0, i)
@@ -149,8 +189,16 @@ func play(p_isl: Island, p_rec: RunRecord, p_view: IslandView, p_looks: Looks, p
 	_goal_node = island_view.get_node_or_null("Goal") as Node3D
 	if _goal_node:
 		_goal_y = _goal_node.position.y
+	var by_spawn: Array = range(Tuning.HERD)
+	by_spawn.sort_custom(func(a: int, b: int) -> bool: return _spawn[a] < _spawn[b] or (_spawn[a] == _spawn[b] and a < b))
+	_order = PackedInt32Array(by_spawn)
+	_next_build = 0
 	_make_mounds()
-	_make_slots()
+	_begin_slots()
+	for i in _order:                           # the ones out at the very start are ready at once, the rest while it plays
+		if _spawn[i] > 0:
+			break
+		_ensure_built(i)
 	playing = true
 	if hud:
 		hud.running = true
@@ -159,6 +207,73 @@ func play(p_isl: Island, p_rec: RunRecord, p_view: IslandView, p_looks: Looks, p
 		hud.speed = speed_mult
 		hud.hint = ""
 	frame_island(1.2)
+
+
+## The balls of a moulded body onto a kit (16 floats; nothing to do for none).
+func _dress(k: SpeciesKit, balls: Array) -> void:
+	if balls.size() == 16:                   # the moulded body: the herd looks like the creature that was released
+		var form: Array[Vector4] = []
+		for i in 4:
+			form.append(Vector4(balls[i * 4], balls[i * 4 + 1], balls[i * 4 + 2], balls[i * 4 + 3]))
+		k.set_balls(form)
+		k.layout()
+
+
+## The looks and body of every hatchling: the first is the parent, the others are varied from it (Looks.vary), the same every time for this species and generation.
+func _hatch(parent_balls: Array) -> void:
+	herd.clear()
+	var text := "%s:%d" % [looks.seed_text, generation]
+	for i in Tuning.HERD:
+		if i == 0:
+			herd.append({"looks": looks, "balls": parent_balls})
+		else:
+			herd.append({"looks": looks.vary(text, i, build.mask), "balls": Looks.vary_balls(text, i, parent_balls, build.form)})
+
+
+## The first half of a body: the kit of animal i, with its own materials (its own colours) and its own body.
+func _kit_of(i: int) -> SpeciesKit:
+	if i == 0:
+		return kit
+	if _kits[i] == null:
+		var h: Dictionary = herd[i]
+		var k := SpeciesKit.new(build, h.looks, 4, true)
+		_dress(k, h.balls)
+		_kits[i] = k
+	return _kits[i]
+
+
+## Make the body of animal i if it has none yet.
+func _ensure_built(i: int) -> void:
+	if i >= animals.size() or _built[i] == 1:
+		return
+	_built[i] = 1
+	animals[i].setup(build, herd[i].looks, CreatureView.Detail.HERD, _kit_of(i))
+	_kits[i] = null
+
+
+## Make the bodies of the animals that hatch next, for as long as `budget_ms` allows (always at least one while any is left).
+func _build_ahead(budget_ms: float) -> void:
+	var t0 := Time.get_ticks_usec()
+	var first := true
+	while _next_build < _order.size():
+		var i := _order[_next_build]
+		if _built[i] == 1:
+			_next_build += 1
+			continue
+		if not first and float(Time.get_ticks_usec() - t0) / 1000.0 >= budget_ms:
+			break
+		first = false
+		if i > 0 and _kits[i] == null:
+			_kit_of(i)                         # this frame the kit, the next the body
+		else:
+			_ensure_built(i)
+			_next_build += 1
+
+
+## Tests and pictures: every body is made now.
+func build_all() -> void:
+	for i in animals.size():
+		_ensure_built(i)
 
 
 func stop() -> void:
@@ -173,6 +288,9 @@ func stop() -> void:
 	if _goal_node and is_instance_valid(_goal_node):
 		_goal_node.position.y = _goal_y
 	_goal_node = null
+	if _ring:
+		_ring.queue_free()
+		_ring = null
 	if _probe:
 		_probe.queue_free()
 		_probe = null
@@ -225,6 +343,8 @@ func advance(dt: float) -> void:
 	if not playing or rec == null:
 		return
 	_clock += dt
+	_slots_step(BUILD_MS)
+	_build_ahead(BUILD_MS)
 	_grow_mounds(dt * float(speed_mult))
 	_look_up = maxf(_look_up - dt, 0.0)
 	_dig_t = maxf(_dig_t - dt, 0.0)
@@ -269,10 +389,13 @@ func advance(dt: float) -> void:
 			continue
 		if tick_f < float(_spawn[i]):
 			continue
+		_ensure_built(i)
 		var f0 := _frame(k, i)
 		var f1 := _frame(mini(k + 1, rec.ticks - 1), i)
 		var pos := Vector2(lerpf(f0[0], f1[0], fr), lerpf(f0[1], f1[1], fr))
 		var st := int(f0[3])
+		if st == RunRecord.State.HOME and not _slots_done:
+			_slots_step(1.0e9)                 # the first to get home: the places must be there
 		pos += _off[i]
 		var at_piece := false
 		if st == RunRecord.State.HOME and _dead_t[i] < 0.0 and not _slots.is_empty():
@@ -444,6 +567,12 @@ func _frame_with_stalker() -> bool:
 ## Places for the survivors on rings round the piece's dashed outline (0.9 m outside it, then 2 m and 3.1 m if the first ring is
 ## full or runs off the island), only on dry land, never closer than SLOT_GAP to each other, so bodies never meet.
 func _make_slots() -> void:
+	_begin_slots()
+	_slots_step(1.0e9)
+
+
+## The arrays for the places, and the work of finding them set to start. It is done a little each frame (see _slots_step): a ring is 360 searches along a ray.
+func _begin_slots() -> void:
 	_slots.clear()
 	var n := clampi(rec.home, 0, Tuning.HERD)
 	_slot_of.resize(Tuning.HERD)
@@ -454,21 +583,36 @@ func _make_slots() -> void:
 	_home_t.fill(0.0)
 	_off.resize(Tuning.HERD)
 	_off.fill(Vector2.ZERO)
-	if n == 0:
+	_slots_done = n == 0
+	_sr_i = 0
+	_sr_deg = 0
+	_sr_ring = PackedVector2Array()
+
+
+## Go on finding places for `budget_ms` (at least one step), ring by ring, a few degrees at a time.
+func _slots_step(budget_ms: float) -> void:
+	if _slots_done:
 		return
+	var t0 := Time.get_ticks_usec()
+	var n := clampi(rec.home, 0, Tuning.HERD)
 	var yaw := island_view._view_yaw
 	var c := cos(yaw)
 	var sn := sin(yaw)
 	var toward := Vector2(sin(deg_to_rad(island_view.best_yaw())), cos(deg_to_rad(island_view.best_yaw())))
-	for off in [0.55, 1.85, 3.15, 4.45]:
-		var ring := PackedVector2Array()
-		for deg in 360:
-			var d := Vector2.from_angle(deg_to_rad(deg))
+	var offs: Array[float] = [0.55, 1.85, 3.15, 4.45]
+	while not _slots_done:
+		var off := offs[_sr_i]
+		while _sr_deg < 360:
+			var d := Vector2.from_angle(deg_to_rad(_sr_deg))
 			var r := 9.0
 			while r > 0.5 and IslandView._plan(d * r) > off:
 				r -= 0.04
 			var l := d * (r + 0.04)
-			ring.append(isl.goal + Vector2(l.x * c + l.y * sn, -l.x * sn + l.y * c))
+			_sr_ring.append(isl.goal + Vector2(l.x * c + l.y * sn, -l.x * sn + l.y * c))
+			_sr_deg += 1
+			if _sr_deg % 6 == 0 and float(Time.get_ticks_usec() - t0) / 1000.0 >= budget_ms:
+				return
+		var ring := _sr_ring
 		# start on the side facing the camera, so the near half fills first
 		var start := 0
 		var best := -9.0
@@ -500,8 +644,11 @@ func _make_slots() -> void:
 					break
 			if free:
 				_slots.append(q)
-		if _slots.size() >= n:
-			break
+		_sr_i += 1
+		_sr_deg = 0
+		_sr_ring = PackedVector2Array()
+		if _slots.size() >= n or _sr_i >= offs.size():
+			_slots_done = true
 
 
 func _dry(p: Vector2) -> bool:
@@ -610,9 +757,13 @@ func _finish() -> void:
 	done = true
 	if follow:
 		# the camera steps back until the whole island sits above the result text: the words stand on the empty studio, not on the clay
-		var v := _fit_end(island_view.best_yaw() + 8.0, 31.0)
-		rig.frame(v.centre, v.size, island_view.best_yaw() + 8.0, 31.0, 1.4)
+		_frame_overview(1.4)
 	finished.emit()
+
+
+func _frame_overview(time: float) -> void:
+	var v := _fit_end(island_view.best_yaw() + 8.0, 31.0)
+	rig.frame(v.centre, v.size, island_view.best_yaw() + 8.0, 31.0, time)
 
 
 ## The tightest framing that shows the whole island, centred, above the lines of the result (y 850 of 1080).
@@ -835,8 +986,10 @@ func _add_fallen(i: int, _a: CreatureView) -> void:
 			d["yaw"] = fposmod(float(i) * 2.399, TAU)
 			d["size"] = 0.88 + 0.24 * fposmod(float(i) * 0.618 + 0.17, 1.0)
 			d["high"] = MOUND_BOG if cause == RunRecord.Cause.BOG else 1.0
-			var tint := 0.25 if cause == RunRecord.Cause.GAZE else 1.0      # the body went dark under the gaze, so does what is left
-			d["tint"] = tint
+			var dark := 0.25 if cause == RunRecord.Cause.GAZE else 1.0      # the body went dark under the gaze, so does what is left
+			d["who"] = i
+			d["dark"] = dark
+			d["tint"] = _own_tint(i) * dark
 			mm.visible_instance_count = slot + 1
 			_rising += 1
 			_put_mound(d, 0.0)
@@ -867,8 +1020,8 @@ func _put_mound(d: Dictionary, rise: float) -> void:
 	var custom := Color((ge - gw) / (2.0 * l), (gn - gs) / (2.0 * l), (ge + gw - 2.0 * g0) / (2.0 * l * l), (gn + gs - 2.0 * g0) / (2.0 * l * l))
 	_mound_mm.multimesh.set_instance_transform(int(d.mound), Transform3D(bs, at + Vector3(0, MOUND_LIFT, 0)))
 	_mound_mm.multimesh.set_instance_custom_data(int(d.mound), custom)
-	var ti := float(d.tint)
-	_mound_mm.multimesh.set_instance_color(int(d.mound), Color(ti, ti, ti, 1.0 - st))
+	var ti: Color = d.tint
+	_mound_mm.multimesh.set_instance_color(int(d.mound), Color(ti.r, ti.g, ti.b, 1.0 - st))
 
 
 func _grow_mounds(dt: float) -> void:
@@ -891,6 +1044,194 @@ func _finish_mounds() -> void:
 func _process(dt: float) -> void:
 	if done and _rising > 0:
 		_grow_mounds(dt)
+
+
+# ---------------------------------------------------------------------------------------------- choosing who carries on
+
+## The animals that got home.
+func homed_animals() -> Array[int]:
+	return _home_ids.duplicate()
+
+
+## Is there anyone to choose: the run is over and at least one got home.
+func can_choose() -> bool:
+	return playing and done and not _home_ids.is_empty()
+
+
+## The camera goes to those that got home, close enough to tell them apart. They stand in the upper part of the picture, clear of the words.
+func go_near(time := 1.0) -> bool:
+	if not can_choose():
+		return false
+	near = true
+	var yaw := deg_to_rad(island_view.best_yaw())
+	var pitch := deg_to_rad(30.0)
+	var side := Vector3(cos(yaw), 0.0, -sin(yaw))
+	var toward := Vector3(cos(pitch) * sin(yaw), sin(pitch), cos(pitch) * cos(yaw))
+	var up := toward.cross(side)
+	var lo := Vector2(INF, INF)
+	var hi := -lo
+	var depth := 0.0
+	for i in _home_ids:
+		var p := animals[i].position
+		for q: Vector3 in [p, p + Vector3(0.0, _up_of(i) * 2.0, 0.0)]:
+			var at := Vector2(q.dot(side), q.dot(up))
+			lo = lo.min(at)
+			hi = hi.max(at)
+		depth += p.dot(toward) / _home_ids.size()
+	var span := hi - lo
+	# the herd fills at most 70 % of the width and 55 % of the height
+	var size := clampf(maxf((span.x + 1.0) / 0.7, (span.y + 0.6) * 16.0 / 9.0 / 0.55), NEAR_MIN, NEAR_MAX)
+	var mid := (lo + hi) * 0.5
+	mid.y -= size * 9.0 / 16.0 * 0.09
+	rig.frame(side * mid.x + up * mid.y + toward * depth, size, island_view.best_yaw(), 30.0, time)
+	return true
+
+
+## Back to the whole island.
+func go_far(time := 1.0) -> void:
+	if not near:
+		return
+	near = false
+	_frame_overview(time)
+
+
+## Where the middle of animal i is on the screen.
+func screen_of(i: int) -> Vector2:
+	var p := animals[i].global_position
+	if _hop[i] >= 0.0:
+		p.y -= animals[i].position.y - _base_y[i]      # the middle stays where it stands while it hops: the cursor does not chase it
+	return rig.camera.unproject_position(p + Vector3(0, _up_of(i), 0))
+
+
+## The homed animal under `at` (screen position), or -1: the nearest one within its own size on the screen, but never less than PICK_PX real pixels.
+func pick_animal(at: Vector2) -> int:
+	if not can_choose() or rig == null or rig.camera == null:
+		return -1
+	var cam := rig.camera
+	var vis := cam.get_viewport().get_visible_rect().size
+	var real := float(get_window().size.x) / maxf(vis.x, 1.0)
+	var best := -1
+	var best_d := INF
+	for i in _home_ids:
+		if _gone[i] == 1 or not animals[i].visible:
+			continue
+		var c := screen_of(i)
+		var edge := cam.unproject_position(animals[i].global_position + Vector3(0, _up_of(i), 0) + cam.global_transform.basis.x * 0.4 * HERD_SCALE)
+		var r := maxf(PICK_PX / maxf(real, 0.2), c.distance_to(edge))
+		var d := c.distance_to(at)
+		if d <= r and d < best_d:
+			best_d = d
+			best = i
+	return best
+
+
+func _up_of(i: int) -> float:
+	return animals[i].kit.height * HERD_SCALE * 0.8 if animals[i].kit != null else 0.5
+
+
+## The player clicked animal i: it hops and chirps and keeps a warm glow. Clicking the chosen one again takes the choice back.
+## False when i is not one of those that got home.
+func choose(i: int) -> bool:
+	if not can_choose() or not (i in _home_ids):
+		return false
+	if chosen == i:
+		chosen = -1
+		return true
+	chosen = i
+	if _hop[i] < 0.0:
+		_base_y[i] = animals[i].position.y
+	_hop[i] = 0.0 if not reduced_motion else HOP_TIME
+	Sfx.play("sfx_chirp", randf_range(1.1, 1.4), -10.0)
+	return true
+
+
+## Left (-1) or right (+1): the next homed animal along the screen is chosen. Starts at the far end when nobody is.
+func step_choice(dir: int) -> bool:
+	if not can_choose():
+		return false
+	var order: Array[int] = []
+	for i in _home_ids:
+		if _gone[i] == 0 and animals[i].visible:
+			order.append(i)
+	if order.is_empty():
+		return false
+	order.sort_custom(func(a: int, b: int) -> bool: return screen_of(a).x < screen_of(b).x)
+	var at := order.find(chosen)
+	var next := (0 if dir > 0 else order.size() - 1) if at < 0 else posmod(at + dir, order.size())
+	if next == at:
+		return true
+	chosen = -1
+	return choose(order[next])
+
+
+## What the chosen animal looks like and its body (16 floats or empty), or {} when nobody is chosen.
+func chosen_hatch() -> Dictionary:
+	if chosen < 0 or chosen >= herd.size():
+		return {}
+	return {"i": chosen, "looks": herd[chosen].looks, "balls": herd[chosen].balls}
+
+
+## On the result, each frame: from far away all of them glow when the cursor is on one; near, the one under the cursor glows warm, the chosen one keeps glowing and hops once when it was chosen.
+func result_step(dt: float, hover := -1) -> void:
+	if not playing or not done:
+		return
+	_hover = hover if (hover in _home_ids) else -1
+	_clock += dt
+	_near_k = move_toward(_near_k, 1.0 if near else 0.0, dt / 0.9)
+	if _lift_t >= 0.0 and _goal_node:
+		var u := _near_k * _near_k * (3.0 - 2.0 * _near_k)
+		_goal_node.position.y = _goal_y + 0.6 + RISE * u + 0.05 * sin(_clock * 6.0) * (0.0 if reduced_motion else 1.0)
+	_mark_chosen(dt)
+	for i in _home_ids:
+		if i >= animals.size() or not animals[i].visible:
+			continue
+		_stand(i, dt)
+		var want := 0.35 if i == chosen else (0.3 if i == _hover or (_hover >= 0 and not near) else 0.0)
+		var w := lerpf(_warm[i], want, 1.0 - exp(-dt * 12.0))
+		if absf(w - _warm[i]) > 0.002 or want != 0.0:
+			_warm[i] = w
+			animals[i].glow(-1, WARM, w)
+		elif _warm[i] != 0.0:
+			_warm[i] = 0.0
+			animals[i].glow(-1, WARM, 0.0)
+		if _hop[i] >= 0.0:
+			_hop[i] += dt
+			var u := clampf(_hop[i] / HOP_TIME, 0.0, 1.0)
+			var hop := 0.0 if reduced_motion else 0.32 * sin(PI * u) * (1.0 - 0.3 * u)
+			animals[i].position.y = _base_y[i] + hop
+			if u >= 1.0:
+				_hop[i] = -1.0
+				animals[i].position.y = _base_y[i]
+
+
+## A homed animal on the result: it breathes and blinks where it stands. When the camera comes near it turns round and looks at the player.
+func _stand(i: int, dt: float) -> void:
+	var a := animals[i]
+	var at := Vector2(a.position.x, a.position.z)
+	var to := isl.goal - at
+	if near:
+		var cam := rig.camera.global_position - global_position
+		to = (Vector2(cam.x, cam.z) - at).rotated(0.5 * sin(float(i) * 2.4))      # not all square on: a little from the side shows the shape
+		a.look_at_point(rig.camera.global_position)
+	_head[i] = lerp_angle(_head[i], to.angle(), 1.0 - exp(-dt * 5.0))
+	a.rotation.y = -_head[i] - PI * 0.5
+	a.pose({"dt": maxf(dt, 0.001), "time": _clock, "moved": 0.0, "speed": 0.0, "state": RunRecord.State.WAIT, "ground": Callable(island_view, "ground")})
+
+
+## The ring lies under the chosen one and nowhere else.
+func _mark_chosen(dt: float) -> void:
+	if chosen < 0:
+		if _ring:
+			_ring.hide_ring()
+		return
+	if _ring == null:
+		_ring = AimRing.new()
+		_ring.radius = 0.8
+		_ring.pulse = not reduced_motion
+		add_child(_ring)
+		_ring.setup(island_view)
+	_ring.follow(Vector2(animals[chosen].position.x, animals[chosen].position.z))
+	_ring.update(dt)
 
 
 # ---------------------------------------------------------------------------------------------- the clay goes home
@@ -917,7 +1258,7 @@ func start_gather(nest: Vector2, less: bool) -> void:
 		sph.radial_segments = 20
 		sph.rings = 10
 		ball.mesh = sph
-		ball.material_override = _ball_material(float(d.tint))
+		ball.material_override = _ball_material(int(d.who), float(d.dark))
 		ball.visible = false
 		add_child(ball)
 		_balls.append({"d": d, "node": ball, "from": from, "nest": nest, "t": -0.12 - 0.13 * k, "dur": clampf(0.7 + dist * 0.05, 0.7, 1.2), "hops": maxi(2, roundi(dist / 1.1)),
@@ -928,11 +1269,19 @@ func start_gather(nest: Vector2, less: bool) -> void:
 		end_gather()
 
 
-func _ball_material(tint: float) -> ShaderMaterial:
+## The animal's own base colour against the herd's (what the mound material was made with), as the tint that gives it back.
+func _own_tint(i: int) -> Color:
+	var mine: Color = (herd[i].looks as Looks).base if i < herd.size() else looks.base
+	var par := looks.base
+	return Color(mine.r / maxf(par.r, 0.03), mine.g / maxf(par.g, 0.03), mine.b / maxf(par.b, 0.03), 1.0)
+
+
+func _ball_material(who: int, tint: float) -> ShaderMaterial:
 	var mat := ShaderMaterial.new()
 	mat.shader = load("res://src/creature/shaders/clay_mound.gdshader")      # not clay_part: that one reads vertex colours, a sphere has none
 	mat.set_shader_parameter("tex_clay", load("res://assets/textures/tex_clay.png"))
-	var c := Color(looks.base.r * tint, looks.base.g * tint, looks.base.b * tint)
+	var own: Color = (herd[who].looks as Looks).base if who < herd.size() else looks.base
+	var c := Color(own.r * tint, own.g * tint, own.b * tint)
 	mat.set_shader_parameter("base_colour", c)
 	mat.set_shader_parameter("second_colour", c)
 	mat.set_shader_parameter("lift", 0.22)

@@ -32,6 +32,9 @@ var rig: CameraRig
 var table: TableView
 var entries: Array[Dictionary] = []
 var picked: Dictionary = {}
+var line: Array[Dictionary] = []        # Game.line: the chosen parents of the species that is played now, oldest first. Set before begin()
+var line_seed := ""                     # that species' seed
+var line_now: Dictionary = {}           # and the one that stands at the end of the line, as it is (the entry `current` of setup)
 
 var _stop := false
 var _t := 0.0
@@ -57,6 +60,8 @@ var _ball_pos := Vector3.ZERO
 var _ball_heading := 0.0
 var _ball_roll := false                 # the ball is being driven by the roll, not by actors
 var _ball_hot := false
+var _line_skip := false                 # a click or a key ends the walk of the ancestors
+var _line_views: Array[CreatureView] = []
 
 var _layer: CanvasLayer
 var _main: Label
@@ -72,6 +77,8 @@ var _say_tween: Tween
 func setup(p_rig: CameraRig, p_table: TableView, made: Array, current: Dictionary) -> void:
 	rig = p_rig
 	table = p_table
+	line_seed = str(current.get("seed", ""))
+	line_now = current
 	entries.clear()
 	# those that carried a piece first, then the newest
 	var carried: Array[Dictionary] = []
@@ -214,8 +221,15 @@ func _run() -> void:
 	state = S.SETTLED
 	if not await _wait(1.5): return
 	_say_big("It was the missing piece.")
-	# 8. credits, back to the table
-	if not await _wait(4.0): return
+	# 8. the ones that came before walk past, if there were any
+	if not line.is_empty():
+		if not await _wait(1.2): return
+		await _walk_line()
+		if _stop: return
+		if not await _wait(0.8): return
+	else:
+		if not await _wait(4.0): return
+	# 9. credits, back to the table
 	_show_credits()
 	state = S.CREDITS
 
@@ -481,6 +495,9 @@ func _unhandled_input(event: InputEvent) -> void:
 					_go_roll()
 			elif event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]:
 				_go_roll()
+		S.SETTLED:
+			if (event is InputEventMouseButton and event.pressed) or (event is InputEventKey and event.pressed and not event.echo):
+				_line_skip = true
 		S.CREDITS:
 			if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 				if _back and _back.get_global_rect().has_point(event.position):
@@ -825,6 +842,96 @@ func _ripple() -> void:
 		tw.tween_interval(0.13 * piece + 0.1)
 		tw.tween_method(func(f: float) -> void: a.lift = 0.16 * f, 0.0, 1.0, 0.18).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 		tw.tween_method(func(f: float) -> void: a.lift = 0.16 * (1.0 - f), 0.0, 1.0, 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+
+
+# ------------------------------------------------------------------------------------------------ the ones that came before
+
+const LINE_R := 1.85                    # the row walks round the front of the table at this distance from the middle (kept inside the rim)
+const LINE_SCALE := 0.3                 # the size of one when there are seven or fewer; more of them are smaller, so the row still fits the front of the table
+const LINE_FACE := -20.0                # where the camera stands (degrees): those who stand still face it
+const LINE_AZ_FROM := 165.0             # degrees on the table plan: from the screen's left ...
+const LINE_AZ_TO := 55.0                # ... to its right
+const LINE_MAX_S := 5.0                 # seconds the walk may take
+const LINE_STAND_S := 2.5               # and how long they just stand there when motion is turned down
+
+
+## The generations in order, oldest first, then the species as it ends up: {seed, key, balls, places, generation}.
+func line_entries() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for e in line:
+		var d := e.duplicate(true)
+		d["seed"] = line_seed
+		out.append(d)
+	if not out.is_empty():
+		var now := line_now.duplicate(true)
+		now["generation"] = int(out[-1].get("generation", 1)) + 1
+		now["seed"] = line_seed
+		out.append(now)
+	return out
+
+
+func _line_pos(az: float) -> Vector3:
+	var r := minf(LINE_R, TableShape.rim(az) - 0.28)
+	var p := Vector3(cos(az) * r, 0.0, sin(az) * r)
+	p.y = TableView.surface_y(Vector2(p.x, p.z))
+	return p
+
+
+## The line of ancestors walks past in a row, generation 1 first, small. Ends by itself in LINE_MAX_S, or at a click or a key. With motion turned down they stand still.
+func _walk_line() -> void:
+	var row := line_entries()
+	var n := row.size()
+	if n < 2:
+		return
+	_line_skip = false
+	_line_views.clear()
+	for e in row:
+		var v := TableView.make_view(e)
+		v.scale = Vector3.ONE * 0.001
+		add_child(v)
+		_line_views.append(v)
+	var a0 := deg_to_rad(LINE_AZ_FROM)
+	var a1 := deg_to_rad(LINE_AZ_TO)
+	var arc := (a0 - a1) * LINE_R
+	var scale := minf(LINE_SCALE, 2.1 / float(n))
+	var gap := scale * 1.5
+	var total := arc + gap * float(n - 1)
+	var speed := maxf(1.2, total / LINE_MAX_S)
+	var dur := LINE_STAND_S if less_motion else total / speed
+	if less_motion:
+		for k in n:
+			var az := (a0 + a1) * 0.5 + (float(k) - float(n - 1) * 0.5) * gap / LINE_R * -1.0
+			var v := _line_views[k]
+			v.position = _line_pos(az)
+			v.rotation.y = atan2(-sin(deg_to_rad(LINE_FACE)), -cos(deg_to_rad(LINE_FACE)))
+			v.scale = Vector3.ONE * scale
+			v.pose({"dt": 0.0, "time": _t, "moved": 0.0, "speed": 0.0, "state": RunRecord.State.WAIT})
+	var t := 0.0
+	while t < dur and not _line_skip and not _stop:
+		await get_tree().process_frame
+		if _stop or not is_inside_tree():
+			return
+		var dt := get_process_delta_time()
+		t += dt
+		if less_motion:
+			continue
+		for k in n:
+			var s := speed * t - float(k) * gap
+			var v := _line_views[k]
+			var on := s > 0.0 and s < arc
+			v.visible = on
+			if not on:
+				continue
+			var az := a0 - s / LINE_R
+			v.position = _line_pos(az)
+			v.rotation.y = atan2(-sin(az), cos(az))
+			var grow := smoothstep(0.0, 0.35, s) * smoothstep(0.0, 0.35, arc - s)
+			v.scale = Vector3.ONE * scale * maxf(grow, 0.001)
+			v.pose({"dt": dt, "time": _t, "moved": speed * dt, "speed": speed, "state": RunRecord.State.WALK})
+	for v in _line_views:
+		if is_instance_valid(v):
+			v.queue_free()
+	_line_views.clear()
 
 
 # ------------------------------------------------------------------------------------------------ credits
