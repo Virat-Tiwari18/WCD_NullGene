@@ -118,7 +118,10 @@ func _initialize() -> void:
 	main.settle(1.5)
 
 	# ---- the winner
+	main.creator.mould(3, Vector3(0.0, 0.03, 0.0))
 	main.do_release()
+	var worn_balls: Array[Vector4] = main.creator._want.duplicate() if not main.creator._want.is_empty() else []
+	check(worn_balls.size() == 4 and main.run.kit.field.ball == worn_balls, "the herd has the moulded body of the creature that was released")
 	check(main.state == Main.S.RUN, "second release")
 	check(not main.run.gathering and main.run._balls.is_empty(), "Release in the middle of the gathering ends it")
 	var leftover := 0

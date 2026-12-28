@@ -88,7 +88,7 @@ var _dig_t := 0.0
 
 # ---------------------------------------------------------------------------------------------- start and stop
 
-func play(p_isl: Island, p_rec: RunRecord, p_view: IslandView, p_looks: Looks, p_build: Build) -> void:
+func play(p_isl: Island, p_rec: RunRecord, p_view: IslandView, p_looks: Looks, p_build: Build, p_balls: Array = []) -> void:
 	end_gather()
 	stop()
 	isl = p_isl
@@ -97,6 +97,12 @@ func play(p_isl: Island, p_rec: RunRecord, p_view: IslandView, p_looks: Looks, p
 	looks = p_looks
 	build = p_build
 	kit = SpeciesKit.new(build, looks, 4, true)
+	if p_balls.size() == 16:                 # the moulded body: the herd looks like the creature that was released
+		var form: Array[Vector4] = []
+		for i in 4:
+			form.append(Vector4(p_balls[i * 4], p_balls[i * 4 + 1], p_balls[i * 4 + 2], p_balls[i * 4 + 3]))
+		kit.set_balls(form)
+		kit.layout()
 	tick_f = 0.0
 	done = false
 	follow = true

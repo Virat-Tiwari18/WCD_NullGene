@@ -518,7 +518,7 @@ func _enter_run() -> void:
 	_clear_called()
 	run.fossil = fossil if (fossil and is_instance_valid(fossil) and not game.has_fossil(island_index)) else null
 	_whistle = Whistle.new()
-	run.play(isl, rec, view, looks, build)
+	run.play(isl, rec, view, looks, build, balls)
 	hud.show_whistle = true
 	Sfx.level("music_table", -26.0)
 
