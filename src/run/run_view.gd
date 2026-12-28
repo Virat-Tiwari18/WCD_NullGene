@@ -19,8 +19,8 @@ const MOUND_R := 0.35                     # a drop of clay where one fell: 0.7 m
 const MOUND_H := 0.11
 const MOUND_BULGE := 0.010                # the small swelling where it meets the ground
 const MOUND_LIFT := 0.008
-const MOUND_STAIN := 0.25                 # a stain is this much of the height of the drop
-const BALL_R := 0.10                      # the ball of clay that goes home
+const MOUND_STAIN := 0.16                 # a stain is this much of the height of the drop
+const BALL_R := 0.14                      # the ball of clay that goes home
 const MOUND_RISE := 0.45                  # seconds from flat to full height
 const MOUND_SINK := 0.05                  # the skirt goes this far under the ground, so a slope shows no gap
 const MOUND_BOG := 0.55                   # a bog swallowed it: a lower mound
@@ -830,7 +830,7 @@ func _add_fallen(i: int, _a: CreatureView) -> void:
 			d["size"] = 0.88 + 0.24 * fposmod(float(i) * 0.618 + 0.17, 1.0)
 			d["high"] = MOUND_BOG if cause == RunRecord.Cause.BOG else 1.0
 			var tint := 0.25 if cause == RunRecord.Cause.GAZE else 1.0      # the body went dark under the gaze, so does what is left
-			mm.set_instance_color(slot, Color(tint, tint, tint, 1.0))
+			d["tint"] = tint
 			mm.visible_instance_count = slot + 1
 			_rising += 1
 			_put_mound(d, 0.0)
@@ -861,6 +861,8 @@ func _put_mound(d: Dictionary, rise: float) -> void:
 	var custom := Color((ge - gw) / (2.0 * l), (gn - gs) / (2.0 * l), (ge + gw - 2.0 * g0) / (2.0 * l * l), (gn + gs - 2.0 * g0) / (2.0 * l * l))
 	_mound_mm.multimesh.set_instance_transform(int(d.mound), Transform3D(bs, at + Vector3(0, MOUND_LIFT, 0)))
 	_mound_mm.multimesh.set_instance_custom_data(int(d.mound), custom)
+	var ti := float(d.tint)
+	_mound_mm.multimesh.set_instance_color(int(d.mound), Color(ti, ti, ti, 1.0 - st))
 
 
 func _grow_mounds(dt: float) -> void:
@@ -909,7 +911,7 @@ func start_gather(nest: Vector2, less: bool) -> void:
 		sph.radial_segments = 20
 		sph.rings = 10
 		ball.mesh = sph
-		ball.material_override = _ball_material(float(_mound_mm.multimesh.get_instance_color(int(d.mound)).r))
+		ball.material_override = _ball_material(float(d.tint))
 		ball.visible = false
 		add_child(ball)
 		_balls.append({"d": d, "node": ball, "from": from, "nest": nest, "t": -0.12 - 0.13 * k, "dur": clampf(0.7 + dist * 0.05, 0.7, 1.2), "hops": maxi(2, roundi(dist / 1.1)),
@@ -927,6 +929,7 @@ func _ball_material(tint: float) -> ShaderMaterial:
 	var c := Color(looks.base.r * tint, looks.base.g * tint, looks.base.b * tint)
 	mat.set_shader_parameter("base_colour", c)
 	mat.set_shader_parameter("second_colour", c)
+	mat.set_shader_parameter("lift", 0.22)
 	return mat
 
 

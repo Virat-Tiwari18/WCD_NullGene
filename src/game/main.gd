@@ -471,6 +471,7 @@ func _on_fossil_found(_who: int) -> void:
 
 func _enter_create() -> void:
 	_show_world(true, false)
+	studio.close_up()                       # seen from close: eye stalks and lids are small casters too
 	Sfx.level("music_table", -16.0)
 	hud.seed_text = "Seed " + str(Campaign.at(island_index).seed)
 	hud.lines = []
@@ -507,6 +508,7 @@ var _focus_next := -1
 
 
 func _enter_run() -> void:
+	studio.small_things(false)
 	creator.close()
 	hud.show_creator = false
 	run.reduced_motion = less_motion

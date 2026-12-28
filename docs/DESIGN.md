@@ -238,6 +238,7 @@ A herd that waits where you called it is reported that way after the run, instea
 
 - **Looping beds:** `src/game/sfx.gd` cross-fades the music (`music_table`) and room sound (`amb_table`) into their own beginnings using equal-power (`sin`/`cos`) overlaps of `4.0` s and `2.5` s, since neither track ends on a beat. After measuring loudness, the beds were raised by `7.0` dB (`music_table`) and `10.0` dB (`amb_table`) to sit just under the effects.
 - **Table shadows:** On the table and ending screens, `Studio.small_things()` (`src/studio/studio.gd`) switches the key light from a widening shadow (`light_angular_distance` `1.6`, `shadow_blur` `1.6`) to a plain soft-edge shadow (`light_angular_distance` `0.0`, `shadow_blur` `3.0`) because small casters speckled under the widening filter.
+- **Creator shadows:** The creature stands close to the camera there, and its eye stalks, lids and horns shade each other. `Studio.close_up()` uses a narrow even edge (`shadow_blur` `1.2`), because light leaked through a wide one as speckles.
 - **Measured performance:** On an RTX 3050 6 GB laptop at 1080p with no frame cap, island 5 runs at 91 fps, the ending at 187 fps, and the finished table with 17 species at 178 fps. Video memory is 229 MB by Godot's count.
 
 ## 12. Known limits

@@ -80,5 +80,12 @@ func small_things(on: bool) -> void:
 	key.shadow_blur = 3.0 if on else 1.6
 
 
+## The creator: the creature is close and its eye stalks, lids and horns shade each other. A narrow even edge:
+## through a wide one light leaks as speckles.
+func close_up() -> void:
+	key.light_angular_distance = 0.0
+	key.shadow_blur = 1.2
+
+
 func apply_quality(shadow_size := 4096) -> void:
 	RenderingServer.directional_shadow_atlas_set_size(shadow_size, true)

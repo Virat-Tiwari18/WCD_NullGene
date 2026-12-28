@@ -159,6 +159,7 @@ func _build_nodes() -> void:
 			_eye_mi.append(_mi(SpeciesKit.eyeball_mesh(), kit.mats["eye"], EYES))
 			_eye_set[_eye_mi[-1]] = true
 			_lid_mi.append(_mi(SpeciesKit.part_mesh("lid_plain"), pmat, EYES))
+			_lid_mi[-1].cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF     # it only speckles the eyeball it lies on, and that casts the same shadow
 	if _want(SPIKES):
 		spike_mm = MultiMeshInstance3D.new()
 		var mm := MultiMesh.new()

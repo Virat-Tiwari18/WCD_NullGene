@@ -1,9 +1,11 @@
 shader_type spatial;
-render_mode diffuse_burley, specular_schlick_ggx, skip_vertex_transform;
+render_mode diffuse_burley, specular_schlick_ggx, skip_vertex_transform, depth_prepass_alpha;
 #include "clay_surface.gdshaderinc"
 // Where an animal fell: its own clay, melted into a low soft drop. One multimesh per run.
 // INSTANCE_CUSTOM bends each drop to the ground it lies on: dy = x * a + z * b + x * x * c + z * d, x and z being metres from its centre (world axes).
-// COLOR (the instance colour) is a tint: 1 normally, dark for the ones that looked at the gaze.
+// COLOR (the instance colour) is a tint: 1 normally, dark for the ones that looked at the gaze. Its alpha is 1 for a drop and 0 for a stain,
+// which is thin and fades out towards its rim.
+uniform float lift = 0.0;             // a little light of its own, for the small balls that roll home
 varying vec3 rest;
 
 void vertex() {
@@ -27,4 +29,6 @@ void fragment() {
 	SPECULAR = 0.35;
 	RIM = 0.25;
 	RIM_TINT = 0.6;
+	EMISSION = ALBEDO * lift;
+	ALPHA = mix(0.8 * (1.0 - smoothstep(0.55, 1.15, length(rest.xz) / 1.225)), 1.0, COLOR.a);
 }
