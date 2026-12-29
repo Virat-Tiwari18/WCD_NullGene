@@ -170,6 +170,8 @@ Also note that rules 11 (island 3) and 12 are random samples of 6,000 builds rat
 
 During a run, the player gets **one whistle**. It takes two steps, so a stray click cannot waste it: press Whistle (or W), then click where to call the herd. A dashed ring follows the cursor and stays on the spot. While choosing, the word Whistle becomes "To the piece", which calls them to the missing piece instead, and Esc cancels. The call asks a worker thread to re-run `Sim.run()` from a tick just ahead of current playback (`tick + 3 * speed_mult`). Up to that tick, the new record is identical to the old one. `RunView.swap_record()` switches seamlessly to the new record, the animals look up toward the camera, two high chirps play, and the Whistle button disappears for the rest of the run.
 
+Once the outcome cannot change (the piece is lifted, or fewer than seven are left), **Skip to the end** appears under the speed. `RunView.skip()` plays the rest of the same record at 16 times the speed instead of jumping, so a fossil dug up or a death on the way still counts. The chosen speed stays from island to island. Leaving an island for the table or the title keeps the unreleased body in `Game.last` (`keep_draft()`); it only joins the species on the table when it is released.
+
 After island 5 is placed into the studio table, there are no dashed piece gaps left except the round hole in the centre (`GAP = 0.60` in `src/table/table_shape.gd`):
 
 1. The camera sinks toward the round gap: "One gap left, and no island fits it."
@@ -289,5 +291,4 @@ A few planned ideas were cut or left rough to keep the game finished and reliabl
 - **Dropped features:** placing a pre-release heading flag, and the clay roll-in animation on arrival.
 - **Audio review:** all sound effects and music were generated with local AI models and wired in (including the cross-fades and level trims above), but have not yet been audited by ear.
 - **Extreme shapes:** a sharply folded neck or six long bumps can still show a few flat or creased spots in the skin.
-- **Island 5 single-part feedback:** island 5's starter needs two parts removed (shell and spikes) to comfortably clear. Removing only the blamed part (shell) lifts survival from 2 to 4 of 14 rather than winning outright, so the player has to take the hint one step further.
 - **Platform:** Windows Forward Plus build only (no web export).

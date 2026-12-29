@@ -50,12 +50,13 @@ After the ending, a dashed outline lies beside the table for loose seeds. Click 
 | Creator | Scroll over the body, or W / S | Fatten or thin the body ball |
 | Creator | Q / E, A / D, R / F | Step through the four body balls, move along spine, move up or down |
 | Creator | Left / Right | Move keyboard selection across owned beads |
-| Creator | N | Re-roll the species seed (colours, shapes, name) after the first run |
+| Creator | Shift+N | Start a new species (colours, shapes, name) after the first run; its ancestors start again too |
 | Creator | Space, Enter, or click Release | Hatch and release the herd |
 | Run | Click Whistle, or W | Get ready to whistle (once per run); Esc or a click off the island cancels and keeps the whistle |
 | Run | Then click the island | Call the herd to that spot, marked with a dashed ring |
 | Run | Or click To the piece, or W again | Call the herd to the missing piece |
-| Run | Space, or click Speed | Switch between 1x and 4x (kept when you try the same island again) |
+| Run | Space, or click Speed | Switch between 1x and 4x (kept until you change it) |
+| Run | Enter, or click Skip to the end | Go to the result, once seven are home or fewer than seven are left |
 | Result | Space, Enter, or click the button | Reshape after a loss, or Take it home after a win |
 | Result | Click Choose who carries on, or an animal that got home | Go up to them; Whole island or Esc goes back |
 | Result | Then click one, or Left / Right | Choose the one the next herd takes after (click it again to take that back) |
@@ -66,7 +67,7 @@ After the ending, a dashed outline lies beside the table for loose seeds. Click 
 | Table (after ending) | Click the dashed outline beside the table, or Enter | Open the seed line and type a word (Esc or click elsewhere to close) |
 | Table (after ending) | Click a clay pebble | Replay that won loose island with its winning species |
 | Island camera | Right or middle mouse drag, scroll wheel | Orbit and zoom (stops auto-follow during a run) |
-| Anywhere | Esc | Open or close settings (pauses playback during a run) |
+| Anywhere | Esc | Open or close settings (pauses playback during a run). Controls lists these keys; Back to the table leaves an island, and the body on its nest waits there |
 | Anywhere | F11 | Toggle full screen |
 | Anywhere | M | Toggle less motion (when settings are closed) |
 

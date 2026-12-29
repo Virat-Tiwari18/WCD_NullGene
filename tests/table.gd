@@ -465,7 +465,20 @@ func t_settings() -> void:
 	s.show_title = false
 	s.open()
 	await key(KEY_UP)
-	check(s._sel == 4, "without a Title line Up from Back lands on Full screen")
+	check(Settings.ROWS[s._sel] == "controls", "without a Title line Up from Back lands on Controls")
+	await key(KEY_ENTER)
+	check(s.help_open and s._help.visible and not s._col.visible, "Controls shows the list instead of the column")
+	await key(KEY_ESCAPE)
+	check(s.is_open and not s.help_open and s._col.visible, "Esc goes back to the column, not out of the settings")
+	s.show_table = true
+	s.show_title = true
+	s._refresh()
+	var asked := {"table": 0}
+	s.table_requested.connect(func() -> void: asked.table += 1)
+	await key(KEY_DOWN)
+	check(Settings.ROWS[s._sel] == "table", "Back to the table stands under Controls when there is one")
+	await key(KEY_ENTER)
+	check(asked.table == 1 and not s.is_open, "and asks for it")
 	s.close()
 	# a broken file does not hurt
 	var f := FileAccess.open(path, FileAccess.WRITE)

@@ -221,6 +221,7 @@ func play_all() -> void:
 	await settings_checks()
 	await reload_checks()
 	await speed_checks()
+	await comfort_checks()
 	await bare_ending()
 
 
@@ -451,7 +452,7 @@ func result_key_checks() -> void:
 	main.manual_time = true
 
 
-## The speed stays on the same island after Reshape and starts again at 1 on another island, a loose one too.
+## The speed the player chose stays, on this island and on the next, a loose one too.
 func speed_checks() -> void:
 	print("-- speed")
 	await new_main()
@@ -468,18 +469,80 @@ func speed_checks() -> void:
 	main.do_reshape()
 	main.start_island(1)
 	main.do_release()
-	check(main.state == Main.S.RUN and main.run.speed_mult == 1 and main.hud.speed == 1, "another island starts at speed 1")
-	main.run.cycle_speed()
-	check(main.run.speed_mult == 4, "speed 4 again")
+	check(main.state == Main.S.RUN and main.run.speed_mult == 4 and main.hud.speed == 4, "another island keeps the speed")
 	check(main.run_until(Main.S.RESULT), "the run ends")
 	main.start_loose(Loose.solve_now("fern 412"))
 	main.do_release()
-	check(main.state == Main.S.RUN and main.run.speed_mult == 1, "a loose island starts at speed 1")
-	main.run.cycle_speed()
+	check(main.state == Main.S.RUN and main.run.speed_mult == 4, "a loose island keeps it too")
 	check(main.run_until(Main.S.RESULT), "the run ends")
-	main.start_loose(Loose.solve_now("moss 77"))
+	await free_main()
+
+
+## The things that save time: skip a run that is decided, leave an island for the table, and find the body there again.
+func comfort_checks() -> void:
+	print("-- comfort")
+	await new_main()
+	main.start_island(0)
 	main.do_release()
-	check(main.state == Main.S.RUN and main.run.speed_mult == 1, "another loose island starts at speed 1 too")
+	var full := main.rec
+	main.step(0.1)
+	check(not main.run.decided() and not main.hud.show_skip, "at the start nothing is decided and there is no skip")
+	await key(KEY_ENTER)
+	check(not main.run.skipping, "Enter does nothing then")
+	var t := 0
+	while not main.run.decided() and main.state == Main.S.RUN and t < 4000:
+		main.step(0.05)
+		t += 1
+	main.step(0.05)
+	check(main.state == Main.S.RUN and main.hud.show_skip, "with fewer than seven left the words come up")
+	var from := main.run.tick_f
+	await click(main.hud._skip_rect().get_center())
+	check(main.run.skipping and not main.hud.show_skip and not main.can_whistle(), "a click on them skips, and there is nothing left to whistle for")
+	var secs := 0.0
+	while main.state == Main.S.RUN and secs < 60.0:
+		main.step(0.02)
+		secs += 0.02
+	check(main.state == Main.S.RESULT and secs < 5.0, "the rest (%d ticks) takes %.1f s" % [int(full.ticks - from), secs])
+	check(main.rec == full and main.run._dead_count() == Tuning.HERD - full.home and main.run._homed == full.home, "the same run with the same end: everybody is counted")
+	check(main.run.speed_mult == 1, "the speed is as it was")
+	check(not main.can_go_to_table(), "with no piece set in there is no table to go to")
+	main.do_reshape()
+	check(not main.run.skipping or main.state == Main.S.CREATE, "back at the nest")
+	# to the table from the creator, and back to the same body
+	main.game.done = 1
+	main.start_island(1)
+	main.settle(1.0)
+	main.creator.mould(1, Vector3(0, 0.12, 0))
+	main.creator.pull(1)
+	main.settle(1.2)
+	var mask := main.creator.build.mask
+	var body: Array = main.creator.balls_flat()
+	var species := main.game.made.size()
+	await key(KEY_ESCAPE)
+	check(main.settings.show_table, "the settings offer the table")
+	main.settings._confirm("table")
+	check(await until(state_is(Main.S.TABLE), 1500, 10.0), "Back to the table goes there")
+	check(main.game.made.size() == species, "a body that was never released is no species of the table")
+	var h := Save.new(SAVE).load_game()
+	check(h != null and h.last.has(1), "the draft is in the save")
+	main.start_island(1)
+	main.settle(1.0)
+	check(main.creator.build.mask == mask and main.creator.balls_flat().size() == 16 and absf(float(main.creator.balls_flat()[4]) - float(body[4])) < 0.001 and absf(float(main.creator.balls_flat()[5]) - float(body[5])) < 0.001, "the same body waits on the nest")
+	# from the middle of a run
+	main.do_release()
+	main.step(0.5)
+	check(await until(func() -> bool: return not main._fading, 1500), "the fade is over")
+	main._to_table()
+	check(await until(state_is(Main.S.TABLE), 1500, 10.0) and main.run.animals.is_empty(), "and from the middle of a run")
+	# a new species needs Shift
+	main.start_island(1)
+	main.settle(1.0)
+	main.first_run = false
+	var seed_was := main.game.species_seed
+	await key(KEY_N)
+	check(main.game.species_seed == seed_was, "N alone keeps the species")
+	main.reroll("another")
+	check(main.game.species_seed == "another" and main.creator.looks.seed_text == "another", "a new species is on the nest and in the game")
 	await free_main()
 
 

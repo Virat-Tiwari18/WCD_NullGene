@@ -83,6 +83,11 @@ func add_pebble(entry: Dictionary) -> int:
 	return pebbles.size() - 1
 
 
+## What the player has shaped on this island but not released yet. It waits there for them, and is not a species of the table until it is released.
+func keep_draft(build: Build, places: Dictionary, balls: Array) -> void:
+	last[island] = {"key": build.key(), "balls": balls.duplicate(), "places": places.duplicate(true)}
+
+
 ## Keep what the player released: the last build of this island, and the species in the list.
 func remember(build: Build, looks: Looks, places: Dictionary, balls: Array, home: int, force := false) -> void:
 	var b: Array = []

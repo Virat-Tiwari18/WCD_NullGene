@@ -14,6 +14,7 @@ const HERD_SCALE := 0.9
 const WARM := Color("FFC36B")
 const TICKS_PER_SECOND := 10.0 * 1.6        # playback is a little faster than the sum
 const DIE_TIME := 1.25
+const SKIP := 16
 const SLOT_GAP := 1.45
 const MOUND_R := 0.35                     # a drop of clay where one fell: 0.7 m across at herd scale, 0.11 high
 const MOUND_H := 0.11
@@ -47,6 +48,7 @@ var near := false                         # on the result: the camera stands clo
 
 var animals: Array[CreatureView] = []
 var speed_mult := 1
+var skipping := false                    # the outcome is decided and the player asked for the end: the rest goes by at SKIP times the speed
 var tick_f := 0.0
 var playing := false
 var done := false
@@ -134,6 +136,7 @@ func play(p_isl: Island, p_rec: RunRecord, p_view: IslandView, p_looks: Looks, p
 	_hatch(p_balls)
 	tick_f = 0.0
 	done = false
+	skipping = false
 	follow = true
 	_ev_i = 0
 	_slow = 0.0
@@ -286,6 +289,7 @@ func stop() -> void:
 	animals.clear()
 	if hud:
 		hud.running = false
+		hud.show_skip = false
 		hud.popups.clear()
 	if _goal_node and is_instance_valid(_goal_node):
 		_goal_node.position.y = _goal_y
@@ -328,6 +332,26 @@ func cycle_speed() -> void:
 		hud.speed = speed_mult
 
 
+## How many times faster than normal the playback goes now.
+func rate() -> int:
+	return SKIP if skipping else speed_mult
+
+
+## Nothing that still happens can change whether the piece comes home: it is lifted, or fewer than seven are left.
+func decided() -> bool:
+	return playing and not done and (_lift_t >= 0.0 or Tuning.HERD - _dead_count() < Campaign.HEAVY)
+
+
+## The player has seen enough. The rest still happens, only fast, so whatever is dug up or dies on the way counts as before.
+func skip() -> bool:
+	if skipping or not decided():
+		return false
+	skipping = true
+	if hud:
+		hud.show_skip = false
+	return true
+
+
 # ---------------------------------------------------------------------------------------------- the frame
 
 func _unhandled_input(ev: InputEvent) -> void:
@@ -347,14 +371,14 @@ func advance(dt: float) -> void:
 	_clock += dt
 	_slots_step(BUILD_MS)
 	_build_ahead(BUILD_MS)
-	_grow_mounds(dt * float(speed_mult))
+	_grow_mounds(dt * float(rate()))
 	_look_up = maxf(_look_up - dt, 0.0)
 	_dig_t = maxf(_dig_t - dt, 0.0)
 	var slow := 1.0
 	if _slow > 0.0:
 		_slow -= dt
-		slow = 0.35
-	var step := dt * TICKS_PER_SECOND * float(speed_mult) * slow
+		slow = 0.35 if not skipping else 1.0
+	var step := dt * TICKS_PER_SECOND * float(rate()) * slow
 	var last := float(rec.ticks - 1)
 	if tick_f < last:
 		tick_f = minf(tick_f + step, last)
@@ -374,7 +398,7 @@ func advance(dt: float) -> void:
 
 	var wd := isl.wind_dir
 	var wind_axis := Vector3(-wd.y, 0.0, wd.x)
-	var sim_dt := dt * float(speed_mult) * slow
+	var sim_dt := dt * float(rate()) * slow
 	var centre := Vector3.ZERO
 	var live := 0
 	_reveal_t -= dt
@@ -444,7 +468,7 @@ func advance(dt: float) -> void:
 			pose_state = RunRecord.State.WALK
 			moved_b = moved_w / HERD_SCALE
 		if dead:
-			_dead_t[i] += dt * float(speed_mult) * (slow if slow < 1.0 else 1.0)
+			_dead_t[i] += dt * float(rate()) * (slow if slow < 1.0 else 1.0)
 			var t := _dead_t[i]
 			pose_state = RunRecord.State.DEAD
 			death = {"cause": _cause[i], "t": t}
@@ -488,6 +512,7 @@ func advance(dt: float) -> void:
 		hud.left = Tuning.HERD - _dead_count()
 		hud.home = _homed
 		hud.speed = speed_mult
+		hud.show_skip = decided() and not skipping
 
 	# the piece is lifted by seven
 	if _lift_at >= 0 and k >= _lift_at and _lift_t < 0.0:
@@ -524,7 +549,7 @@ func advance(dt: float) -> void:
 				pending = true
 		if not pending and not done:
 			_end_hold += dt
-			if _end_hold > (0.4 if reduced_motion else 1.6) or speed_mult > 1:
+			if _end_hold > (0.4 if reduced_motion else 1.6) or rate() > 1:
 				_finish()
 
 

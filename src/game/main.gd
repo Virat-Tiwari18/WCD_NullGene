@@ -137,6 +137,7 @@ func _ready() -> void:
 	hud.release_pressed.connect(do_release)
 	hud.button_pressed.connect(do_reshape)
 	hud.speed_pressed.connect(func() -> void: run.cycle_speed())
+	hud.skip_pressed.connect(skip_run)
 	hud.whistle_pressed.connect(_whistle_word)
 	hud.pick_animal = Callable(run, "pick_animal")
 	hud.animal_clicked.connect(_on_animal_clicked)
@@ -153,6 +154,7 @@ func _ready() -> void:
 		hud.show_whistle = false)            # they are there: nothing left to call them to
 	settings.changed.connect(_on_setting)
 	settings.title_requested.connect(_to_title)
+	settings.table_requested.connect(_to_table)
 	_load_game()
 	set_less_motion(settings.less_motion)
 	Sfx.set_levels(settings.sound, settings.music)
@@ -345,6 +347,7 @@ func _start_over() -> void:
 	Campaign.loose = {}
 	_built_index = -1
 	_built_loose = ""
+	run.speed_mult = 1
 	runs = 0
 	first_run = true
 	won = false
@@ -364,11 +367,41 @@ func _start_over() -> void:
 
 
 func _to_title() -> void:
+	_keep_draft()
 	_save()
 	if state == S.TITLE:
 		return
 	_fading = false
 	go(S.TITLE)
+
+
+## Is there a table to go back to from here: on an island, with at least one piece set in.
+func can_go_to_table() -> bool:
+	return game.done > 0 and state in [S.CREATE, S.RUN, S.RESULT]
+
+
+## From an island back to the table, to look round or to play another piece. What was shaped here waits here.
+func _to_table() -> void:
+	if not can_go_to_table() or _fading:
+		return
+	_keep_draft()
+	if state == S.RESULT:
+		_carry_on()
+	_save()
+	_fade(func() -> void: go(S.TABLE), 0.7)
+
+
+## Leaving the creator without a release: the body that is on the nest is kept for the next visit.
+func _keep_draft() -> void:
+	if state == S.CREATE and creator.active:
+		game.keep_draft(creator.build, creator.places(), creator.balls_flat())
+
+
+## The window is closed in the middle of shaping: the same.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and state == S.CREATE:
+		_keep_draft()
+		_save()
 
 
 # ------------------------------------------------------------------------------------------------ islands
@@ -388,7 +421,6 @@ func start_island(i: int, arrive := false) -> void:
 	var loose_key := "%s:%d" % [isl.seed_text, int(Campaign.at(i).get("attempt", 0))] if i == Loose.INDEX else ""
 	if _built_index != i or _built_loose != loose_key:
 		view.build(isl)
-		run.speed_mult = 1                   # another island: the speed starts again (a Reshape keeps it)
 		run.clear_mounds()
 		_built_index = i
 		_built_loose = loose_key
@@ -723,17 +755,27 @@ func do_reshape() -> void:
 
 
 func reroll(text: String) -> void:
+	if state == S.CREATE and not creator.reroll(text):
+		return                               # a part is still on its way: the species stays, and so does its line
 	game.species_seed = text
 	game.restart_line()                      # a new species starts again from the first generation, with the seed's own colours
 	for k in game.last:
 		(game.last[k].places as Dictionary).erase("tone")
 		(game.last[k].places as Dictionary).erase("skin")
 	if state == S.CREATE:
-		creator.reroll(text)
 		looks = creator.looks
 		hud.species_name = looks.name
 		creator.generation = game.generation
 		hud.generation = game.generation
+
+
+## Once the outcome is decided the player may have the rest go by fast.
+func skip_run() -> void:
+	if state != S.RUN or settings.is_open or not run.skip():
+		return
+	_whistle.cancel()
+	stop_aim()
+	hud.show_whistle = false
 
 
 # ------------------------------------------------------------------------------------------------ the whistle
@@ -757,7 +799,7 @@ func whistle(place := Vector2.INF) -> bool:
 
 ## Is there still a whistle to use: running, not used, the piece not lifted, and time left to answer it.
 func can_whistle() -> bool:
-	if state != S.RUN or _whistle.used or run.done or rec == null or settings.is_open or run.is_lifted():
+	if state != S.RUN or _whistle.used or run.done or run.skipping or rec == null or settings.is_open or run.is_lifted():
 		return false
 	return int(run.tick_f) + 3 * run.speed_mult < rec.ticks - 4
 
@@ -1052,6 +1094,7 @@ func _free_ending() -> void:
 
 func _open_settings() -> void:
 	settings.show_title = state != S.TITLE
+	settings.show_table = can_go_to_table()
 	settings.open()
 
 
@@ -1097,6 +1140,9 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 		KEY_SPACE, KEY_ENTER, KEY_KP_ENTER:
 			match state:
 				S.CREATE: do_release()
+				S.RUN:
+					if ev.keycode != KEY_SPACE:
+						skip_run()
 				S.RESULT:
 					if manual_time or Time.get_ticks_msec() - _result_ms >= RESULT_KEYS_MS:
 						do_reshape()
@@ -1114,7 +1160,7 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 		KEY_M:
 			settings.set_value("less_motion", not less_motion)
 		KEY_N:
-			if state == S.CREATE and not first_run:
+			if state == S.CREATE and not first_run and ev.shift_pressed:      # Shift, because the old species and its ancestors do not come back
 				reroll(str(randi() % 9000 + 1000))
 
 

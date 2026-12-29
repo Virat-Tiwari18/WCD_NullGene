@@ -1,6 +1,7 @@
 class_name Settings
 extends CanvasLayer
-## Esc opens one plain column on the paper colour: Back, Less motion, Sound, Music, Full screen, Back to title. No box.
+## Esc opens one plain column on the paper colour: Back, Less motion, Sound, Music, Full screen, Controls, Back to the table, Back to title. No box.
+## Controls turns the column into a list of what the mouse and the keys do; any click, Enter or Esc turns it back.
 ## Up and Down choose, Left and Right change, Enter confirms; the mouse does the same (click a line; click left or right half of a
 ## number to lower or raise it). Kept in user://settings.cfg (path set in the constructor, so tests use their own).
 ##
@@ -13,11 +14,32 @@ signal changed(key: String, value: Variant)
 signal opened
 signal closed
 signal title_requested
+signal table_requested
 
 const PAPER := Color("#E7E3DB")
 const TEXT := Color("#2B2B2E")
+const HELP := [
+	["Shaping", ""],
+	["Click a part, or 1 to 6", "Take it off or put it on"],
+	["Drag a part", "Move it, or pull it off"],
+	["Drag the body", "Mould it"],
+	["Shift and drag", "Pull out a bump, or stretch a part"],
+	["Scroll", "Bigger or smaller"],
+	["Right-click, or C", "Change to a shape you have dug up"],
+	["Ctrl+Z", "Undo"],
+	["Shift+N", "Start a new species"],
+	["Running", ""],
+	["W", "Whistle"],
+	["Space", "Speed"],
+	["Enter", "Skip to the end, once it is decided"],
+	["Anywhere", ""],
+	["Right-drag, scroll", "Turn the camera, zoom"],
+	["Space or Enter", "Go on"],
+	["F11", "Full screen"],
+	["M", "Less motion"],
+]
 const DIM := Color(0.17, 0.17, 0.18, 0.8)
-const ROWS := ["back", "less_motion", "sound", "music", "fullscreen", "title"]
+const ROWS := ["back", "less_motion", "sound", "music", "fullscreen", "controls", "table", "title"]
 
 var path := "user://settings.cfg"
 var less_motion := false
@@ -26,8 +48,11 @@ var music := 6
 var fullscreen := true
 var is_open := false
 var apply_display := true               # false in tests
+var show_table := false                 # the owner shows "Back to the table" while there is a table to go back to
+var help_open := false                  # the list of controls is shown instead of the column
 var show_title := true                  # the owner may hide the "Title" line on the title screen
 
+var _help: Control
 var _sel := 0
 var _rows: Array[Label] = []
 var _bg: ColorRect
@@ -72,9 +97,59 @@ func _ready() -> void:
 			_refresh())
 		_col.add_child(l)
 		_rows.append(l)
+	_make_help()
 	_bg.visible = false
 	_refresh()
 	apply_all()
+
+
+## The list of controls: what to do on the left, what it does on the right.
+func _make_help() -> void:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 34)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 48)
+	grid.add_theme_constant_override("v_separation", 7)
+	for r: Array in HELP:
+		var head: bool = r[1] == ""
+		for k in 2:
+			var l := Label.new()
+			l.text = r[k]
+			l.add_theme_font_override("font", _font_medium if head else _font)
+			l.add_theme_font_size_override("font_size", 24)
+			l.add_theme_color_override("font_color", TEXT)
+			if head:
+				l.custom_minimum_size.y = 52.0
+				l.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+			grid.add_child(l)
+	box.add_child(grid)
+	var back := Label.new()
+	back.text = "> Back <"
+	back.add_theme_font_override("font", _font_medium)
+	back.add_theme_font_size_override("font_size", 34)
+	back.add_theme_color_override("font_color", TEXT)
+	back.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(back)
+	var centre := CenterContainer.new()
+	centre.set_anchors_preset(Control.PRESET_FULL_RECT)
+	centre.mouse_filter = Control.MOUSE_FILTER_STOP
+	centre.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	centre.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+			show_help(false))
+	for c: Control in [box, grid]:
+		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	centre.add_child(box)
+	_bg.add_child(centre)
+	_help = centre
+	_help.visible = false
+
+
+func show_help(on: bool) -> void:
+	help_open = on
+	_help.visible = on
+	_col.visible = not on
 
 
 # ---------------------------------------------------------------------------------- values
@@ -152,6 +227,8 @@ func text_of(row: String) -> String:
 		"sound": return "-  Sound: %d  +" % sound
 		"music": return "-  Music: %d  +" % music
 		"fullscreen": return "Full screen: %s" % ("on" if fullscreen else "off")
+		"controls": return "Controls"
+		"table": return "Back to the table"
 		"title": return "Back to title"
 	return ""
 
@@ -163,6 +240,7 @@ func open() -> void:
 		return
 	is_open = true
 	_sel = 0
+	show_help(false)
 	_bg.visible = true
 	_refresh()
 	opened.emit()
@@ -187,6 +265,8 @@ func _visible_rows() -> Array:
 	var out := ROWS.duplicate()
 	if not show_title:
 		out.erase("title")
+	if not show_table:
+		out.erase("table")
 	return out
 
 
@@ -214,6 +294,10 @@ func _change(row: String, dir: int) -> void:
 func _confirm(row: String) -> void:
 	match row:
 		"back": close()
+		"controls": show_help(true)
+		"table":
+			close()
+			table_requested.emit()
 		"title":
 			close()
 			title_requested.emit()
@@ -240,6 +324,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 		if not is_open:
+			return
+		if help_open:
+			if k.keycode in [KEY_ESCAPE, KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]:
+				show_help(false)
+			get_viewport().set_input_as_handled()
 			return
 		var vis := _visible_rows()
 		match k.keycode:

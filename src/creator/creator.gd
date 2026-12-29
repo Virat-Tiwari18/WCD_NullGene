@@ -524,15 +524,16 @@ func shape_open(g: int) -> bool:
 
 
 ## A new species seed: same build, new colours, shapes and name.
-func reroll(text: String) -> void:
+func reroll(text: String) -> bool:
 	if not active or any_busy():
-		return
+		return false
 	looks = Looks.roll(text)
 	_undo.clear()
 	_undo_key = ""
 	_make_view()
 	_ghost_dirty = true
 	_sync_hud()
+	return true
 
 
 # ---------------------------------------------------------------------------------------------- moulding

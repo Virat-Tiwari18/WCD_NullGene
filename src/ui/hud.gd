@@ -8,6 +8,7 @@ signal release_pressed
 signal button_pressed
 signal ghost_clicked(gene: int)
 signal speed_pressed
+signal skip_pressed
 signal leave_answer(leave: bool)
 signal whistle_pressed
 signal animal_clicked(index: int)
@@ -16,7 +17,7 @@ signal link_pressed
 const TEXT := Color("#2B2B2E")
 const CRIMSON := Color("#8E2F33")
 const NAMES: Array[String] = ["eyes", "legs", "shell", "fins", "spikes", "antennae"]
-const HANDS: Array[String] = ["bead", "release", "button", "whistle", "speed", "ghost", "stay", "leave", "animal", "link"]   # what the pointing hand is shown over
+const HANDS: Array[String] = ["bead", "release", "button", "whistle", "speed", "skip", "ghost", "stay", "leave", "animal", "link"]   # what the pointing hand is shown over
 const ATTR: Array[String] = ["speed", "grip", "float", "toughness", "senses"]
 
 var font: Font
@@ -43,6 +44,7 @@ var show_release := false
 var release_label := "Release"
 var running := false
 var show_whistle := false               # the word "Whistle", bottom centre, while a run can still be called
+var show_skip := false                  # the words under the speed, once the outcome is decided
 var left := 14
 var home := 0                           # how many have arrived at the piece so far
 var aiming := false                     # the whistle waits for a click on the land
@@ -146,6 +148,8 @@ func _whistle_rect() -> Rect2:
 const LINK_SIZE := 24
 const TOP_RIGHT := 46.0                 # distance of the right edge of the top right lines from the screen edge
 const SPEED_Y := 120.0                  # baseline of the speed line
+const SKIP_Y := 164.0
+const SKIP := "Skip to the end"
 
 
 ## The words "Speed 1x" and a little room round them, nothing more.
@@ -153,6 +157,11 @@ func _speed_rect() -> Rect2:
 	var sz := _size()
 	var w := font.get_string_size("Speed 4x", HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
 	return Rect2(sz.x - TOP_RIGHT - w - 12.0, SPEED_Y - 28.0, w + 24.0, 44.0)
+
+
+func _skip_rect() -> Rect2:
+	var w := font.get_string_size(SKIP, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
+	return Rect2(_size().x - TOP_RIGHT - w - 12.0, SKIP_Y - 24.0, w + 24.0, 44.0)
 
 
 func _prompt_rects() -> Array[Rect2]:
@@ -182,6 +191,8 @@ func widget_at(p: Vector2) -> Dictionary:
 		return {"kind": "whistle", "id": 0}
 	if running and _speed_rect().has_point(p):
 		return {"kind": "speed", "id": 0}
+	if running and show_skip and _skip_rect().has_point(p):
+		return {"kind": "skip", "id": 0}
 	if lines.size() > 0 and button != "" and pick_animal.is_valid():
 		var who: int = pick_animal.call(p)
 		if who >= 0:
@@ -211,6 +222,7 @@ func _gui_input(event: InputEvent) -> void:
 			"button": button_pressed.emit()
 			"ghost": ghost_clicked.emit(w.id)
 			"speed": speed_pressed.emit()
+			"skip": skip_pressed.emit()
 			"whistle": whistle_pressed.emit()
 			"animal": animal_clicked.emit(w.id)
 			"link": link_pressed.emit()
@@ -285,6 +297,10 @@ func _draw() -> void:
 		_text(got, Vector2(right - 300.0, 90.0), 22, TEXT, false, HORIZONTAL_ALIGNMENT_RIGHT, 300.0)
 		_text("Speed %dx" % speed, Vector2(right - 300.0, SPEED_Y), 22, TEXT, false, HORIZONTAL_ALIGNMENT_RIGHT, 300.0)
 		_underline(Vector2(r.position.x + 12.0, SPEED_Y + 6.0), r.size.x - 24.0, 1.0 if hover.kind == "speed" else 0.0)
+		if show_skip:
+			var sr := _skip_rect()
+			_text(SKIP, Vector2(right - 300.0, SKIP_Y), 22, TEXT, false, HORIZONTAL_ALIGNMENT_RIGHT, 300.0)
+			_underline(Vector2(sr.position.x + 12.0, SKIP_Y + 6.0), sr.size.x - 24.0, 1.0 if hover.kind == "skip" else 0.0)
 	if running and show_whistle:
 		var wr := _whistle_rect()
 		_text(_whistle_label(), Vector2(wr.position.x + 12.0, wr.position.y + 38.0), 34)
