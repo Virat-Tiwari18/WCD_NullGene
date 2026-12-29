@@ -23,9 +23,9 @@ static func gene_index(bit: int) -> int:
 	return -1
 
 
-## [line 1, line 2]. `dug` is the island whose fossil was dug up in this run, or -1.
+## [line 1, line 2]. `dug` has a bit for each thing dug up in this run (see Fossils).
 ## A win says how many made it home and what went wrong for the rest; a loss says what went wrong, then the count and what is needed.
-static func lines(rec: RunRecord, why: Explain, dug := -1) -> Array[String]:
+static func lines(rec: RunRecord, why: Explain, dug := 0) -> Array[String]:
 	var out: Array[String] = []
 	var c := rec.main_cause()
 	var n := rec.deaths[c] if c > 0 else 0
@@ -65,7 +65,9 @@ static func lines(rec: RunRecord, why: Explain, dug := -1) -> Array[String]:
 		out.append((count + " " + first).strip_edges())
 		var sb := gene_index(why.saved_by)
 		var saved := rec.home - why.saved_home
-		if sb >= 0 and saved > 0:
+		if dug != 0:
+			out.append(Fossils.lines_of(dug))
+		elif sb >= 0 and saved > 0:
 			out.append("Leaving off %s saved %s." % [SAVED[sb], word(saved)])
 		else:
 			out.append("%s can carry the piece." % cap(word(Campaign.HEAVY)))
@@ -79,8 +81,8 @@ static func lines(rec: RunRecord, why: Explain, dug := -1) -> Array[String]:
 		out.append(tally)
 	else:
 		out.append((first + " " + second).strip_edges())
-	if dug >= 0:
-		out.append(Fossils.line(dug))
+	if dug != 0:
+		out.append(Fossils.lines_of(dug))
 	elif out[0] == tally:
 		out.append(needs)
 	else:

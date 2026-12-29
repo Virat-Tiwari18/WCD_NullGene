@@ -311,7 +311,7 @@ func play_island(i: int) -> void:
 	check(main.table.resident(i) != null, "island %d: the species that carried it stands on it" % (i + 1))
 	await motion(Vector2(40, 540))
 	await motion(screen_of(main.table.stand_world(i)))
-	check((main.table._label_sub.text == "Something is still buried there.") == (i != 0), "island %d: hovering its piece says whether something is still buried (%s)" % [i + 1, main.table._label_sub.text])
+	check(main.table._label_sub.text == ("Something is still buried there." if i == 0 else "Two things are still buried there."), "island %d: hovering its piece says what is still buried (%s)" % [i + 1, main.table._label_sub.text])
 	# the real click on the next gap
 	var at := screen_of(main.table.stand_world(i + 1))
 	await motion(at)
@@ -619,7 +619,7 @@ func reload_checks() -> void:
 	check(main.creator.looks.shape[1] == 2, "after a reload the frog legs are still on the feet on island 2")
 	main.go(Main.S.TABLE)
 	await frames(3)
-	check(main.table.piece_node(0).find_child("Buried", true, false) == null and main.table.piece_node(1).find_child("Buried", true, false) != null, "piece 1 shows the part, the others a dashed silhouette")
+	check(main.table.piece_node(0).find_children("Buried*", "", true, false).size() == 1 and main.table.piece_node(1).find_children("Buried*", "", true, false).size() == 2, "piece 1 shows the part and one dashed silhouette, the others two (%d, %d)" % [main.table.piece_node(0).find_children("Buried*", "", true, false).size(), main.table.piece_node(1).find_children("Buried*", "", true, false).size()])
 	check(main.table.done == 5 and main.table._ball != null, "the ball is in the hole after a reload")
 	# Start over, asked and answered
 	main.go(Main.S.TITLE)

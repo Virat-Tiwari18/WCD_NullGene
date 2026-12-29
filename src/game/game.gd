@@ -16,22 +16,22 @@ var last: Dictionary = {}          # island (int) -> {key: String, balls: Array 
 var made: Array[Dictionary] = []   # {seed, name, key, balls (16 floats), places, island, home}
 var loose_row: Dictionary = {}     # the loose island being played (a Campaign row), empty before the first
 var pebbles: Array[Dictionary] = [] # {seed, row, name, species_seed, key, balls, places, clay}: loose islands won, oldest first, at most PEBBLES
-var fossils := 0                   # a bit per island 0..4 whose fossil has been dug up
+var fossils := 0                   # a bit for each thing dug up: 0..4 the part of island 0..4, 5..9 its old skin (see Fossils.bit)
 var final: Dictionary = {}         # the species that went into the round gap: {seed, name}. Empty until the ending is over
 var generation := 1                # how many times the herd has carried on from a chosen one (1 = the species as it was made)
 var line: Array[Dictionary] = []   # the chosen parents of this species, oldest first, at most LINE_MAX: {balls, places, key, generation}
 
 
-## The fossil of island i was dug up. False if it already was.
+## Find i (0..9) was dug up. False if it already was.
 func dig(i: int) -> bool:
-	if i < 0 or i > 4 or fossils & (1 << i) != 0:
+	if i < 0 or i > 9 or fossils & (1 << i) != 0:
 		return false
 	fossils |= 1 << i
 	return true
 
 
 func has_fossil(i: int) -> bool:
-	return i >= 0 and i <= 4 and fossils & (1 << i) != 0
+	return i >= 0 and i <= 9 and fossils & (1 << i) != 0
 
 
 ## Where the parts sit and which shapes they have on the newest species made from this seed, or {}: the same species walks on to the next island.

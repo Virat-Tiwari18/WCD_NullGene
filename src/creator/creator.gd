@@ -20,6 +20,7 @@ const BARE: Array[String] = ["eyes", "legs", "shell", "fins", "spikes", "antenna
 const CLICK_MS := 300                    # a right press shorter than this and moving less than DRAG_PX is a click, not the camera
 const FOLLOW := 0.35                     # how much of a pull the neighbouring balls follow
 const BODY_HINT := "Drag to mould, wheel for fatter or thinner\nShift and drag pulls out a bump"
+const SKIN_TAIL := ". Right click: change skin"             # after the body hint, once an old skin has been dug up
 const SHAPE_TAIL := "Shift and drag: longer or thicker"
 const SQUEEZE_MORE := "No clay left: the rest gets thinner"
 const SQUEEZE_LESS := "No clay left: the rest gets thicker"
@@ -494,6 +495,29 @@ func next_shape(g: int) -> bool:
 	return true
 
 
+## The next marking of the whole body: its own, then the old skins that were found. No clay, no attribute.
+func next_skin() -> bool:
+	if not skin_open() or any_busy() or not _drag.is_empty():
+		return false
+	var all := Fossils.skins(fossils, looks.own_pattern)
+	_begin_edit("skin%d" % Time.get_ticks_usec())
+	looks.pattern = all[(all.find(looks.pattern) + 1) % all.size()]
+	_end_edit()
+	_make_view()
+	_glow_gene = -1
+	view.kick(-0.08)
+	Sfx.play("sfx_press", 1.0, -14.0)
+	_say(Fossils.skin_name(looks.pattern, looks.own_pattern))
+	_ghost_dirty = true
+	_sync_hud()
+	return true
+
+
+## Has an old skin been found?
+func skin_open() -> bool:
+	return active and not simple and fossils >> Fossils.ISLANDS != 0
+
+
 ## Is there more than one shape of this part to choose from?
 func shape_open(g: int) -> bool:
 	return active and not simple and owned & (1 << g) != 0 and Fossils.unlocked(fossils, g)
@@ -723,7 +747,7 @@ static func _limit(cand: Array) -> void:
 
 # ---------------------------------------------------------------------------------------------- undo
 
-## What undo brings back: the parts and their sizes, the form, the balls, and every place, bump and part shape.
+## What undo brings back: the parts and their sizes, the form, the balls, every place, bump and part shape, and the skin.
 func _snapshot() -> Dictionary:
 	return {"mask": build.mask, "size": build.size.duplicate(), "form": build.form, "want": _want.duplicate(), "looks": looks.keep()}
 
@@ -1023,7 +1047,7 @@ func _update_hud(delta: float) -> void:
 		text += (". " if text.contains("\n") else "\n") + KIND_TAIL
 	_body_t = _body_t + delta if over_body and _msg_t <= 0.0 else 0.0
 	if text == "" and _body_t > 0.7 and not shift_dragged:
-		text = BODY_HINT
+		text = BODY_HINT + (SKIN_TAIL if skin_open() else "")
 	if _msg_t > 0.0:
 		text = _msg
 	hud.hint = "" if simple else text
@@ -1135,7 +1159,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 
 
-## A right press and release that stayed put is a click on a part or its bead: the next shape. A longer or wider one turns the camera.
+## A right press and release that stayed put is a click on a part or its bead: the next shape. On the body: the next skin. A longer or wider one turns the camera.
 func _right_click(pos: Vector2) -> void:
 	var d := _right
 	_right = {}
@@ -1149,6 +1173,9 @@ func _right_click(pos: Vector2) -> void:
 		var pk := pick(d.pos)
 		if pk.kind == "part" and pk.gene >= 0:
 			g = int(pk.gene)
+		elif pk.kind == "body" and next_skin():
+			get_viewport().set_input_as_handled()
+			return
 	if g >= 0 and next_shape(g):
 		get_viewport().set_input_as_handled()
 
@@ -1499,7 +1526,9 @@ func _key(ev: InputEventKey) -> bool:
 				resize(_kb_bead, 1 if k == KEY_UP else -1)
 			return true
 		KEY_C:
-			if _kb_bead >= 0:
+			if ev.shift_pressed or _kb_bead < 0:
+				next_skin()
+			else:
 				next_shape(_kb_bead)
 			return true
 		KEY_Q, KEY_E:

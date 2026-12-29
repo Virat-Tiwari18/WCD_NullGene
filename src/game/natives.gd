@@ -140,8 +140,9 @@ static func _place_ok(p_isl: Island, p: Vector2, mask: int, taken: Array[Vector2
 		return false
 	if p.distance_to(p_isl.nest) < 3.0 or p.distance_to(p_isl.goal) < 3.0:
 		return false
-	if not p_isl.fossils.is_empty() and p.distance_to(p_isl.fossils[0]) < 3.0:
-		return false                # the fossil lies there, and they wander about 1.2 m from where they stand
+	for f in p_isl.fossils:
+		if p.distance_to(f) < 3.0:
+			return false            # something lies buried there, and they wander about 1.2 m from where they stand
 	for q in taken:
 		if p.distance_to(q) < 2.5:
 			return false

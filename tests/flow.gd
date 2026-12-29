@@ -443,8 +443,8 @@ func shaping() -> void:
 	# six at most
 	var spots: Array[Vector3] = []
 	var pxs: Array[Vector2] = []
-	for sy in range(250, 800, 30):
-		for sx in range(300, 1700, 40):
+	for sy in range(250, 800, 12):
+		for sx in range(300, 1700, 16):
 			var pp := Vector2(sx, sy)
 			var kk := c.pick(pp)
 			if kk.kind != "body" or pxs.size() >= 7:
@@ -589,7 +589,7 @@ func result_lines() -> void:
 		var isl := Campaign.island(i, tuning)
 		for mask in 64:
 			var rec := Sim.run(isl, Build.of(mask).species(tuning), tuning, true)
-			var lines := ResultText.lines(rec, Explain.make(isl, rec, tuning), -1)
+			var lines := ResultText.lines(rec, Explain.make(isl, rec, tuning), 0)
 			shown += 1
 			for l in lines:
 				if l.length() > longest:
@@ -819,8 +819,72 @@ func generations() -> void:
 	check(main.creator.looks.base.is_equal_approx(chosen_base) and JSON.stringify(main.creator.looks.places()) == JSON.stringify(chosen_places) and main.hud.generation == gen0 + 1, "generations: the creator opens with the chosen one, and says its generation")
 	main.on_win = Callable()
 	# a new seed starts again
+	old_skins()
 	main.reroll("another")
-	check(main.game.generation == 1 and main.game.line.is_empty() and main.creator.looks.tone == Vector3.ZERO and main.hud.generation == 1, "generations: a new seed is generation 1 again, with the seed's own colours")
+	check(main.game.generation == 1 and main.game.line.is_empty() and main.creator.looks.tone == Vector3.ZERO and main.hud.generation == 1 and not main.game.last[0].places.has("skin") and main.creator.looks.pattern == main.creator.looks.own_pattern, "generations: a new seed is generation 1 again, with the seed's own colours")
+
+
+## The second thing buried on an island: it surfaces with the win, a winning herd is called to it, and the species can wear it.
+func old_skins() -> void:
+	print("-- old skins")
+	var t_mesh := Time.get_ticks_msec()
+	for k in 5:
+		FossilView.make(FossilView.SKIN + k)
+	print("   the five slabs take %d ms to make" % (Time.get_ticks_msec() - t_mesh))
+	var isl := Campaign.island(0, Tuning.new())
+	check(main.game.done >= 1, "skins: island 1 is won")
+	var kept_done: int = main.game.done
+	main.game.fossils = 0
+	main.game.done = 0
+	main._built_index = -1
+	main.start_island(0)
+	check(is_instance_valid(main.fossil) and not is_instance_valid(main.old_skin), "skins: before the win only the part lies there")
+	main.creator.fossils = 0
+	check(not main.creator.next_skin() and not main.creator.skin_open(), "skins: nothing to change yet")
+	main.creator.build = Build.of(1)
+	main.build = Build.of(1)
+	main.game.last.erase(0)
+	main.game.remember(Build.of(1), main.looks, main.places, main.balls, 0)
+	main.start_island(0)
+	main.do_release()
+	check(main.run_until(Main.S.RESULT) and main.won, "skins: the herd with eyes only wins")
+	check(is_instance_valid(main.old_skin) and main.old_skin.visible and main.game.fossils == 0, "skins: with the win the old skin surfaces")
+	main.start_island(0)
+	check(is_instance_valid(main.old_skin), "skins: and still lies there on the way back")
+	main.do_release()
+	check(main.run.old_skin == main.old_skin and main.whistle(isl.fossils[1]), "skins: the herd is called to it")
+	var n := 0
+	while main.state == Main.S.RUN and not main.game.has_fossil(5) and n < 3000:
+		var guard := 0
+		while main._whistle.pending() and not main._whistle.ready() and guard < 2000:
+			OS.delay_msec(2)
+			guard += 1
+		main.step(0.05)
+		n += 1
+	check(main.game.fossils == 32 and main.hud.note == ["They dug up a ringed skin."], "skins: it is dug up and said (%d, %s)" % [main.game.fossils, str(main.hud.note)])
+	check(main.old_skin.dug and is_instance_valid(main.fossil) and not main.fossil.dug, "skins: the part still lies there")
+	check(main.run_until(Main.S.RESULT) and main.lines[1] == "They dug up a ringed skin.", "skins: the result says it (%s)" % str(main.lines))
+	main.do_reshape()
+	main.settle(1.2)
+	var cr := main.creator
+	var own := cr.looks.own_pattern
+	var clay := cr.clay_left()
+	check(cr.skin_open() and cr.next_skin() and cr.looks.pattern == 4 and cr.clay_left() == clay and cr._msg == "Ringed skin", "skins: the body takes the ringed skin, free of clay")
+	main.settle(0.6)
+	check(cr.view.looks.pattern == 4 and float(cr.view.kit.mats["body"].get_shader_parameter("pattern")) == 4.0, "skins: the animal on the nest wears it")
+	cr.undo()
+	check(cr.looks.pattern == own, "skins: undo takes it off")
+	cr.next_skin()
+	cr.next_skin()
+	check(cr.looks.pattern == own, "skins: after the last one comes its own again")
+	cr.next_skin()
+	main.do_release()
+	check(int(main.places.skin) == 4 and (main.run.herd[7].looks as Looks).pattern == 4, "skins: the whole herd wears it")
+	var back := Save.from_dict(JSON.parse_string(JSON.stringify(Save.to_dict(main.game))))
+	check(back.fossils == 32 and int(back.last[0].places.skin) == 4, "skins: it is saved")
+	main.run_until(Main.S.RESULT)
+	main.start_island(0)
+	main.game.done = maxi(kept_done, main.game.done)
 
 
 func _click_at(p: Vector2) -> InputEventMouseButton:

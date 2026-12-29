@@ -46,7 +46,7 @@ var less_motion := false
 var labels: Dictionary = {}         # piece index -> text for hovering a set piece, set by the game ("Seed 53. Bobble did it with 4 clay.")
 var auto_caption := true
 var ended := false                  # the ending is over: the ring of pebbles and its dashed slot exist
-var fossils := 0                    # Game.fossils: the bit of a piece is set once its fossil has been dug up (set before build / set_in)
+var fossils := 0                    # Game.fossils: a bit for each thing dug up (set before build / set_in)
 
 var _pieces: Array = [null, null, null, null, null]        # MeshInstance3D roots of the set pieces
 var _gaps: Array = [null, null, null, null, null]          # MeshInstance3D of the dashed outlines
@@ -189,22 +189,36 @@ func _make_piece(i: int) -> Node3D:
 	mi.material_override = _clay_mat(i)
 	holder.add_child(mi)
 	_scatter(i, mi)
-	_fossil_mark(i, mi)
+	for spot in 2:
+		_fossil_mark(i, spot, mi)
 	return holder
 
 
-## Where the fossil of piece i lies: near the outer rim, away from the one who stands in the middle.
-func _fossil_spot(i: int) -> Vector2:
-	return TableShape.plan(i, 0.5, 0.86)
+const SPOT_U: Array[float] = [0.5, 0.72]     # where the two finds of a piece lie along its rim
 
 
-## What is left of the fossil of island i: a small dashed silhouette while it lies buried, the part itself in bone clay once it is dug up.
-func _fossil_mark(i: int, root: Node3D) -> void:
-	var gene: int = Fossils.GENE[i]
-	var p := _fossil_spot(i)
-	var y := TableShape.top(i, 0.5, 0.86)
-	var yaw := hash("fossil-mark-%d" % i) % 628 / 100.0
-	if fossils & (1 << i) != 0:
+## Where the part (spot 0) and the old skin (spot 1) of piece i lie: near the outer rim, away from the one who stands in the middle.
+func _fossil_spot(i: int, spot := 0) -> Vector2:
+	return TableShape.plan(i, SPOT_U[spot], 0.86)
+
+
+## What is left of a find of island i: a small dashed silhouette while it lies buried, the thing itself in bone clay once it is dug up.
+func _fossil_mark(i: int, spot: int, root: Node3D) -> void:
+	var gene: int = Fossils.GENE[i] if spot == 0 else FossilView.SKIN + i
+	var p := _fossil_spot(i, spot)
+	var y := TableShape.top(i, SPOT_U[spot], 0.86)
+	var yaw := hash("fossil-mark-%d" % Fossils.bit(i, spot)) % 628 / 100.0
+	if fossils & (1 << Fossils.bit(i, spot)) != 0:
+		if spot == 1:
+			var slab := MeshInstance3D.new()
+			slab.name = "OldSkin"
+			slab.mesh = FossilView.make(gene).mesh
+			slab.material_override = PartToken.material(FossilView.BONE, FossilView.SKIN_DARK)
+			slab.scale = Vector3.ONE * 0.2
+			slab.position = Vector3(p.x, y + 0.012, p.y)
+			slab.rotation.y = yaw
+			root.add_child(slab)
+			return
 		var token := PartToken.make(gene, FossilView.bone_looks(gene))
 		token.position = Vector3(p.x, y - 0.03, p.y)
 		token.scale = Vector3.ONE * 0.7
@@ -215,7 +229,7 @@ func _fossil_mark(i: int, root: Node3D) -> void:
 	for q in FossilView.silhouette(gene):
 		loop.append(q * 0.16)
 	var mi := MeshInstance3D.new()
-	mi.name = "Buried"
+	mi.name = "Buried%d" % spot
 	for k in loop.size():
 		loop[k] = p + loop[k].rotated(yaw)
 	mi.mesh = _on_top(i, ribbon(loop, 0.035))
@@ -265,8 +279,8 @@ func _scatter(i: int, root: Node3D) -> void:
 		var u := r.randf_range(0.16, 0.84)
 		var v := r.randf_range(0.16, 0.86)
 		var p := TableShape.plan(i, u, v)
-		if Vector2(p.x - centre.x, p.y - centre.z).length() < 0.42 or p.distance_to(_fossil_spot(i)) < 0.34:
-			continue            # keep the middle free (someone stands there) and the fossil's place
+		if Vector2(p.x - centre.x, p.y - centre.z).length() < 0.42 or p.distance_to(_fossil_spot(i)) < 0.34 or p.distance_to(_fossil_spot(i, 1)) < 0.30:
+			continue            # keep the middle free (someone stands there) and the places of the two finds
 		var nm: String = names[r.randi() % names.size()]
 		var mesh := _prop_mesh(nm)
 		if mesh == null:
@@ -940,7 +954,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				if h == done and h < 5:
 					say(c, "Seed %s" % Campaign.ISLANDS[h].seed)
 				else:
-					say(c, "Something is still buried there." if h >= 0 and h < done and h < 5 and fossils & (1 << h) == 0 else "")
+					var left := Fossils.buried(fossils, h) if h >= 0 and h < done and h < 5 else 0
+					say(c, ["", "Something is still buried there.", "Two things are still buried there."][left])
 	elif event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if _seed_open and mb.pressed:

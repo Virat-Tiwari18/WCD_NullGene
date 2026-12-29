@@ -206,7 +206,7 @@ Winning a loose island sets a small irregular clay pebble (`0.34` m radius, `0.1
 
 Saves keep the loose word, attempt, starter, and natives instead of trusting stored dials. On load, `Save` recomputes the dials through `Loose.dials()` and drops any pebble whose build exceeds 13 clay. Old saves without loose fields still load unchanged.
 
-## 10. Fossils
+## 10. Fossils and old skins
 
 Winning teaches you to take off the part that hurts. Fossils give you a reason to put it back on. The part that dooms you is the one that finds something.
 
@@ -220,7 +220,7 @@ Each campaign island hides one fossil away from the main route, marked by a dash
 | 4 | Antennae | Leaf antennae |
 | 5 | Spikes | Flat spikes |
 
-Finding all five also gives the fins a wing shape. Loose islands have no fossils.
+Finding all five also gives the fins a wing shape. Loose islands have nothing buried.
 
 ![Two green creatures on a teal hill watch a clay frog leg rise out of a dashed ring in the ground](captures/22_dig_up.png)
 
@@ -228,11 +228,29 @@ Finding all five also gives the fins a wing shape. Loose islands have no fossils
 
 ![The creator with the new frog legs on the green species](captures/23_frog_legs.png)
 
-**Knowing where to look.** A win now reveals the whole island, including a fossil that is still buried. On the table, a small dashed outline stays on a set piece until its fossil is found, then the part itself lies there. Hovering a piece with a buried fossil says "Something is still buried there."
+**Knowing where to look.** A win now reveals the whole island, including a fossil that is still buried. On the table, a small dashed outline stays on a set piece until its fossil is found, then the part itself lies there. Hovering such a piece says "Something is still buried there."
 
-![The five-piece table with small dashed outlines on some pieces and a clay eye lying on the red one](captures/24_still_buried.png)
+![The five-piece table with small dashed outlines on its pieces and a clay eye lying on the red one](captures/24_still_buried.png)
 
 A herd that waits where you called it is reported that way after the run, instead of as "None of them made it." A fossil is saved the moment it is found, so losing the run does not lose the find.
+
+**Old skins.** Each island hides a second thing, and it asks the opposite question. The fossil needs the part that dooms you. The old skin can be reached by a species that wins the island, but only if you call it off its way, and there is one whistle in a run. `tests/fossils.gd` checks on all five islands that a winning species gets there.
+
+| Island | Old skin |
+| --- | --- |
+| 1 | Ringed |
+| 2 | Cracked |
+| 3 | Dipped |
+| 4 | Zigzag |
+| 5 | Swirled |
+
+An old skin only surfaces once its island is won. In the first version it lay there from the start, and the very first herd of the game walked over it by chance: the find took the place of the line that says why they died. Now the first runs teach one thing at a time, and a win gives a reason to come back.
+
+The skin is a flat piece of clay with the marking pressed in. When it is dug up it tips its face to the camera and takes the colours of the species. From then on a right click on the body (or `Shift+C`) steps through the species' own skin and every one that was found. The whole herd, the residents of the table and the ancestors in the ending wear it. The markings are drawn in the body shader from the position on the clay (`pattern_at()` in `src/creature/shaders/clay_surface.gdshaderinc`), so they follow any moulded shape without a texture. When the two colours of a species are too close for a marking to show, it is drawn in a pale cream of the first (`Looks.mark()`). Like shapes, skins are looks only.
+
+![A herd of green creatures digs up an old skin with a ringed marking, now in their own green](captures/30_old_skin.png)
+
+![A pink creature in a zigzag skin on the table, two dashed outlines beside it for what is still buried](captures/31_zigzag_skin.png)
 
 ## 11. Generations
 
@@ -262,14 +280,13 @@ Limits on every value keep a long line healthy: a test follows fifty generations
 - **Looping beds:** `src/game/sfx.gd` cross-fades the music (`music_table`) and room sound (`amb_table`) into their own beginnings using equal-power (`sin`/`cos`) overlaps of `4.0` s and `2.5` s, since neither track ends on a beat. After measuring loudness, the beds were raised by `7.0` dB (`music_table`) and `10.0` dB (`amb_table`) to sit just under the effects.
 - **Table shadows:** On the table and ending screens, `Studio.small_things()` (`src/studio/studio.gd`) switches the key light from a widening shadow (`light_angular_distance` `1.6`, `shadow_blur` `1.6`) to a plain soft-edge shadow (`light_angular_distance` `0.0`, `shadow_blur` `3.0`) because small casters speckled under the widening filter.
 - **Creator shadows:** The creature stands close to the camera there, and its eye stalks, lids and horns shade each other. `Studio.close_up()` uses a narrow even edge (`shadow_blur` `1.2`), because light leaked through a wide one as speckles.
-- **Measured performance:** On an RTX 3050 6 GB laptop at 1080p with no frame cap, island 5 runs at 91 fps, the ending at 187 fps, and the finished table with 17 species at 178 fps. Video memory is 229 MB by Godot's count.
+- **Measured performance:** On an RTX 3050 6 GB laptop at 1080p with no frame cap, island 5 runs at 100 fps, the ending at 226 fps, and the finished table with 17 species at 201 fps. Video memory is 231 MB by Godot's count.
 
 ## 13. Known limits
 
 A few planned ideas were cut or left rough to keep the game finished and reliable:
 
 - **Dropped features:** placing a pre-release heading flag, and the clay roll-in animation on arrival.
-- **Second fossil:** the generator places two fossils on every island and the balance check proves both can be reached, but the game only uses the first.
 - **Audio review:** all sound effects and music were generated with local AI models and wired in (including the cross-fades and level trims above), but have not yet been audited by ear.
 - **Extreme shapes:** a sharply folded neck or six long bumps can still show a few flat or creased spots in the skin.
 - **Island 5 single-part feedback:** island 5's starter needs two parts removed (shell and spikes) to comfortably clear. Removing only the blamed part (shell) lifts survival from 2 to 4 of 14 rather than winning outright, so the player has to take the hint one step further.

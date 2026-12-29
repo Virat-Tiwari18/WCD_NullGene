@@ -80,7 +80,24 @@ func data_checks() -> void:
 	check(Fossils.line(0) == "They dug up frog legs." and Fossils.line(4) == "They dug up flat spikes.", "the lines")
 	var g := Game.new()
 	check(g.dig(2) and not g.dig(2) and g.has_fossil(2) and not g.has_fossil(1) and g.fossils == 4, "Game.dig sets a bit once")
-	check(not g.dig(5) and not g.dig(-1) and g.fossils == 4, "there are five")
+	check(g.dig(9) and not g.dig(10) and not g.dig(-1) and g.fossils == 4 + 512, "there are ten")
+	check(Fossils.bit(3, 0) == 3 and Fossils.bit(3, 1) == 8 and Fossils.buried(0, 3) == 2 and Fossils.buried(8, 3) == 1 and Fossils.buried(8 + 256, 3) == 0, "two bits for each island")
+	check(Fossils.line(5) == "They dug up a ringed skin." and Fossils.lines_of(33) == "They dug up frog legs and a ringed skin." and Fossils.lines_of(0) == "", "the lines of the skins")
+	check(Fossils.skins(31, 2) == [2] and Fossils.skins(32 + 512, 1) == [1, 4, 8], "its own skin first, then those that were found")
+	check(Fossils.skin_name(4, 1) == "Ringed skin" and Fossils.skin_name(8, 1) == "Swirled skin" and Fossils.skin_name(1, 1) == "Its own skin", "what they are called")
+	var own := Looks.roll("moss").pattern
+	for v in [4, 4.0, own]:
+		check(int(Fossils.clean_places({"skin": v}, "moss", 32).skin) == int(v), "skin %s is kept when it was found" % str(v))
+	for v in [5, -1, 9, 99, NAN, "x", null, [4], (own + 1) % 4]:
+		check(not Fossils.clean_places({"skin": v}, "moss", 32).has("skin"), "skin %s is dropped" % str(v))
+	var l := Looks.roll("moss")
+	l.apply_places({"skin": 7})
+	check(l.pattern == 7 and l.copy().pattern == 7 and l.vary("moss:1", 5).pattern == 7 and l.own_pattern == own, "a skin stays on in a copy and in the herd")
+	l.apply_places({"skin": 9})
+	check(l.pattern == 7, "a skin that does not exist changes nothing")
+	var before := Looks.roll("moss").keep()
+	l.put_back(before)
+	check(l.pattern == own, "undo brings back its own skin")
 
 
 # ------------------------------------------------------------------------------------------------ save
@@ -113,7 +130,7 @@ func save_checks() -> void:
 		var w := s.load_game()
 		var expect := 0
 		if v is float or (v is int and not (v is bool)):
-			expect = (int(v) & 31) if int(v) > 0 else 0
+			expect = (int(v) & 1023) if int(v) > 0 else 0
 		check(w != null and w.fossils == expect, "fossils %s becomes %d (%d)" % [str(v), expect, w.fossils if w else -1])
 	put(JSON.stringify({"done": 1}))
 	check(s.load_game().fossils == 0, "no fossils key means none")
@@ -157,6 +174,18 @@ func reach_checks() -> void:
 					reached.append("%s@%d" % [Species.label(m), w])
 					break
 		check(not reached.is_empty(), "island %d: a build that wears gene %d reaches the fossil with a whistle (%s)" % [i + 1, Fossils.GENE[i], ", ".join(reached)])
+		var good: Array[String] = []
+		for m in 64:
+			if m & ~Campaign.wearable(i) != 0 or Build.of(m).clay() > int(c.clay) or good.size() > 0:
+				continue
+			var sp := Build.of(m).species(t)
+			if Sim.run(isl, sp, t, false).home < Campaign.HEAVY:
+				continue
+			for w in [20, 60, 100]:
+				if Sim.run(isl, sp, t, false, Vector2.INF, w, isl.fossils[1]).fossils & 2 != 0:
+					good.append("%s@%d" % [Species.label(m), w])
+					break
+		check(not good.is_empty(), "island %d: a species that wins there reaches the old skin with a whistle (%s)" % [i + 1, ", ".join(good)])
 		print("   island %d: without a whistle these touch it: %s; plain winners among them: %s" % [i + 1, plain, winners_plain])
 
 
@@ -183,11 +212,18 @@ func discovery() -> void:
 
 
 func natives_checks() -> void:
+	for k in 5:
+		var quick := FossilView.silhouette(FossilView.SKIN + k)
+		var t0 := Time.get_ticks_msec()
+		var full: Array[Vector2] = FossilView.make(FossilView.SKIN + k).loop
+		var ms := Time.get_ticks_msec() - t0
+		check(quick.size() == full.size() and quick[7].distance_to(full[7]) < 0.01, "old skin %d: the line on the table is the line in the ground (made in %d ms)" % [k + 1, ms])
 	print("-- natives")
 	var t := Tuning.new()
 	for i in 5:
 		var isl := Campaign.island(i, t)
 		var near := INF
 		for pl in Natives.find_places(isl, t, Campaign.ISLANDS[i].natives):
-			near = minf(near, (pl.pos as Vector2).distance_to(isl.fossils[0]))
-		check(near >= 3.0, "island %d: the natives keep %.1f m from the fossil" % [i + 1, near])
+			for f in isl.fossils:
+				near = minf(near, (pl.pos as Vector2).distance_to(f))
+		check(near >= 3.0, "island %d: the natives keep %.1f m from what is buried" % [i + 1, near])

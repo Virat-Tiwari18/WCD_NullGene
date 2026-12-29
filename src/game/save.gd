@@ -103,7 +103,7 @@ static func from_dict(d: Dictionary) -> Game:
 	g.island = clampi(_int(d.get("island", 0)), 0, 5 if not g.loose_row.is_empty() else 4)
 	g.species_seed = d.get("species_seed", "") if d.get("species_seed", "") is String else ""
 	var found := _int(d.get("fossils", 0))
-	g.fossils = found & 31 if found > 0 else 0
+	g.fossils = found & Fossils.ALL if found > 0 else 0
 	var last: Variant = d.get("last", {})
 	if last is Dictionary:
 		for k in last:
@@ -211,6 +211,6 @@ static func _balls(v: Variant) -> Array:
 	return out
 
 
-## Where the parts sit and which shapes they have. A shape the player has not dug up is put back to what the seed rolls.
+## Where the parts sit, which shapes they have and which skin is on. A shape or skin the player has not dug up is put back to what the seed rolls.
 static func _places(v: Variant, seed_text: String, fossils: int) -> Dictionary:
 	return Fossils.clean_places(v, seed_text, fossils) if v is Dictionary else {}

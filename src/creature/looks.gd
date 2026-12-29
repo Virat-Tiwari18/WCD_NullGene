@@ -15,7 +15,8 @@ var seed_text := ""
 var name := ""
 var base := COLOURS[0]
 var second := COLOURS[1]
-var pattern := 0                        # 0 plain, 1 spots, 2 stripes, 3 pale belly
+var pattern := 0                        # 0 plain, 1 spots, 2 stripes, 3 pale belly; the old skins: 4 rings, 5 cracks, 6 dipped, 7 zigzag, 8 swirls
+var own_pattern := 0                    # the one the seed rolled
 var phase := Vector3.ZERO
 var shape := PackedInt32Array([0, 0, 0, 0, 0, 0]) # index into SHAPES per gene
 var eye := Vector3(0.36, 0.56, -0.75)
@@ -53,6 +54,7 @@ static func roll(text: String, unlocked: Dictionary = {}) -> Looks:
 	l.root_base = l.base
 	l.root_second = l.second
 	l.pattern = r.randi() % 4
+	l.own_pattern = l.pattern
 	l.phase = Vector3(r.randf(), r.randf(), r.randf()) * TAU
 	var keys := SHAPES.keys()
 	for g in 6:
@@ -92,6 +94,7 @@ const PLACE_KEYS := ["eye", "hip_front", "hip_back", "fin", "antenna", "shell_ax
 
 
 ## Pulled-out clay (see `bumps`) and the hand-shaped parts. Looks only: no clay, no attribute.
+const PATTERNS := 9
 const MAX_BUMPS := 6
 const BUMP_OUT_MAX := 0.50              # metres the tip stands off the skin
 const BUMP_OUT_MIN := 0.03              # below this a bump is pushed back in and gone
@@ -117,6 +120,7 @@ func places() -> Dictionary:
 	d["long"] = Array(part_long)
 	d["wide"] = Array(part_wide)
 	d["tone"] = [tone.x, tone.y, tone.z]
+	d["skin"] = pattern
 	return d
 
 
@@ -126,6 +130,7 @@ func keep() -> Dictionary:
 	for k in PLACE_KEYS:
 		d[k] = get(k)
 	d["tone"] = tone
+	d["skin"] = pattern
 	d["shape"] = shape.duplicate()
 	d["bumps"] = bumps.duplicate(true)
 	d["long"] = part_long.duplicate()
@@ -141,6 +146,7 @@ func put_back(d: Dictionary) -> void:
 	part_long = (d.long as PackedFloat32Array).duplicate()
 	part_wide = (d.wide as PackedFloat32Array).duplicate()
 	set_tone(d.get("tone", Vector3.ZERO))
+	pattern = int(d.get("skin", own_pattern))
 
 
 func apply_places(d: Dictionary) -> void:
@@ -154,6 +160,9 @@ func apply_places(d: Dictionary) -> void:
 	_apply_bumps(d.get("bumps", null))
 	part_long = _apply_scales(d.get("long", null))
 	part_wide = _apply_scales(d.get("wide", null))
+	var k: Variant = d.get("skin", null)
+	if (k is int or k is float) and is_finite(float(k)) and int(k) >= 0 and int(k) < PATTERNS:
+		pattern = int(k)
 	var t: Variant = d.get("tone", null)
 	if t is Array and (t as Array).size() == 3:
 		var ok := true
@@ -242,6 +251,12 @@ static func toned(c: Color, t: Vector3) -> Color:
 	var s := clampf(c.s + t.y, minf(c.s, TONE_FLOOR_S), 1.0)
 	var v := clampf(c.v + t.z, minf(c.v, TONE_FLOOR_V), 1.0)
 	return Color.from_hsv(fposmod(c.h + t.x, 1.0), s, v, c.a)
+
+
+## The colour an old skin is drawn in: the second one, or a pale cream of the first when the two are too close for a marking to show.
+static func mark(first: Color, other: Color) -> Color:
+	var d := Vector3(first.r - other.r, first.g - other.g, first.b - other.b).length()
+	return other if d > 0.27 else first.lerp(Color("fff6e6"), 0.62)
 
 
 ## Both colours at the seed's, moved by `t` (clamped to TONE_MAX).

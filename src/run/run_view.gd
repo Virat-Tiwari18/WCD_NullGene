@@ -8,7 +8,7 @@ signal died(cause: int, who: int)
 signal finished
 signal lifted
 signal gathered(loud: bool)               # one ball of clay has reached the nest (loud: it may make a sound)
-signal fossil_found(who: int)           # a creature reached the fossil of this island and it was not dug up yet
+signal fossil_found(who: int, spot: int) # a creature reached what lies at this spot (0 the part, 1 the old skin) and it was not dug up yet
 
 const HERD_SCALE := 0.9
 const WARM := Color("FFC36B")
@@ -53,6 +53,8 @@ var done := false
 var follow := true
 var reduced_motion := false
 var fossil: FossilView                   # the fossil that can still be dug up here, or null (Main sets it before play)
+var old_skin: FossilView                 # the same for the second one
+var _digging: FossilView                 # the one that comes up now
 
 var _spawn := PackedInt32Array()
 var _dead_t := PackedFloat32Array()
@@ -469,8 +471,8 @@ func advance(dt: float) -> void:
 		var wnow := rec.wind_now[k] if k < rec.wind_now.size() else 0.0
 		if _look_up > 0.0 and not dead:
 			a.look_at_point(rig.camera.global_position)
-		elif _dig_t > 0.0 and i == _dig_who and not dead and is_instance_valid(fossil):
-			a.look_at_point(fossil.body.global_position + Vector3(0, 0.4, 0))
+		elif _dig_t > 0.0 and i == _dig_who and not dead and is_instance_valid(_digging):
+			a.look_at_point(_digging.body.global_position + Vector3(0, 0.4, 0))
 		a.pose({"dt": maxf(dt, 0.001), "time": _clock, "moved": moved_b, "speed": moved_b / maxf(dt, 0.001), "state": pose_state, "sink": sink, "wind": wnow,
 			"ground": Callable(island_view, "ground"), "axis": (a.global_transform.basis.inverse() * wind_axis).normalized(), "death": death})
 		if not dead and moved_b > 0.0 and rec.mask & Species.LEGS != 0 and pose_state == RunRecord.State.WALK:
@@ -837,8 +839,10 @@ func _event(e: Dictionary) -> void:
 			get_tree().create_timer(0.16).timeout.connect(func() -> void: Sfx.play("sfx_chirp", 1.6, -12.0))
 			_look_up = 0.4
 		RunRecord.Ev.FOSSIL:
-			if int(e.get("spot", -1)) == 0 and is_instance_valid(fossil) and not fossil.dug:
-				_dig(int(e.who))
+			var spot := int(e.get("spot", -1))
+			var what: Variant = [fossil, old_skin][spot] if spot in [0, 1] else null
+			if is_instance_valid(what) and not what.dug:
+				_dig(int(e.who), what)
 		RunRecord.Ev.SPAWN:
 			if int(e.who) % 3 == 0:
 				Sfx.play("sfx_chirp", randf_range(0.85, 1.25), -12.0)
@@ -847,16 +851,17 @@ func _event(e: Dictionary) -> void:
 
 
 ## The finder looks at the fossil, the fossil comes up (see FossilView), the camera takes in both for a moment, then goes on.
-func _dig(who: int) -> void:
+func _dig(who: int, what: FossilView) -> void:
 	var a: CreatureView = animals[who] if who >= 0 and who < animals.size() else null
-	fossil.dig(a, looks, reduced_motion)
+	_digging = what
+	what.dig(a, looks, reduced_motion)
 	_dig_who = who
 	_dig_t = FossilView.DIG_TIME
 	if follow and not reduced_motion and a != null:
-		var mid := (a.global_position + fossil.spot()) * 0.5
+		var mid := (a.global_position + what.spot()) * 0.5
 		rig.frame(mid + Vector3(0, 0.7, 0), 10.0, island_view.best_yaw(), 30.0, 0.7)
 		_cam_t = FossilView.DIG_TIME + 0.2
-	fossil_found.emit(who)
+	fossil_found.emit(who, what.spot_index)
 
 
 func _die(i: int, cause: int) -> void:
@@ -912,7 +917,7 @@ func _make_mounds() -> void:
 	mat.set_shader_parameter("tex_clay", load("res://assets/textures/tex_clay.png"))
 	mat.set_shader_parameter("base_colour", looks.base)
 	mat.set_shader_parameter("second_colour", looks.second)
-	mat.set_shader_parameter("pattern", float(looks.pattern) if looks.pattern != 3 else 0.0)
+	mat.set_shader_parameter("pattern", float(looks.pattern) if not looks.pattern in [3, 6] else 0.0)
 	_mound_mm.material_override = mat
 	_mound_mm.custom_aabb = AABB(Vector3(-40, -5, -40), Vector3(80, 20, 80))
 	add_child(_mound_mm)

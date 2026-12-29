@@ -47,6 +47,7 @@ var ending: Ending
 var natives: Natives
 var natives_on := true
 var fossil: FossilView                   # the fossil of the island that is built, until it is dug up
+var old_skin: FossilView                 # the second thing buried there, the same way
 var time_scale := 1.0
 var manual_time := false                 # tests drive step() themselves
 var species_seed_override := ""
@@ -78,7 +79,7 @@ var _epoch := 0                          # every go() makes a new one; late call
 var _fading := false
 var _cut_camera := false
 var _arrive_gene := -1
-var _dug := -1                           # the island whose fossil was dug up in the run that is playing or has just ended
+var _dug := 0                            # a bit for each thing dug up in the run that is playing or has just ended (see Fossils)
 var _table_fresh := -1                   # island whose piece is set in as the table opens
 var _whistle := Whistle.new()
 var _whistle_lead := 3                    # ticks ahead of the playback the call is aimed at, at normal speed
@@ -256,10 +257,10 @@ func _show_world(island_mode: bool, table_mode: bool) -> void:
 	creator.visible = island_mode
 	if natives:
 		natives.visible = island_mode
-	if fossil and is_instance_valid(fossil):
-		if fossil.dug and not island_mode:
-			fossil.queue_free()              # a dig that is still going on is over
-		fossil.visible = island_mode
+	for f in _in_ground():
+		if f.dug and not island_mode:
+			f.queue_free()                   # a dig that is still going on is over
+		f.visible = island_mode
 	if table:
 		table.visible = table_mode
 		table.input_enabled = false
@@ -355,9 +356,7 @@ func _start_over() -> void:
 	if natives:
 		natives.queue_free()
 		natives = null
-	if fossil and is_instance_valid(fossil):
-		fossil.queue_free()
-	fossil = null
+	_clear_fossils()
 	if state == S.TITLE:
 		_enter_title()
 	else:
@@ -395,9 +394,10 @@ func start_island(i: int, arrive := false) -> void:
 		_built_loose = loose_key
 		view.reveal(isl.nest, 5.0)
 		_make_natives()
-		_make_fossil()
-		if fossil and i < game.done:
-			view.reveal(isl.fossils[0], 4.0)  # they have been here: the table said something is still buried, so show where
+		_make_fossils()
+		if i < game.done:
+			for f in _in_ground():
+				view.reveal(f.pos, 4.0)       # they have been here: the table said something is still buried, so show where
 	var b := game.build_for(i)
 	balls = []
 	if game.last.has(i):
@@ -452,29 +452,55 @@ func _make_natives() -> void:
 	natives.start()
 
 
-## The fossil of a campaign island that has not been dug up. It lies there until a creature touches it.
-func _make_fossil() -> void:
-	if fossil and is_instance_valid(fossil):
-		fossil.queue_free()
+## What still lies in the ground here, or is coming up.
+func _in_ground() -> Array[FossilView]:
+	var out: Array[FossilView] = []
+	if is_instance_valid(fossil):
+		out.append(fossil)
+	if is_instance_valid(old_skin):
+		out.append(old_skin)
+	return out
+
+
+func _clear_fossils() -> void:
+	for f in _in_ground():
+		f.queue_free()
 	fossil = null
-	if island_index >= Loose.INDEX or game.has_fossil(island_index) or isl.fossils.is_empty():
-		return
-	fossil = FossilView.new()
-	fossil.name = "Fossil"
-	add_child(fossil)
-	fossil.setup(view, isl, island_index)
+	old_skin = null
 
 
-## A creature reached the fossil. It is kept at once, so closing the game cannot lose it.
-func _on_fossil_found(_who: int) -> void:
-	if not game.dig(island_index):
+## What a campaign island still hides: the part, and once the island is won the old skin. Each lies there until a creature touches it.
+func _make_fossils() -> void:
+	_clear_fossils()
+	if island_index < Loose.INDEX and not game.has_fossil(Fossils.bit(island_index, 1)):
+		FossilView.make(FossilView.SKIN + island_index)      # made now, while the island is built, not in the moment of the win
+	fossil = _bury(0)
+	old_skin = _bury(1)
+
+
+func _bury(spot: int) -> FossilView:
+	if island_index >= Loose.INDEX or game.has_fossil(Fossils.bit(island_index, spot)) or isl.fossils.size() <= spot:
+		return null
+	if spot == 1 and island_index >= game.done:
+		return null                          # a first herd walks over it by chance, and would learn less from its own end
+	var f := FossilView.new()
+	f.name = ["Fossil", "OldSkin"][spot]
+	add_child(f)
+	f.setup(view, isl, island_index, spot)
+	return f
+
+
+## A creature reached a fossil. It is kept at once, so closing the game cannot lose it.
+func _on_fossil_found(_who: int, spot: int) -> void:
+	var find := Fossils.bit(island_index, spot)
+	if not game.dig(find):
 		return
-	_dug = island_index
+	_dug |= 1 << find
 	_clear_called()                      # the call has done its work, and the fossil has a ring of its own
 	_save()
-	var say: Array[String] = [Fossils.line(island_index)]
-	if Fossils.found_all(game.fossils):
-		say.append("All five found. You also get wing fins.")
+	var say: Array[String] = [Fossils.line(find)]
+	if spot == 0 and Fossils.found_all(game.fossils):
+		say.append("All five parts found. You also get wing fins.")
 	hud.say_note(say)
 
 
@@ -522,11 +548,12 @@ func _enter_run() -> void:
 	creator.close()
 	hud.show_creator = false
 	run.reduced_motion = less_motion
-	_dug = -1
+	_dug = 0
 	aiming = false
 	hud.aiming = false
 	_clear_called()
-	run.fossil = fossil if (fossil and is_instance_valid(fossil) and not game.has_fossil(island_index)) else null
+	run.fossil = fossil if is_instance_valid(fossil) and not fossil.dug else null
+	run.old_skin = old_skin if is_instance_valid(old_skin) and not old_skin.dug else null
 	_whistle = Whistle.new()
 	run.play(isl, rec, view, looks, build, balls, game.generation)
 	hud.show_whistle = true
@@ -546,6 +573,8 @@ func _enter_result() -> void:
 	elif won and island_index == Loose.INDEX:
 		_pebble_fresh = game.add_pebble(_pebble_entry())
 	if won:
+		if not is_instance_valid(old_skin):
+			old_skin = _bury(1)
 		view.reveal_all(2.5)                 # the whole island comes alive, and with it whatever is still buried there
 	hud.lines = lines
 	hud.lines_alpha = 0.0
@@ -556,7 +585,7 @@ func _enter_result() -> void:
 	_lines_alpha_goal = 1.0
 	if first_run:
 		first_run = false
-	if not won and rec.main_cause() > 0 and _dug < 0:
+	if not won and rec.main_cause() > 0 and _dug == 0:
 		var bit := int(why.culprit.get(rec.main_cause(), 0))
 		_focus_next = ResultText.gene_index(bit) if bit != 0 else -1
 	_save()
@@ -698,6 +727,7 @@ func reroll(text: String) -> void:
 	game.restart_line()                      # a new species starts again from the first generation, with the seed's own colours
 	for k in game.last:
 		(game.last[k].places as Dictionary).erase("tone")
+		(game.last[k].places as Dictionary).erase("skin")
 	if state == S.CREATE:
 		creator.reroll(text)
 		looks = creator.looks
@@ -1147,8 +1177,9 @@ func step(dt: float) -> void:
 			_called.update(dt, true)
 	if natives and is_instance_valid(natives) and state in [S.CREATE, S.RUN, S.RESULT]:
 		natives.update(dt, run.living_positions() if state == S.RUN else PackedVector2Array(), view.wind_strength)
-	if fossil and is_instance_valid(fossil) and state in [S.CREATE, S.RUN, S.RESULT]:
-		fossil.update(dt)
+	if state in [S.CREATE, S.RUN, S.RESULT]:
+		for f in _in_ground():
+			f.update(dt)
 	if manual_time:
 		hud.lines_alpha = _lines_alpha_goal if state == S.RESULT else 0.0
 

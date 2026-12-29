@@ -20,6 +20,10 @@ No two of the fourteen look quite alike: each hatches with its own colour, propo
 
 Each of the five islands also hides a fossil away from the main route, marked by a dashed ring on the ground. To dig it up, put on a part that hurts you there and whistle the herd over (press Whistle, then click the ring). The herd that does it will probably not get home, but you keep what it finds: a new shape for that part. Shapes only change how a part looks. A win brings the whole island to life, so you can see where a fossil is still buried and go back for it.
 
+Winning an island also brings up something else: an old skin, a flat piece of clay with a marking pressed into it. It lies off the way home too, but a herd that wins there can reach it if you whistle. You have one whistle per run, so it takes a trip of its own. Each of the five skins is a marking your species can wear: ringed, cracked, dipped, zigzag or swirled.
+
+![A herd of green creatures digs up an old skin with a ringed marking, now in their own green](docs/captures/30_old_skin.png)
+
 ![Two green creatures on a teal hill watch a clay frog leg rise out of a dashed ring in the ground](docs/captures/22_dig_up.png)
 
 When all five pieces are set into the table, a round gap remains in the middle with no island to fill it. You pick any species you made, pull off its parts one by one, and watch the bare clay ball it started as roll into place.
@@ -37,6 +41,7 @@ After the ending, a dashed outline lies beside the table for loose seeds. Click 
 | Creator | Click a dashed ghost outline or bead | Put a removed part back on |
 | Creator | Scroll over a part, or Up / Down | Resize the part (small, normal, large) |
 | Creator | Right-click a part or its bead, or C with a bead selected | Change the part's shape, once its fossil is found |
+| Creator | Right-click the body, or Shift+C | Change its skin, once an old skin is found |
 | Creator | Drag the body | Mould the clay shape |
 | Creator | Shift and drag the body | Pull out a bump, horn or tail (up to six); push it back in to remove it |
 | Creator | Shift and scroll over a bump | Make it fatter or thinner |

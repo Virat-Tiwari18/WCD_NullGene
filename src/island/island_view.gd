@@ -163,9 +163,13 @@ func ground(at: Vector2) -> float:
 	var s := _sample_reveal(at.x, at.y)
 	var ss := smoothstep(0.0, 1.0, s)
 	var h := lerpf(BLANK_Y, real, ss + 0.12 * sin(PI * ss))
-	if _lerp_grid(_bogd, at.x, at.y) > 0.05:
+	if is_bog(at):
 		h = maxf(h, Island.BOG_Y)
 	return h
+
+
+func is_bog(at: Vector2) -> bool:
+	return not _bogd.is_empty() and _lerp_grid(_bogd, at.x, at.y) > 0.05
 
 
 func set_wind(strength: float) -> void:
@@ -373,6 +377,7 @@ func _prepare_fields() -> void:
 	var w1 := _upsample(_spread(isl.w_bog))
 	var w2 := _upsample(_spread(isl.w_ash))
 	_bogd = _upsample(isl.bog)
+	_flatten_islets()
 	var cnt := HFW * HFH
 	var bi := PackedByteArray()
 	bi.resize(cnt * 4)
@@ -403,6 +408,28 @@ func _prepare_fields() -> void:
 	for k in cnt:
 		cov.set_pixel(k % HFW, k / HFW, Color(clampf(hu[k], 0.0, 1.0), 0, 0))
 	_cover_tex = ImageTexture.create_from_image(cov)
+
+
+## What is buried in the bog lies on one dry node: a spike in the land, half a metre high. Here it is drawn as a small flat islet.
+func _flatten_islets() -> void:
+	const FLAT := 1.05
+	const EDGE := 1.9
+	for f in isl.fossils:
+		var wet := 0
+		for k in 8:
+			wet += int(isl.bog[isl.node_at(f.x + cos(TAU * k / 8.0) * 1.6, f.y + sin(TAU * k / 8.0) * 1.6)] > 0.02)
+		if wet < 6:
+			continue
+		var ci := int((f.x + Island.HX) * SS)
+		var cj := int((f.y + Island.HZ) * SS)
+		var far := int(EDGE * SS) + 1
+		for j in range(maxi(cj - far, 0), mini(cj + far, HFH - 1) + 1):
+			for i in range(maxi(ci - far, 0), mini(ci + far, HFW - 1) + 1):
+				var d := Vector2(float(i) / SS - Island.HX, float(j) / SS - Island.HZ).distance_to(f)
+				var w := 1.0 - smoothstep(FLAT, EDGE, d)
+				var k := j * HFW + i
+				_hf[k] = lerpf(_hf[k], Island.BOG_Y + 0.14, w)
+				_bogd[k] *= 1.0 - w
 
 
 func _prepare_reveal() -> void:

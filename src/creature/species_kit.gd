@@ -268,6 +268,8 @@ func _make_materials() -> void:
 	for m in body_mats:
 		m.set_shader_parameter("lump", 0.028)
 		m.set_shader_parameter("phase", looks.phase)
+	if looks.pattern >= Fossils.SKIN_PATTERN:
+		mats["body"].set_shader_parameter("second_colour", Looks.mark(looks.base, looks.second))
 	var sh: ShaderMaterial = mats["shell"]
 	sh.set_shader_parameter("style", SHELL_STYLE[Looks.SHAPES["shell"][looks.shape[2]]])
 	push_body()
