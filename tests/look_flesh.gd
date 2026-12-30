@@ -5,13 +5,13 @@ const OUT := "res://.local/shots/flesh/"
 
 
 static func steps_for(gen: int, text: String) -> PackedInt32Array:
-	var s := PackedInt32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+	var s := PackedInt32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
 	var want: Array = [
-		[[0, 1]], [[0, 1], [2, 1], [4, 1]], [[0, 2], [1, 1], [2, 2], [4, 2], [8, 1]], [[0, 2], [1, 2], [2, 3], [4, 3], [8, 2], [9, 2], [3, 2]]][gen]
+		[[0, 1]], [[0, 1], [2, 1], [4, 1]], [[0, 2], [1, 1], [2, 2], [4, 2], [10, 2], [11, 1]], [[0, 2], [1, 2], [2, 3], [4, 3], [10, 3], [11, 2], [12, 2], [3, 2]]][gen]
 	for w in want: s[w[0]] = w[1]
 	if gen == 3:
 		var r := Island.stream(text, "s")
-		for k in 2: s[r.randi_range(3, 9)] = r.randi_range(0, 3)
+		for k in 2: s[r.randi_range(3, 12)] = r.randi_range(0, 3)
 	return s
 
 
@@ -37,7 +37,7 @@ func _ready() -> void:
 			var looks := Looks.roll(text)
 			var mats := FleshBody.materials(looks)
 			var d := Design.roll(text, plan)
-			for f in 10: d.sprout(f, text)
+			for f in Kin.COUNT: d.sprout(f, text)
 			var all: Array[FleshBody] = []
 			for gen in 4:
 				if gen > 0: d.grow_up([0.0, 0.3, 0.6, 1.0][gen])

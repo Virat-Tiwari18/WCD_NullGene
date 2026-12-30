@@ -38,4 +38,15 @@ References from Spore were used only for how free the bodies are. Nothing may lo
 | `c2_hunter` | Good weirdness, but must speak our visual language. New hunters: `c3_hunter_*`. |
 | `c2_brute` | No. Straight out of Spore. |
 
+Second round, made after those verdicts (31 December, waiting for a yes or no):
+
+| Concept | What it is for |
+|---|---|
+| `c3_hunter_suitcase` | A hunter whose whole head opens like luggage. |
+| `c3_hunter_many` | A long hunter with a row of eyes on its back that blink at once. |
+| `c3_hunter_folded` | A hunter that walks like a bridge and looks at you upside down. |
+| `c3_ears`, `c3_nose` | Two of the five senses, big enough to be a handicap in the wind. |
+| `c3_poison`, `c3_shock` | The special glands: chimneys that stink, coils that sting. |
+| `c3_family` | The young that follow the grown one and carry the next step. |
+
 `engine_*.jpg` are pictures from the running game, made the same night: bodies grown from a seed by one melted field of clay (metaballs) with bones inside.

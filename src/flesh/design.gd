@@ -22,7 +22,8 @@ var plan := 0
 ## How many forms each family has. What a form looks like is decided in FleshBaker.
 const FORMS: Array = [
 	["ball", "stalk", "sleepy"], ["snout", "beak", "shovel", "grin"], ["paw", "hoof", "sucker", "frog"], ["fingers", "pincer", "mitt"], ["knob", "spade", "hook", "plain"],
-	["dome", "bands", "saddle"], ["fan", "paddle", "wing"], ["sail", "leaf"], ["thorn", "knob", "plate"], ["bob", "ear", "leaf"],
+	["dome", "bands", "saddle"], ["fan", "paddle", "wing"], ["sail", "leaf"], ["thorn", "knob", "plate"], ["bob", "leaf"],
+	["leaf", "bat", "floppy", "trumpet"], ["button", "pig", "trunk"], ["bubbles", "chimneys"],
 ]
 const PLAN_NAMES: Array[String] = ["climber", "stack", "flyer", "hunter", "brute", "blob"]
 
@@ -141,7 +142,13 @@ func sprout(f: int, text: String) -> void:
 		Kin.SPIKES:
 			parts.append(part(f, form, 0.45, Vector3(0, 1, 0), Side.MIDDLE, 1.0, 1.0))
 		Kin.FEELERS:
-			parts.append(part(f, form, 0.98, local_dir(0.98, Vector3(0.42, 0.9, 0.05 if form == 1 else -0.2)), Side.PAIR, r.randf_range(0.85, 1.25), 1.0, r.randf_range(-0.3, 0.6)))
+			parts.append(part(f, form, 0.98, local_dir(0.98, Vector3(0.34, 0.9, -0.25)), Side.PAIR, r.randf_range(0.85, 1.25), 1.0, r.randf_range(-0.3, 0.6)))
+		Kin.EARS:
+			parts.append(part(f, form, 0.95, local_dir(0.95, Vector3(0.68, 0.72, 0.28)), Side.PAIR, r.randf_range(0.85, 1.35), r.randf_range(0.85, 1.25), r.randf_range(-0.3, 0.6)))
+		Kin.NOSE:
+			parts.append(part(f, form, 1.0, local_dir(1.0, Vector3(0, 0.05, -1.0)), Side.MIDDLE, r.randf_range(0.85, 1.25), r.randf_range(0.85, 1.25)))
+		Kin.GLANDS:
+			parts.append(part(f, form, 0.4, Vector3(0, 1, 0), Side.MIDDLE, 1.0, r.randf_range(0.85, 1.2)))
 
 
 # --------------------------------------------------------------------- the spine as a curve

@@ -61,14 +61,14 @@ var _seed := 0.0
 var _bite := 0.0
 
 
-static func materials(looks: Looks) -> Array[ShaderMaterial]:
+static func materials(looks: Looks, shock := false) -> Array[ShaderMaterial]:
 	var m := ShaderMaterial.new()
 	m.shader = load(SHADERS + "flesh.gdshader")
 	m.set_shader_parameter("tex_clay", load("res://assets/textures/tex_clay.png"))
 	var e := ShaderMaterial.new()
 	e.shader = load(SHADERS + "flesh_eye.gdshader")
 	var out: Array[ShaderMaterial] = [m, e]
-	paint(out, looks)
+	paint(out, looks, shock)
 	return out
 
 
@@ -77,13 +77,15 @@ static func vivid(c: Color) -> Color:
 	return Color.from_hsv(c.h, clampf(c.s * 1.18 + 0.03, 0.0, 0.92), clampf(c.v * 0.97, 0.0, 1.0)) if c.s > 0.12 else c
 
 
-static func paint(mats: Array[ShaderMaterial], looks: Looks) -> void:
+static func paint(mats: Array[ShaderMaterial], looks: Looks, shock := false) -> void:
 	var m := mats[0]
 	m.set_shader_parameter("base_colour", vivid(looks.base))
 	m.set_shader_parameter("second_colour", vivid(looks.second if looks.pattern < 4 else Looks.mark(looks.base, looks.second)))
 	m.set_shader_parameter("pattern", float(looks.pattern))
 	m.set_shader_parameter("pale_colour", looks.base.lerp(Color("efe0c0"), 0.80))
 	m.set_shader_parameter("paw_colour", looks.base.lerp(looks.second, 0.35).darkened(0.22))
+	m.set_shader_parameter("gland_colour", Color("ffd21f") if shock else (Color("e8327c") if absf(looks.base.h - 0.93) > 0.10 else Color("8fe02a")))
+	m.set_shader_parameter("gland_glow", 0.35 if shock else 0.0)
 
 
 func setup(f: Flesh, mats: Array[ShaderMaterial]) -> void:

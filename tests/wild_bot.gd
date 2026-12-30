@@ -6,6 +6,10 @@ var _t := Tuning.new()
 
 
 func _init() -> void:
+	if not (load("res://src/wild/wild_sim.gd") as GDScript).can_instantiate():
+		print("FAIL: the rules do not compile")
+		quit(1)
+		return
 	var a := OS.get_cmdline_user_args()
 	var runs := int(a[0]) if a.size() > 0 else 3
 	var first := int(a[1]) if a.size() > 1 else 0

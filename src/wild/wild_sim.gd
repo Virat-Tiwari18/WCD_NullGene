@@ -11,7 +11,7 @@ enum Role { PACK, HUNTER, GRAZER }
 enum Do { GO, EAT, STAY, POUNCE, TUMBLE, HELD, DEAD, OLD }
 enum Mind { ROAM, STALK, RUSH, FEED, FLEE, REST }
 enum Ev { BITE, DIED, ATE, HEART, JUMP, LAND, POUNCE, CALL, ROAR, HEAT, LASH, CHARGE, DOME, DASH, LURE, WARN, GUST, BIRD, TOOK, MISSING, FAILED, NEST, EGGS, BORN, GREW,
-	LEADER, CHEW, GAP, FIND, WIN, OVER, SPLASH, SNAP, FELL, TIRED, BRED, NIGHT, GONE, GRAB, DROP, THROW, HIT, BLOCKED, OLD, MEAT, BURN, GASP }
+	LEADER, CHEW, GAP, FIND, WIN, OVER, SPLASH, SNAP, FELL, TIRED, BRED, NIGHT, GONE, GRAB, DROP, THROW, HIT, BLOCKED, OLD, MEAT, BURN, GASP, ECHO, BLOW, STINK, SHOCK, POISON }
 
 class Beast:
 	var id := 0
@@ -49,6 +49,8 @@ class Beast:
 	var seed := 0.0
 	var crouch := 0.0
 	var hidden := 0.0
+	var poison := 0.0                 # seconds it still works
+	var tag := 0.0                    # seconds the echo or the heat still shows it
 	var dash := 0.0
 	var home := Vector2.ZERO
 	var cool := 0.0
@@ -109,10 +111,13 @@ var gaze_on := -1
 var _gaze_t := 0.0
 var heat := 0.0                      # seconds of heat sight left
 var lure := 0.0
+var echo := 0.0                      # seconds the echo still shows what hides
+var clouds: Array[Dictionary] = []   # {p, t}: stink
+var known := {}                      # pits somebody fell into
 var fails := 0
 var missing := -1                    # the family you have found out you need
 var crossed := false
-var marks := PackedInt32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0])   # what you did most: the rivals answer it
+var marks := PackedInt32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])   # what you did most: the rivals answer it
 var meat_eaten := 0.0
 var plants_eaten := 0.0
 var free_hatch := 2                  # nobody starts over the first two times
@@ -237,6 +242,35 @@ func can_pass(k: Kin) -> bool:
 	return isl.barrier == Kin.WINGS and k.has(Kin.LEGS, false)
 
 
+## Where the nose points: the nearest berries it can eat; with a real nose a find that lies closer. INF when there is no nose or nothing.
+func scent() -> Vector2:
+	if leader == null or leader.kin.step(Kin.NOSE) < 1: return Vector2.INF
+	var best := Vector2.INF
+	var bd := 1e9
+	for i in isl.food.size():
+		if food_left[i] <= 0 or not can_eat(leader.kin, i): continue
+		var dd := isl.food[i].distance_to(leader.pos)
+		if dd > 1.2 and dd < bd:
+			bd = dd
+			best = isl.food[i]
+	if leader.kin.step(Kin.NOSE) >= 2:
+		for f in finds:
+			var dd: float = leader.pos.distance_to(f.p) * 0.6
+			if not f.taken and dd < bd:
+				bd = dd
+				best = f.p
+	return best
+
+
+## Whether the player may see this animal through hills and mist now, and why: "", "heat", "echo", "smell".
+func shown(b: Beast) -> String:
+	if b.role == Role.PACK: return ""
+	if heat > 0.0: return "heat"
+	if echo > 0.0: return "echo"
+	if leader and leader.kin.has(Kin.NOSE, true) and b.role == Role.GRAZER: return "smell"
+	return ""
+
+
 func near_nest() -> int:
 	for i in nests.size():
 		if leader.pos.distance_to(nests[i].p) < 1.5: return i
@@ -323,6 +357,10 @@ func _day() -> void:
 	if (was < 0.5) != (dark < 0.5): events.append([Ev.NIGHT, dark > 0.5])
 	heat = maxf(heat - DT, 0.0)
 	lure = maxf(lure - DT, 0.0)
+	echo = maxf(echo - DT, 0.0)
+	for i in range(clouds.size() - 1, -1, -1):
+		clouds[i].t -= DT
+		if clouds[i].t <= 0.0: clouds.remove_at(i)
 
 
 func _larder() -> void:
@@ -360,7 +398,9 @@ func _lead(w: Wish) -> void:
 	b.t += DT
 	b.cool = maxf(b.cool - DT, 0.0)
 	if w.call: _call(b)
-	if b.do == Do.HELD: return
+	if b.do == Do.HELD:
+		if b.t > 0.0: b.do = Do.GO
+		return
 	if b.do == Do.TUMBLE:
 		if b.t > 0.7 and not b.up: b.do = Do.GO
 		return
@@ -394,7 +434,7 @@ func _lead(w: Wish) -> void:
 
 func _call(b: Beast) -> void:
 	events.append([Ev.CALL, b.id])
-	var far := 9.0 + 6.0 * b.kin.step(Kin.MOUTH)
+	var far := 9.0 + 6.0 * b.kin.step(Kin.MOUTH) + (99.0 if b.kin.has(Kin.EARS, false) else 0.0)
 	if Odd.has(b.kin.odd, Odd.LOUD): far += 12.0
 	for q in beasts:
 		if q.role != Role.PACK or not q.alive() or q == b: continue
@@ -455,6 +495,10 @@ func powers(k: Kin) -> Array[String]:
 	if k.has(Kin.SHELL, false): out.append("dome")
 	if k.step(Kin.FINS) == 3: out.append("dash")
 	if k.has(Kin.FEELERS, true): out.append("lure")
+	if k.has(Kin.EARS, true): out.append("echo")
+	if k.has(Kin.NOSE, false): out.append("blow")
+	if k.step(Kin.GLANDS) >= 2 and not k.has(Kin.GLANDS, false): out.append("stink")
+	if k.has(Kin.GLANDS, false): out.append("shock")
 	return out
 
 
@@ -504,6 +548,31 @@ func _special(b: Beast) -> void:
 			b.breath -= 0.3
 			lure = 9.0
 			events.append([Ev.LURE, b.id])
+		"echo":
+			b.breath -= 0.25
+			echo = 6.0
+			events.append([Ev.ECHO, b.id])
+		"blow":
+			b.breath -= 0.3
+			events.append([Ev.BLOW, b.id])
+			var f := Vector2(-sin(b.yaw), -cos(b.yaw))
+			for q in beasts:
+				if q.role == Role.PACK or not q.alive(): continue
+				var to := q.pos - b.pos
+				if to.length() < 2.8 and absf(f.angle_to(to)) < 0.7: _throw_back(q, f * 4.2, 1.8)
+		"stink":
+			b.breath -= 0.3
+			clouds.append({"p": b.pos, "t": 8.0})
+			events.append([Ev.STINK, b.id, b.pos])
+		"shock":
+			b.breath -= 0.4
+			events.append([Ev.SHOCK, b.id])
+			for q in beasts:
+				if q.role == Role.PACK or not q.alive() or q.pos.distance_to(b.pos) > 1.35: continue
+				_harm(q, 0.35, b, "shock")
+				if q.alive():
+					q.do = Do.HELD
+					q.t = -1.6
 
 
 func _jump(b: Beast, w: Wish) -> void:
@@ -541,7 +610,7 @@ func _start_eat(b: Beast) -> bool:
 
 func can_eat(k: Kin, s: int) -> bool:
 	match isl.food_kind[s]:
-		1: return k.step(Kin.ARMS) >= 1 or k.tall > 0.56 or k.step(Kin.WINGS) >= 2
+		1: return k.step(Kin.ARMS) >= 1 or k.tall > 0.56 or k.step(Kin.WINGS) >= 2 or k.has(Kin.NOSE, false)
 		2: return k.step(Kin.MOUTH) >= 2
 	return true
 
@@ -578,6 +647,10 @@ func _eat(b: Beast) -> bool:
 	var worth: float = [0.24, 0.30, 0.42][isl.food_kind[b.spot]]
 	if b.kin.has(Kin.MOUTH, false): worth *= 1.9
 	_fill(b, worth)
+	# the leader shares: crumbs for everybody close by
+	if b == leader:
+		for m in pack():
+			if m != b and m.pos.distance_to(b.pos) < 2.8: _fill(m, worth * 0.55)
 	if b.role == Role.PACK: plants_eaten += 1.0
 	elif b.role == Role.GRAZER: _grazer_food += 1.0
 	events.append([Ev.ATE, b.id, isl.food[b.spot], isl.food_kind[b.spot]])
@@ -662,7 +735,23 @@ func _bite(b: Beast, q: Beast) -> void:
 	if q.kin.has(Kin.SPIKES, false): _harm(b, 0.30, q, "burrs")
 	elif q.kin.step(Kin.SPIKES) >= 2: _harm(b, 0.10, q, "spikes")
 	events.append([Ev.BITE, b.id, q.id, behind])
-	if b.kin.has(Kin.ARMS, true) and q.role != Role.PACK: q.do = Do.HELD; q.t = -1.2
+	if b.kin.has(Kin.ARMS, true) and q.role != Role.PACK:
+		q.do = Do.HELD
+		q.t = -1.2
+	if b.kin.has(Kin.GLANDS, true):
+		q.poison = 5.0
+		events.append([Ev.POISON, q.id])
+	if q.kin.step(Kin.GLANDS) >= 1 and b.role == Role.HUNTER:
+		dmg *= 0.7
+		if _r.randf() < 0.6:
+			b.mind = Mind.FLEE
+			b.goal = b.pos - b.aim * 6.0
+			b.mind_t = 2.5
+	if q.kin.has(Kin.GLANDS, false):
+		_harm(b, 0.18, q, "shock")
+		if b.alive():
+			b.do = Do.HELD
+			b.t = -1.0
 	_harm(q, dmg, b, "bite")
 
 
@@ -701,7 +790,7 @@ func _die(q: Beast, how: String, by: Beast = null) -> void:
 	q.why = how
 	if q.hold >= 0: things[q.hold].by = -1
 	events.append([Ev.DIED, q.id, how])
-	if how in ["bite", "lash", "stone", "burrs", "spikes"]:
+	if how in ["bite", "lash", "stone", "burrs", "spikes", "poison", "shock"]:
 		meats.append({"p": q.pos, "left": 2 if q.young() else (5 if q.role == Role.HUNTER else 4), "t": 0.0})
 		events.append([Ev.MEAT, q.pos])
 	if q.role == Role.PACK:
@@ -836,7 +925,10 @@ func _follow(b: Beast, w: Wish) -> void:
 	b.mind_t = maxf(b.mind_t - DT, 0.0)
 	b.fear = maxf(b.fear - DT * 0.25, 0.0)
 	match b.do:
-		Do.HELD, Do.OLD: return
+		Do.OLD: return
+		Do.HELD:
+			if b.t > 0.0: b.do = Do.GO
+			return
 		Do.TUMBLE:
 			if b.t > 0.8 and not b.up: b.do = Do.GO
 			return
@@ -846,14 +938,18 @@ func _follow(b: Beast, w: Wish) -> void:
 		Do.EAT:
 			if leader.pos.distance_to(b.pos) > 5.5 or b.fear > 0.6 or not _eat(b): b.do = Do.GO
 			return
-	b.crouch = lerpf(b.crouch, leader.crouch if leader.pos.distance_to(b.pos) < 4.0 else 0.0, 0.1)
+	var duck: bool = b.kin.knows(Kin.DUCK) and beat.kind == "gust" and float(beat.t) > -0.5
+	b.crouch = lerpf(b.crouch, 1.0 if duck else (leader.crouch if leader.pos.distance_to(b.pos) < 4.0 else 0.0), 0.1)
 	# after the same prey as the leader
 	if b.prey >= 0 and b.mind_t > 0.0 and not b.young():
 		var q := get_beast(b.prey)
 		if q and q.alive() and q.pos.distance_to(leader.pos) < 7.0:
 			var to := q.pos - b.pos
 			if to.length() < 1.3 and b.cool <= 0.0: _start_pounce(b, q)
-			else: _steer(b, to.normalized() * b.kin.run)
+			else:
+				# clever ones come from two sides
+				if b.kin.knows(Kin.FLANK) and to.length() > 1.8: to = to.rotated(0.7 if b.rank % 2 == 0 else -0.7)
+				_steer(b, to.normalized() * b.kin.run)
 			return
 		b.prey = -1
 	# defend: a hunter close to a young one
@@ -921,9 +1017,10 @@ func _follow(b: Beast, w: Wish) -> void:
 		var ahead := b.pos + dir.normalized() * 0.55
 		if depth(ahead) > 0.3 and b.kin.step(Kin.FINS) < 2 and depth(b.pos) < 0.3: dir = Vector2.ZERO
 		if isl.barrier == Kin.WINGS and isl.height_at(ahead.x, ahead.y) < -0.4: dir = Vector2.ZERO if b.kin.step(Kin.WINGS) < 2 and not b.kin.has(Kin.LEGS, false) else dir
-	if (isl.barrier == Kin.FEELERS or (isl.barrier == Kin.EYES and b.kin.step(Kin.EYES) >= 2)) and b.kin.step(isl.barrier) >= 2 and in_band(b.pos):
-		for q in isl.pits:
-			var away := b.pos - q
+	if isl.barrier in [Kin.FEELERS, Kin.EYES] and in_band(b.pos) and (b.kin.step(isl.barrier) >= 2 or echo > 0.0 or b.kin.knows(Kin.HOLES)):
+		for i in isl.pits.size():
+			if b.kin.step(isl.barrier) < 2 and echo <= 0.0 and not known.has(i): continue
+			var away := b.pos - isl.pits[i]
 			if away.length() < 0.8: dir += away.normalized() * (0.8 - away.length()) * 4.0
 	_steer(b, dir)
 
@@ -1048,7 +1145,7 @@ func _graze(b: Beast) -> void:
 	b.t += DT
 	b.cool = maxf(b.cool - DT, 0.0)
 	b.mind_t -= DT
-	b.food = maxf(b.food - DT * 0.011, 0.0)
+	b.food = maxf(b.food - DT * 0.006, 0.0)
 	if b.young(): b.age = minf(b.age + DT / 60.0, 1.0)
 	match b.do:
 		Do.HELD:
@@ -1139,6 +1236,19 @@ func _steer(b: Beast, want: Vector2) -> void:
 func _body(b: Beast) -> void:
 	b.hurt = maxf(b.hurt - DT * 1.6, 0.0)
 	b.hidden = maxf(b.hidden - DT, 0.0)
+	if b.poison > 0.0:
+		b.poison -= DT
+		b.hp -= 0.11 * DT
+		b.hurt = maxf(b.hurt, 0.4)
+		if b.hp <= 0.0:
+			_die(b, "poison")
+			return
+	if b.role != Role.PACK:
+		for q in clouds:
+			if q.p.distance_to(b.pos) < 1.8 and b.mind != Mind.FLEE:
+				b.mind = Mind.FLEE
+				b.mind_t = 3.0
+				b.goal = b.pos + (b.pos - (q.p as Vector2)).normalized() * 6.0
 	b.size = lerpf(0.45, 1.0, smoothstep(0.0, 1.0, b.age))
 	var moving := b.vel.length()
 	# breath
@@ -1158,7 +1268,7 @@ func _body(b: Beast) -> void:
 			events.append([Ev.GREW, b.id])
 		if b.food <= 0.0:
 			b.food = 0.0
-			b.hp -= DT * 0.02
+			b.hp -= DT * 0.010
 			if b.hp <= 0.0:
 				_die(b, "hunger")
 				return
@@ -1318,6 +1428,7 @@ func _hazards(b: Beast, _n: int) -> void:
 		var dd := isl.pits[i].distance_to(b.pos)
 		if isl.barrier == Kin.EYES:
 			if dd < 0.36:
+				known[i] = true
 				events.append([Ev.FELL, b.id, isl.pits[i]])
 				if b == leader:
 					b.hp -= 0.34

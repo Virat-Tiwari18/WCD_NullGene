@@ -22,6 +22,7 @@ var head_r := 0.2
 var mouth := Vector3.ZERO
 var mouth_way := Vector3(0, 0, -1)
 var mouth_u := 1.0
+var snout_tip := Vector3.ZERO
 var soft_count := 0
 var box := AABB()
 var ms := 0.0

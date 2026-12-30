@@ -18,7 +18,7 @@ static func make(text: String, past: Array = []) -> RunPlan:
 	p.seed_text = text
 	var r := Island.stream(text, "run")
 	p.you = Kin.roll(text + ":you")
-	for g in Kin.COUNT:
+	for g in Kin.GATES:
 		if g != p.you.null_gene: p.order.append(g)
 	_shuffle(p.order, r)
 	# the harshest never come first, and the two that hide things not one after the other
@@ -58,7 +58,7 @@ static func _rival(text: String, past: Array, r: RandomNumberGenerator, start: A
 		k.generation = 1
 	else:
 		k = Kin.roll(text)
-	k.steps = PackedInt32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+	k.steps = PackedInt32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
 	k.null_gene = -1 if k.null_gene in start else k.null_gene
 	for g in start: k.set_step(g, k.step(g) + 1)
 	k.design.grow_up(0.7)

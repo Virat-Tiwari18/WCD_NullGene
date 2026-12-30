@@ -488,6 +488,7 @@ func _head() -> void:
 	var hb := -2                                                  # rides on the spine
 	_chain([hc + f * r * 0.25 + up * r * 0.05, tip_u], [rb, ru], [hb], 0.10, 0.05, Kind.SNOUT, Vector3(wide, 1, 1))
 	var jd := f.rotated(Vector3.RIGHT, JAW_OPEN * _pitch_sign(f, up))
+	o.snout_tip = tip_u + f * ru * 0.72 + up * ru * 0.55
 	var reach := (tip_u - hinge).dot(f) + jl
 	var tip_j := hinge + jd * reach
 	var jb := _bone(hinge)
@@ -882,7 +883,7 @@ func _fan(at: Vector3, along: Vector3, across: Vector3, ln: float, half: float, 
 			else: _i.append_array([q, q + half_n, q + row, q + row, q + half_n, q + half_n + row])
 
 
-func _stud(u: float, dir: Vector3, r: float, col := Color(0, 1, 0, 0), high := 0.75) -> void:
+func _stud(u: float, dir: Vector3, r: float, col := Color(0, 1, 0, 0), high := 0.75, hard := 1.0) -> void:
 	var at := skin_at(u, dir)
 	if _shell and _shell_sdf(at + _normal * 0.01, 0.01) < 0.0: at += _normal * _sh_lift * 0.8
 	var n := _normal
@@ -892,7 +893,7 @@ func _stud(u: float, dir: Vector3, r: float, col := Color(0, 1, 0, 0), high := 0
 		var a: float = [-0.4, 0.0, 0.5, 0.95, 1.3, 1.54][k]
 		pts.append(at + n * r * high * sin(a))
 		radii.append(r * cos(a))
-	_sweep(pts, radii, col, [_hold(-2, u)], 9)
+	_sweep(pts, radii, col, [_hold(-2, u)], 9, Vector3.ZERO, 1.0, hard)
 
 
 func _hard_parts() -> void:
@@ -936,6 +937,9 @@ func _hard_parts() -> void:
 					_sweep(pts, radii, DARK, [_hold(-2, 1.0)], 6, Vector3.ZERO, 1.0, 0.0)
 			"eye": _eye(o.eyes[h[1]])
 	_feelers()
+	_ears()
+	_nose()
+	_glands()
 	_fins_and_wings()
 	_spikes()
 	if steps[Kin.SHELL] == 1:
@@ -1033,23 +1037,7 @@ func _feelers() -> void:
 			var at := skin_at(p.u, sd[1])
 			var out := _normal
 			var big := 1.18 if s == 3 else 1.0
-			if int(p.k) == 1:
-				# an ear: a hollow leaf
-				var ln: float = 0.36 * p.l * big
-				var way := (out + Vector3(sd[0] * 0.25, 0.35, 0.05)).normalized()
-				var b := _bone(at)
-				var flat := way.cross(Vector3(0, 0, 1)).normalized()
-				var curve: Vector3 = Vector3(sd[0] * 0.05, 0, 0.10) * float(p.b) * 2.0
-				var pts: Array[Vector3] = []
-				for t: float in [-0.08, 0.12, 0.35, 0.6, 0.82, 0.96, 1.0]: pts.append(at + way * ln * t + curve * ln * t * t)
-				_sweep(pts, _scaled([0.040, 0.052, 0.060, 0.048, 0.027, 0.010, 0.002], p.t * big), Color(0, 0, 0, 0), [[b, 0, 0.0]], 10, flat, 2.1, 0.0)
-				var front := way.cross(flat).normalized()
-				if front.z > 0.0: front = -front
-				var inn: Array[Vector3] = []
-				for t: float in [0.10, 0.25, 0.45, 0.66, 0.84]: inn.append(at + way * ln * t + curve * ln * t * t + front * 0.034 * p.t * big * (1.0 - t * 0.6))
-				_sweep(inn, _scaled([0.008, 0.026, 0.032, 0.022, 0.004], p.t * big), Color(0, 0, 0.42, 0), [[b, 0, 0.0]], 8, flat, 1.9, 0.0)
-				o.stalks.append({"u": float(p.u), "b": [b], "pts": [at, at + way * ln], "stiff": 0.75, "ear": true, "side": sd[0]})
-			else:
+			if true:
 				var ln: float = 0.52 * p.l * big
 				var way := (out + Vector3(sd[0] * 0.10, 0.45, -0.15)).normalized()
 				var pts: Array[Vector3] = [at - out * 0.02]
@@ -1081,6 +1069,157 @@ func _feelers() -> void:
 					_sweep(ball, br, MARK, [[bones[3], 0, 0.0]], 9)
 				else: _fan(tip - way * 0.02, way, Vector3.RIGHT, 0.17 * p.t * big, 0.085 * p.t * big, [[bones[3], 0, 0.0]], 1)
 				o.stalks.append({"u": float(p.u), "b": bones, "pts": pts, "stiff": 0.25, "side": sd[0]})
+
+
+func _ears() -> void:
+	var s := steps[Kin.EARS]
+	if s == 0: return
+	for p in d.of_family(Kin.EARS):
+		for sd: Array in _sides(p):
+			var at := skin_at(p.u, sd[1])
+			var out := _normal
+			var sg: float = sd[0]
+			if s == 1:
+				_stud(p.u, sd[1], 0.055 * p.t, Color(0, 0, 0, 0), 0.55)
+				_dot(at + out * 0.030 * p.t, out, 0.030 * p.t, _hold(-2, p.u))
+				continue
+			var big := 1.0 if s == 2 else 1.45
+			var form := int(p.k)
+			var b := _bone(at)
+			var hold := [[b, 0, 0.0]]
+			var ln: float = [0.36, 0.40, 0.44, 0.26][form] * p.l * big
+			var fat: float = [1.0, 1.05, 1.15, 0.9][form] * p.t * big
+			var way := (out + Vector3(sg * 0.25, [0.35, 0.65, 0.15, 0.2][form], 0.05)).normalized()
+			var flat := way.cross(Vector3(0, 0, 1)).normalized()
+			if form == 3:
+				var tp: Array[Vector3] = []
+				for t: float in [-0.1, 0.2, 0.5, 0.8, 0.97, 1.0, 0.92, 0.72]: tp.append(at + way * ln * t)
+				_sweep(tp, _scaled([0.040, 0.042, 0.055, 0.088, 0.115, 0.104, 0.080, 0.020], fat), Color(0, 0, 0, 0), hold, 12, Vector3.ZERO, 1.0, 0.0)
+				_dot(at + way * ln * 0.93, way, 0.082 * fat, hold[0])
+				o.stalks.append({"u": float(p.u), "b": [b], "pts": [at, at + way * ln], "stiff": 0.8, "ear": true, "side": sg})
+				continue
+			var curve: Vector3 = Vector3(sg * 0.05, 0, 0.10) * float(p.b) * 2.0
+			if form == 2: curve = Vector3(sg * 0.55, -2.1, -0.15)
+			if form == 1: curve = Vector3(sg * 0.35, 0.25, 0)
+			var pts: Array[Vector3] = []
+			for t: float in [-0.08, 0.10, 0.25, 0.42, 0.6, 0.78, 0.92, 1.0]: pts.append(at + way * ln * t + curve * ln * t * t)
+			var shape: Array = [[0.040, 0.050, 0.060, 0.062, 0.052, 0.033, 0.014, 0.002], [0.045, 0.062, 0.078, 0.074, 0.055, 0.032, 0.012, 0.002], [0.036, 0.042, 0.050, 0.060, 0.068, 0.064, 0.044, 0.006]][form]
+			_sweep(pts, _scaled(shape, fat), Color(0, 0, 0, 0), hold, 10, flat, 2.1, 0.0)
+			var front := way.cross(flat).normalized()
+			if front.z > 0.0: front = -front
+			var inn: Array[Vector3] = []
+			var ir: Array[float] = []
+			for k in range(1, 7):
+				var t: float = [-0.08, 0.10, 0.25, 0.42, 0.6, 0.78, 0.92, 1.0][k]
+				inn.append(pts[k] + front * float(shape[k]) * fat * 0.62)
+				ir.append(float(shape[k]) * fat * (0.52 if k > 1 and k < 6 else 0.12))
+			_sweep(inn, ir, Color(0, 0, 0.30, 0), hold, 8, flat, 2.3, 0.0)
+			o.stalks.append({"u": float(p.u), "b": [b], "pts": [at, at + way * ln], "stiff": 0.75 if form != 2 else 0.45, "ear": true, "side": sg})
+
+
+## A flat dark spot: a nostril, an ear hole.
+func _dot(at: Vector3, n: Vector3, r: float, hold: Array) -> void:
+	_sweep([at - n * 0.004, at + n * 0.004, at + n * 0.006], [r, r * 0.95, r * 0.2], Color(0, 0, 1, 0), [hold], 9, Vector3.ZERO, 1.0, 0.0)
+
+
+func _nose() -> void:
+	var s := steps[Kin.NOSE]
+	var list := d.of_family(Kin.NOSE)
+	if s == 0 or list.is_empty(): return
+	var p := list[0]
+	var fr := d.frame(p.u)
+	var way := (fr * (p.d as Vector3)).normalized()
+	var at := skin_at(p.u, p.d)
+	var out := _normal
+	var hold := _hold(-2, p.u)
+	if p.u > 0.85 and way.angle_to(o.mouth_way) < 0.7:
+		out = o.mouth_way
+		if not o.jaw.is_empty(): at = o.snout_tip
+		else: at = skin_at(o.mouth_u, d.local_dir(o.mouth_u, (o.mouth_way + Vector3.UP * 0.32).normalized()))
+	var side := out.cross(Vector3.UP).normalized()
+	var up := side.cross(out).normalized()
+	var trunk := s == 3 and not _hunter(Kin.NOSE) or (int(p.k) == 2 and s == 2)
+	if s == 1:
+		for k: float in [1.0, -1.0]: _dot(at + side * k * 0.032 * p.t + out * 0.006, (out + side * k * 0.4).normalized(), 0.017 * p.t, hold)
+	elif trunk:
+		var ln: float = (0.42 if s == 2 else 0.68) * p.l
+		var pts: Array[Vector3] = [at - out * 0.05]
+		var bones: Array[int] = []
+		var dir := out
+		for k in 4:
+			bones.append(_bone(pts[k]))
+			pts.append(pts[k] + dir * ln / 4.0)
+			dir = (dir + Vector3.DOWN * [0.9, 0.5, -0.35, -0.6][k] + out * [0.0, 0.0, 0.3, 0.3][k]).normalized()
+		var fine: Array[Vector3] = []
+		var radii: Array[float] = []
+		var holds: Array = []
+		for k in 17:
+			var t := k / 4.0
+			var a := mini(int(t), 3)
+			fine.append(pts[a].lerp(pts[a + 1], t - a) + Vector3.DOWN * 0.02 * sin(PI * (t - a)))
+			radii.append((lerpf(0.078, 0.048, k / 16.0) + 0.004 * sin(k * 2.6)) * p.t)
+			holds.append([bones[a], bones[mini(a + 1, 3)], clampf((t - a - 0.5) * 2.0, 0.0, 1.0) * 0.5])
+		_sweep(fine, radii, Color(0, 0, 0, 0), holds, 10, Vector3.ZERO, 1.0, 0.0)
+		var end := (pts[4] - pts[3]).normalized()
+		var s2 := end.cross(Vector3.UP).normalized()
+		for k: float in [1.0, -1.0]: _dot(pts[4] + s2 * k * 0.021 * p.t + end * 0.004, end, 0.015 * p.t, [bones[3], 0, 0.0])
+		o.stalks.append({"u": float(p.u), "b": bones, "pts": pts, "stiff": 0.35, "side": 0.0})
+	else:
+		var big := 1.0 if s == 2 else 1.5
+		var r: float = (0.062 if int(p.k) == 0 else 0.078) * p.t * big
+		var flat := 1.0 if int(p.k) == 0 else 0.55
+		var pts: Array[Vector3] = []
+		var radii: Array[float] = []
+		for k in 7:
+			var a := -0.9 + (0.9 + PI * 0.5) * k / 6.0
+			pts.append(at + (out + up * 0.25).normalized() * (r * 0.35 + sin(a) * r * flat))
+			radii.append(maxf(cos(a) * r, 0.002))
+		_sweep(pts, radii, Color(0.0, 0, 0, 1), [hold], 11, side, 1.18, 0.0)
+		var tip := at + (out + up * 0.25).normalized() * (r * 0.35 + r * flat * 0.93)
+		for k: float in [1.0, -1.0]: _dot(tip + side * k * r * 0.40 - up * r * 0.08, (out + side * k * 0.3).normalized(), r * 0.20, hold)
+
+
+## Poison, stink and sparks: bubbles, chimneys, prongs. Drawn in a colour of their own (hard = 2).
+func _glands() -> void:
+	var s := steps[Kin.GLANDS]
+	if s == 0: return
+	const C := Color(0, 0, 0, 0)
+	for p in d.of_family(Kin.GLANDS):
+		var r := Island.stream("%d%d" % [int(p.u * 100.0), int(p.k)], "gland")
+		var shock := s == 3 and not _hunter(Kin.GLANDS)
+		var many: int = [9, 8, 13][s - 1]
+		if shock: many = 5
+		for k in many:
+			var u := clampf(p.u + (float(k) / (many - 1) - 0.5) * 0.75, 0.04, 0.92)
+			var a := (0.35 + 0.75 * r.randf()) * (1.0 if k % 2 == 0 else -1.0)
+			var size: float = ([0.022, 0.052, 0.060][s - 1] + 0.022 * r.randf() * s) * p.t
+			_stud(u, Vector3(sin(a), cos(a), 0), size, C, 0.95, 2.0)
+		if s == 1: continue
+		if shock:
+			for sg: float in [1.0, -1.0]:
+				var at := skin_at(0.88, d.local_dir(0.88, Vector3(sg * 0.42, 0.9, 0.2)))
+				var n := _normal
+				var pts: Array[Vector3] = [at - n * 0.03, at + n * 0.13 + Vector3(sg * 0.05, 0, 0), at + n * 0.26 + Vector3(sg * 0.02, 0.02, 0), at + n * 0.36 + Vector3(-sg * 0.05, 0.03, 0)]
+				_sweep(pts, [0.034, 0.028, 0.024, 0.020], Color(1, 0, 0, 0), [_hold(-2, 0.88)], 8)
+				_ball(pts[3], 0.055 * p.t, C, _hold(-2, 0.88), 2.0)
+		elif int(p.k) == 1 or s == 3:
+			for k in 3:
+				var u := clampf(p.u + (k - 1) * 0.17, 0.05, 0.9)
+				var at := skin_at(u, Vector3(0, 1, 0))
+				var n := (_normal + d.frame(u).z * 0.25).normalized()
+				var h: float = 0.13 * p.l * (1.15 if k == 1 else 0.9)
+				_sweep([at - n * 0.03, at + n * h * 0.5, at + n * h * 0.92, at + n * h, at + n * h * 0.94, at + n * h * 0.7], [0.052, 0.040, 0.050, 0.046, 0.034, 0.010], Color(1, 0, 0, 0), [_hold(-2, u)], 10)
+				_dot(at + n * h * 0.95, n, 0.034, _hold(-2, u))
+
+
+func _ball(c: Vector3, r: float, col: Color, hold: Array, hard := 1.0) -> void:
+	var pts: Array[Vector3] = []
+	var radii: Array[float] = []
+	for k in 8:
+		var a := -PI * 0.5 + PI * k / 7.0
+		pts.append(c + Vector3(0, sin(a) * r, 0))
+		radii.append(maxf(cos(a) * r, 0.002))
+	_sweep(pts, radii, col, [hold], 10, Vector3.ZERO, 1.0, hard)
 
 
 static func _scaled(a: Array, k: float) -> Array[float]:
