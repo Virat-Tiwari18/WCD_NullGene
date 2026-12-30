@@ -54,6 +54,7 @@ var _look_at: Node3D = null
 var _glimpse_t := -1.0                       # below 0: none
 var _glimpse_hold := 3.0
 var _glimpse_pos := Vector3.ZERO
+var _glimpse_turn := 0.0                     # how far round the animal it stands, so that no rock is in the way
 
 
 ## `p_sim` gives pack size, night and running; `p_input` the mouse and the right stick. Left out, the ones set before are kept.
@@ -83,6 +84,7 @@ func look_at_for(node: Node3D, seconds: float) -> void:
 		return
 	_look_at = node
 	_glimpse_t = 0.0
+	_glimpse_turn = 0.0
 	_glimpse_hold = seconds
 	_glimpse_pos = node.global_position
 
@@ -211,9 +213,30 @@ func _glimpse(follow: Transform3D, dt: float) -> Transform3D:
 	var side := follow.origin - aim
 	side.y = 0.0
 	side = side.normalized() if side.length() > 0.1 else Vector3.BACK
-	var spot := aim + side * 1.5 + Vector3.UP * 0.55
-	spot.y = maxf(spot.y, _ground(spot) + FLOOR)
+	if _glimpse_t < GLIDE * 0.5 or not _sees(aim, _glimpse_spot(aim, side, _glimpse_turn)):
+		for i in 12:                                   # 0, 30, -30, 60 ... degrees
+			var turn := deg_to_rad(30.0) * ceilf(i / 2.0) * (1.0 if i % 2 == 1 else -1.0)
+			if _sees(aim, _glimpse_spot(aim, side, turn)):
+				_glimpse_turn = turn
+				break
+	var spot := _glimpse_spot(aim, side, _glimpse_turn)
 	var close := Transform3D(Basis(), spot).looking_at(aim, Vector3.UP)
 	var out := follow.interpolate_with(close, k)
 	out.origin.y += sin(PI * k) * (0.3 if less_motion else 0.6)   # over the hills on the way
+	out.origin.y = maxf(out.origin.y, _ground(out.origin) + FLOOR)
 	return out
+
+
+## No hill, boulder or far nest between the two.
+func _sees(aim: Vector3, spot: Vector3) -> bool:
+	if sim:
+		for i in range(1, 6):
+			var p := aim.lerp(spot, i / 5.0)
+			if Vector2(p.x, p.z).distance_to(sim.isl.goal) < 1.9: return false
+	return _clear(aim, spot) >= 1.0
+
+
+func _glimpse_spot(aim: Vector3, side: Vector3, turn: float) -> Vector3:
+	var spot := aim + side.rotated(Vector3.UP, turn) * 1.5 + Vector3.UP * 0.55
+	spot.y = maxf(spot.y, _ground(spot) + FLOOR)
+	return spot

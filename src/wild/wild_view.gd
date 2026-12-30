@@ -222,6 +222,7 @@ func glimpse_target(role: int) -> Node3D:
 	for r: Rec in _recs.values():
 		if r.role != role or r.dead >= 0.0 or r.body == null: continue
 		var d := r.pos.distance_to(sim.leader.pos) if sim.leader else 0.0
+		if r.pos.distance_to(sim.isl.goal) < 2.2: d += 100.0        # hard to see in the far nest
 		if d < bd:
 			bd = d
 			best = r.body
