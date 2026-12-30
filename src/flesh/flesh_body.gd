@@ -5,6 +5,9 @@ extends Node3D
 ## The view sets `at`, `yaw`, `vel` and the moods, then calls step(dt).
 
 const SHADERS := "res://src/flesh/shaders/"
+const FIDGETS := {                    # seconds, weight
+	"ear": [0.42, 3.0], "tail": [0.8, 2.0], "tilt": [0.9, 2.0], "wings": [1.1, 1.5],
+	"shiver": [0.5, 1.0], "scratch": [0.7, 1.5], "yawn": [1.2, 1.0]}
 
 var flesh: Flesh
 var skel: Skeleton3D
@@ -31,6 +34,9 @@ var hold := 0.0                      # hands held up in front of the mouth
 var wag := 0.0
 var limp := 0.0                      # 1 = no strength left: melts to the ground
 var less_motion := false
+var wade := 0.0                      # 0 dry .. 1 as deep as it can stand
+var on_step := Callable()            # (world place, limb index, strength) when a foot lands
+var on_shake := Callable()           # (world place of the back) once in the middle of a shake
 
 var phase := 0.0
 var time := 0.0
@@ -59,6 +65,46 @@ var _wing := 0.0
 var _fresh := true
 var _seed := 0.0
 var _bite := 0.0
+
+# the flinch: offsets are world directions in body units, so that a turning body keeps them
+var _f_t := -1.0
+var _f_hard := 0.0
+var _f_h := 0.0
+var _f_from := Vector2.ZERO
+var _f_p := Vector2.ZERO
+var _f_r := Vector2.ZERO
+var _f_p0 := Vector2.ZERO
+var _f_r0 := Vector2.ZERO
+var _shove := Vector3.ZERO           # what a blow does to ears and tail
+
+# small things nobody asked for
+var _fid := ""
+var _fid_t := 0.0
+var _fid_d := 1.0
+var _fid_w := 1.0                    # fades a fidget out when the animal has to move on
+var _fid_i := 0                      # which ear or foot
+var _idle := 3.0
+
+var _shake_t := -1.0
+var _land_t := -1.0
+var _land_a := 0.0
+var _land_from := 0.0
+var _land_c := 0.0
+
+var _goal := Vector2.ZERO            # where the head wants to point (yaw, pitch)
+var _head_v := Vector2.ZERO
+var _paddle := 0.0
+var _beat := 0.0                     # the tail in water
+var _flap := 0.0
+var _fly := 0.0
+var _gl := 0.0
+var _hop_p := 0.0
+
+var _back := 0.3                     # how high the back is above the middle of the body
+var _belly := 0.3                    # how low the belly is under it
+var _tail_n := 0
+var _ears: Array[int] = []           # chains that are ears
+var _hind: Array[int] = []           # the two rearmost feet, of an animal with four or more
 
 
 static func materials(looks: Looks, shock := false) -> Array[ShaderMaterial]:
@@ -127,7 +173,41 @@ func setup(f: Flesh, mats: Array[ShaderMaterial]) -> void:
 		n += 1
 	for t in f.tails: _chains.append(_chain_of(t, 5.0))
 	for t in f.stalks: _chains.append(_chain_of(t, 9.0 + 14.0 * float(t.stiff)))
+	_measure()
 	_fresh = true
+
+
+# what the movements need to know about this body
+func _measure() -> void:
+	_back = 0.05
+	_belly = 0.05
+	for i in flesh.nodes.size():
+		var r: float = flesh.design.spine[i].z if i < flesh.design.spine.size() else 0.3
+		_back = maxf(_back, flesh.nodes[i].y + r)
+		_belly = maxf(_belly, r - flesh.nodes[i].y)
+	_ears = []
+	_tail_n = 0
+	for k in _chains.size():
+		var c: Dictionary = _chains[k]
+		if c.t.has("ear"): _ears.append(k)
+		if c.tail and _tail_n == 0: _tail_n = (c.rest as PackedVector3Array).size()
+	# which feet paddle together in water: diagonal pairs
+	var rows: Array = []
+	for q in _feet + _hands:
+		var z := snappedf((q.l.foot as Vector3).z, 0.12)
+		if not z in rows: rows.append(z)
+	rows.sort()
+	for q in _feet + _hands:
+		var row := rows.find(snappedf((q.l.foot as Vector3).z, 0.12))
+		q.pair = 0.5 * float((row + (1 if float(q.l.side) < 0.0 else 0)) % 2)
+	_hind = []
+	if _feet.size() >= 4:
+		for side: float in [-1.0, 1.0]:
+			var best := -1
+			for k in _feet.size():
+				if float(_feet[k].l.side) != side: continue
+				if best < 0 or (_feet[k].l.foot as Vector3).z > (_feet[best].l.foot as Vector3).z: best = k
+			if best >= 0: _hind.append(best)
 
 
 func set_mats(mats: Array[ShaderMaterial]) -> void:
@@ -214,6 +294,133 @@ func snap_feet() -> void:
 	_fresh = true
 
 
+## A blow. from: the world direction it came from. The body draws back towards it, is thrown the other way and springs back.
+func flinch(from: Vector2, hard := 1.0) -> void:
+	var h := clampf(hard, 0.0, 2.0) * (0.4 if less_motion else 1.0)
+	if _f_t >= 0.0 and _f_t < 0.12:
+		_f_hard = maxf(_f_hard, h)
+		return
+	_f_from = from.normalized() if from.length_squared() > 1e-6 else Vector2(-sin(yaw), -cos(yaw))
+	_f_hard = h
+	_f_h = h
+	_f_p0 = _f_p
+	_f_r0 = _f_r
+	_f_t = 0.0
+
+
+## The body meets the ground at this speed, metres a second: it squashes and comes back with a small overshoot.
+func land(speed: float) -> void:
+	_land_a = lerpf(0.10, 0.20, clampf(speed / 6.0, 0.0, 1.0)) * (0.5 if less_motion else 1.0)
+	_land_from = _land_c
+	_land_t = 0.0
+
+
+## Shake the water off.
+func shake_off() -> void:
+	if _shake_t < 0.0: _shake_t = 0.0
+
+
+## Do one small thing now: "ear", "tail", "tilt", "wings", "shiver", "scratch", "yawn". Empty: whatever comes to mind.
+func fidget(what := "") -> void:
+	if _fid != "" or flesh == null: return
+	if what == "":
+		var all: Array[String] = []
+		var weight: Array[float] = []
+		var sum := 0.0
+		for k: String in FIDGETS:
+			if not _can(k): continue
+			all.append(k)
+			sum += float(FIDGETS[k][1])
+			weight.append(sum)
+		if all.is_empty(): return
+		var r := randf() * sum
+		for i in all.size():
+			what = all[i]
+			if r <= weight[i]: break
+	if not FIDGETS.has(what) or not _can(what): return
+	_fid = what
+	_fid_t = 0.0
+	_fid_d = float(FIDGETS[what][0])
+	_fid_w = 1.0
+	_fid_i = 0
+	if what == "ear": _fid_i = _ears[randi() % _ears.size()]
+	elif what == "scratch": _fid_i = _hind[randi() % _hind.size()]
+
+
+func _can(what: String) -> bool:
+	match what:
+		"ear": return not _ears.is_empty()
+		"tail": return _tail_n > 0
+		"wings": return not flesh.wings.is_empty()
+		"scratch": return not _hind.is_empty()
+		"yawn": return not flesh.jaw.is_empty()
+	return true
+
+
+# in and out again: 0 at both ends, 1 between, k is 0..1 and edge the part of it the easing takes
+static func _ease(k: float, edge := 0.3) -> float:
+	return smoothstep(0.0, edge, k) * (1.0 - smoothstep(1.0 - edge, 1.0, k))
+
+
+# the timers of everything that comes and goes by itself
+func _moods(dt: float, v: float) -> void:
+	_shove = Vector3.ZERO
+	if _f_t >= 0.0:
+		_f_t += dt
+		_f_h = move_toward(_f_h, _f_hard, dt * 12.0)
+		var back_to := _f_from * _f_h
+		if _f_t < 0.10:
+			var e := smoothstep(0.0, 1.0, _f_t / 0.10)
+			_f_p = _f_p0.lerp(back_to * 0.06, e)
+			_f_r = _f_r0 * (1.0 - e)
+			_shove = Vector3(back_to.x, 0, back_to.y) * 0.12 * sin(PI * e)
+		elif _f_t < 0.25:
+			var e := smoothstep(0.0, 1.0, (_f_t - 0.10) / 0.15)
+			_f_p = back_to * lerpf(0.06, -0.16, e)
+			_f_r = -back_to * 0.22 * e
+			_shove = -Vector3(back_to.x, 0, back_to.y) * 0.45 * sin(PI * e)
+		else:
+			var t := _f_t - 0.25
+			var wd := 9.0 * sqrt(1.0 - 0.45 * 0.45)
+			var x := exp(-0.45 * 9.0 * t) * (cos(wd * t) + 0.45 / sqrt(1.0 - 0.45 * 0.45) * sin(wd * t)) * (1.0 - smoothstep(0.25, 0.5, t))
+			_f_p = -back_to * 0.16 * x
+			_f_r = -back_to * 0.22 * x
+			if t >= 0.5:
+				_f_t = -1.0
+				_f_p = Vector2.ZERO
+				_f_r = Vector2.ZERO
+	if _land_t >= 0.0:
+		_land_t += dt
+		if _land_t < 0.05: _land_c = lerpf(_land_from, 1.0, smoothstep(0.0, 0.05, _land_t))
+		elif _land_t < 0.2: _land_c = 1.0 - 1.25 * smoothstep(0.05, 0.2, _land_t)
+		else: _land_c = -0.25 * (1.0 - smoothstep(0.2, 0.3, _land_t))
+		if _land_t >= 0.3:
+			_land_t = -1.0
+			_land_c = 0.0
+	if _shake_t >= 0.0:
+		var was := _shake_t
+		_shake_t += dt
+		if was < 0.35 and _shake_t >= 0.35 and on_shake.is_valid():
+			on_shake.call(place(0.35, flesh.nodes[0].lerp(flesh.nodes[flesh.nodes.size() - 1], 0.35) + Vector3(0, _back * 0.8, 0)))
+		if _shake_t >= 0.9: _shake_t = -1.0
+	var free := asleep < 0.1 and swim < 0.1 and limp <= 0.0 and air < 0.02 and v < 0.4
+	if _fid != "":
+		_fid_t += dt
+		if not free: _fid_w = move_toward(_fid_w, 0.0, dt * 6.0)
+		if _fid_t >= _fid_d or _fid_w <= 0.0: _fid = ""
+	elif free and _f_t < 0.0 and _shake_t < 0.0:
+		_idle -= dt
+		if _idle <= 0.0:
+			_idle = 1.2 - log(maxf(randf(), 0.001)) * 3.8
+			fidget()
+
+
+# how far into the fidget this is, if it is running
+func _doing(what: String, edge := 0.3) -> float:
+	if _fid != what: return 0.0
+	return _ease(_fid_t / _fid_d, edge) * _fid_w * (0.5 if less_motion else 1.0)
+
+
 ## World place of the mouth, for crumbs and carried food.
 func mouth_at() -> Vector3:
 	return global_transform * _att(flesh.mouth_u, flesh.mouth)
@@ -269,6 +476,13 @@ func step(dt: float) -> void:
 	basis = Basis(Vector3.UP, yaw).scaled(Vector3.ONE * size)
 	var legs := not _feet.is_empty()
 	var flying := clampf(air * 6.0, 0.0, 1.0)
+	var calm := 0.5 if less_motion else 1.0
+	# nearly always nothing comes and goes, and then only the idle timer counts
+	if _f_t >= 0.0 or _land_t >= 0.0 or _shake_t >= 0.0 or _fid != "": _moods(dt, v)
+	elif _idle > 0.0:
+		if v < 0.4 and asleep < 0.1 and swim < 0.1 and limp <= 0.0 and air < 0.02: _idle -= dt
+	else: _moods(dt, v)
+	var busy := _fid != ""
 
 	# ---- the lie of the land
 	var span := maxf(absf(flesh.nodes[0].z - flesh.nodes[flesh.nodes.size() - 1].z), 0.5) * size * 0.5
@@ -280,13 +494,13 @@ func step(dt: float) -> void:
 		var side := Vector2(-fwd.y, fwd.x)
 		var r := _g(at.x + side.x * span * 0.6, at.z + side.y * span * 0.6)
 		var l := _g(at.x - side.x * span * 0.6, at.z - side.y * span * 0.6)
-		tp = clampf(atan2(f - b, 2.0 * span), -0.9, 0.9)
-		tr = clampf(atan2(l - r, 1.2 * span), -0.6, 0.6)
+		tp = clampf(atan2(f - b, 2.0 * span), -0.9, 0.9) * (1.0 - swim)      # in deep water the body lies level
+		tr = clampf(atan2(l - r, 1.2 * span), -0.6, 0.6) * (1.0 - swim)
 	var ks := 1.0 if _fresh else 1.0 - exp(-9.0 * dt)
 	var push := clampf(-_acc.dot(fwd) * ds * 0.010, -0.16, 0.16)
 	_pitch = lerpf(_pitch, tp * 0.85 - push + (-0.18 * glide), ks)
 	_roll = lerpf(_roll, tr * 0.55, ks)
-	_lean = lerpf(_lean, clampf(_turn * minf(v, 4.0) * 0.035, -0.30, 0.30), ks)
+	_lean = lerpf(_lean, clampf(_turn * minf(v, 4.0) * 0.035, -0.30, 0.30) * (1.0 + 0.6 * glide), ks)
 
 	# ---- steps
 	var mean := 0.4
@@ -295,7 +509,7 @@ func step(dt: float) -> void:
 		for q in _feet: mean += float(q.l.len)
 		mean /= _feet.size()
 	var fast := clampf((v - 2.6) / 3.5, 0.0, 1.0)
-	var cyc := clampf(mean * lerpf(1.35, 2.3, fast), 0.34, 2.4) if legs else 0.85
+	var cyc := clampf(mean * lerpf(1.35, 2.3, fast), 0.34, 2.4) * (1.0 - 0.15 * wade) if legs else 0.85
 	var still := v < 0.12
 	var restless := false
 	if legs and still and flying < 0.1:
@@ -309,6 +523,10 @@ func step(dt: float) -> void:
 		hop = maxf(sin(PI * clampf((p - 0.22) / 0.78, 0.0, 1.0)), 0.0) * 0.26 * (0.5 if less_motion else 1.0)
 		if p < 0.22: _squash_v -= 26.0 * dt
 		elif p < 0.4: _squash_v += 14.0 * dt
+		# the hop has come down when the beat starts again
+		if p < _hop_p - 0.5 and flying < 0.1 and on_step.is_valid() and not _fresh:
+			on_step.call(Vector3(at.x, _g(at.x, at.z), at.z), 0, lerpf(0.4, 1.0, fast) * size / 0.4)
+		_hop_p = p
 
 	# ---- the body as a whole
 	_squash_v += (1.0 - _squash) * 190.0 * dt
@@ -316,15 +534,48 @@ func step(dt: float) -> void:
 	_squash = clampf(_squash + _squash_v * dt, 0.62, 1.4)
 	var breath := sin(time * (2.0 + 7.0 * pant) + _seed) * (0.012 + 0.022 * pant)
 	var sq := _squash * (1.0 + breath) * (1.0 - 0.42 * limp)
+	var flinched := 0.0
+	if _f_t >= 0.0 and _f_t < 0.25: flinched = smoothstep(0.0, 0.10, _f_t) * (1.0 - smoothstep(0.10, 0.25, _f_t))
+	sq *= (1.0 - 0.04 * _f_h * flinched) * (1.0 - _land_a * _land_c)
 	var wide := 1.0 / sqrt(sq)
 	var low := 1.0 - 0.40 * crouch - 0.55 * asleep - 0.55 * limp
 	var high := flesh.ride * low
 	if legs and v > 0.12: high += (cos(phase * TAU * 2.0) * 0.022 * (1.0 + fast)) * flesh.ride
 	elif not legs: high = maxf(flesh.ride * sq, 0.02) + hop
-	if swim > 0.0: high = lerpf(high, flesh.ride * 0.35 + 0.05 * sin(time * 2.1 + _seed), swim)
-	var bas := Basis(Vector3.RIGHT, _pitch) * Basis(Vector3(0, 0, 1), _roll + _lean) * Basis.from_scale(Vector3(wide, sq, wide))
+	high += flesh.ride * 0.04 * wade
+	# the water stands 0.12 above the point it swims over: the back stays out
+	if swim > 0.0: high = lerpf(high, 0.12 - _back * 0.45 + 0.03 * calm * sin(time * 7.0 + _seed), swim)
+	# wings: the beat, and the body that goes down as they go up
+	_gl = lerpf(_gl, glide, 1.0 - exp(-6.0 * dt))
+	_fly = lerpf(_fly, clampf(glide + flying * 0.7, 0.0, 1.0), 1.0 - exp(-10.0 * dt))
+	if not flesh.wings.is_empty():
+		_flap = fposmod(_flap + lerpf(2.4, 0.5, _gl) * dt, 1.0)
+		high -= 0.05 * calm * _fly * (1.0 - _gl) * sin(TAU * _flap)
+	if _land_t >= 0.0:
+		var dip := high - flesh.ride * _land_a * _land_c * (0.7 if legs else 0.0)
+		high = maxf(dip, minf(high, _belly * sq + 0.02))
+	# blows, scratching and tilting of the whole body
+	var push_l := Vector3.ZERO
+	var tilt_x := 0.0
+	var tilt_z := 0.0
+	if _f_t >= 0.0:
+		var inv := Basis(Vector3.UP, -yaw)
+		push_l = inv * Vector3(_f_p.x, 0, _f_p.y)
+		var lean_l := inv * Vector3(_f_r.x, 0, _f_r.y)
+		tilt_x = lean_l.z
+		tilt_z = -lean_l.x
+		_shove = inv * _shove
+	if swim > 0.0: tilt_z += 0.06 * calm * sin(TAU * 0.8 * time + _seed) * swim
+	var scratch := _doing("scratch", 0.25) if busy else 0.0
+	if scratch > 0.0:
+		var away := signf(float(_feet[_fid_i].l.side)) if _fid_i < _feet.size() else 1.0
+		tilt_z += 0.12 * scratch * away
+		push_l.x -= 0.05 * scratch * away
+	# a body without legs has to come up a little or its ends go into the ground
+	if not legs: high += (absf(tilt_z) * flesh.box.size.x + absf(tilt_x) * flesh.box.size.z) * 0.3 * (1.0 - swim)
+	var bas := Basis(Vector3.RIGHT, _pitch + tilt_x) * Basis(Vector3(0, 0, 1), _roll + _lean + tilt_z) * Basis.from_scale(Vector3(wide, sq, wide))
 	if legs and v > 0.12: bas = bas * Basis(Vector3(0, 0, 1), sin(phase * TAU) * 0.035) * Basis(Vector3.UP, sin(phase * TAU) * 0.05)
-	var body := Transform3D(bas, Vector3(0, high, 0))
+	var body := Transform3D(bas, Vector3(push_l.x, high, push_l.z))
 
 	# ---- where it looks
 	var ly := clampf(_turn * 0.10, -0.6, 0.6)
@@ -338,13 +589,23 @@ func step(dt: float) -> void:
 	if chew > 0.0:
 		lp -= 0.55 * chew
 	if asleep > 0.0: lp = lerpf(lp, -0.35, asleep)
-	_look_yaw = lerpf(_look_yaw, ly, 1.0 - exp(-7.0 * dt))
-	_look_pitch = lerpf(_look_pitch, lp, 1.0 - exp(-7.0 * dt))
+	# small changes of the wish are left to the eyes; a bigger one turns the head, softly at both ends
+	var wish := Vector2(ly, lp)
+	if wish.distance_squared_to(_goal) > 0.068: _goal = wish
+	var d := Vector2(_look_yaw, _look_pitch) - _goal
+	var tmp := (_head_v + d * 15.0) * dt
+	var fall := exp(-15.0 * dt)
+	_head_v = (_head_v - tmp * 15.0) * fall
+	d = (d + tmp) * fall
+	_look_yaw = _goal.x + d.x
+	_look_pitch = _goal.y + d.y
 
 	# ---- the spine
 	var nn := flesh.nodes.size()
 	var mid := (nn - 1) / 2
-	var wave := 0.05 * clampf(v, 0.0, 1.0) + 0.20 * swim * clampf(0.4 + v, 0.0, 1.0)
+	var wave := (0.05 * clampf(v, 0.0, 1.0) + 0.20 * swim * clampf(0.4 + v, 0.0, 1.0)) * (1.0 if legs else 1.6)
+	var chain := float(maxi(mid + _tail_n, 1))          # from the hips to the tip of the tail, one whole wave
+	var head_up := 0.25 * swim + (0.18 * _doing("yawn", 0.35) if busy else 0.0)
 	var r := Basis()
 	var p0 := flesh.nodes[mid]
 	_sp[mid] = body * Transform3D(r, p0)
@@ -354,17 +615,19 @@ func step(dt: float) -> void:
 	var lunge := sin(_bite * PI) * 0.20
 	for i in range(mid + 1, nn):
 		var w := (0.5 if i == nn - 1 else 0.5 / maxf(fronts - 1, 1)) if fronts > 1 else 1.0
-		var wv := sin(phase * TAU - i * 0.9) * wave
-		r = r * Basis(Vector3.UP, _look_yaw * w + wv) * Basis(Vector3.RIGHT, _look_pitch * w)
+		var wv := sin(phase * TAU + (i - mid) / chain * TAU) * wave * 0.5
+		r = r * Basis(Vector3.UP, _look_yaw * w + wv) * Basis(Vector3.RIGHT, (_look_pitch + head_up) * w)
 		pos += r * (flesh.nodes[i] - flesh.nodes[i - 1])
 		_sp[i] = body * Transform3D(r, pos + Vector3(0, -lunge * 0.3, -lunge) * float(i - mid) / fronts)
 	r = Basis()
 	pos = p0
 	for i in range(mid - 1, -1, -1):
-		var wv := sin(phase * TAU + (mid - i) * 0.9) * wave
+		var q := (mid - i) / chain
+		var wv := sin(phase * TAU - q * TAU) * wave * lerpf(0.5, 1.6, q)
 		r = r * Basis(Vector3.UP, clampf(_turn * 0.05, -0.35, 0.35) / maxf(mid, 1) + wv)
 		pos += r * (flesh.nodes[i] - flesh.nodes[i + 1])
 		_sp[i] = body * Transform3D(r, pos)
+	if busy or _shake_t >= 0.0: _wriggle(body)
 	for i in nn: skel.set_bone_pose(flesh.spine[i], _sp[i])
 
 	# ---- feet
@@ -373,7 +636,12 @@ func step(dt: float) -> void:
 	var duty := lerpf(0.64, 0.46, fast)
 	var sw := 1.0 - duty
 	var lead := Vector3(vel.x, 0, vel.y).normalized() * minf(cyc * duty * 0.5, mean * 0.75) * size if v > 0.05 else Vector3.ZERO
+	if swim > 0.0:
+		_paddle = fposmod(_paddle + (0.9 + 0.35 * minf(v, 4.0)) * dt, 1.0)
+		_beat = fposmod(_beat + (1.6 + 0.4 * minf(v, 4.0)) * dt, 1.0)
+	var foot_i := -1
 	for q in _feet:
+		foot_i += 1
 		var l: Dictionary = q.l
 		var foot: Vector3 = l.foot
 		var hf: float = l.hf if l.has("hf") else 0.05
@@ -397,21 +665,33 @@ func step(dt: float) -> void:
 			var e := s * s * (3.0 - 2.0 * s)
 			w = (q.from as Vector3).lerp(to, e)
 			w.y = lerpf(q.from.y, to.y, e)
-			lift = sin(PI * s) * (0.16 + 0.22 * fast) * float(l.len)
+			lift = sin(PI * s) * (0.16 + 0.22 * fast) * float(l.len) * (1.0 + 0.6 * wade)
 			q.plant = to
 		else:
-			q.swing = false
+			if q.swing:
+				q.swing = false
+				if on_step.is_valid() and not _fresh and flying < 0.1 and swim < 0.5:
+					on_step.call(q.plant, foot_i, lerpf(0.4, 1.0, fast) * size / 0.4)
 			w = q.plant
 			if Vector2(w.x - home.x, w.z - home.z).length() > float(l.len) * size * 1.05:
 				q.plant = home
 				w = home
 		var loc := back * w
 		loc.y += hf + lift
-		var free := maxf(flying, swim)
-		if free > 0.0:
-			var kick := phase * TAU + float(q.off) * TAU + time * (5.0 if swim > 0.5 else 0.0)
-			var f2 := Vector3(foot.x * 0.95, high - flesh.ride * lerpf(0.72, 0.62, swim) + 0.05 * sin(kick), foot.z + (0.10 * cos(kick) if swim > 0.3 else 0.12))
-			loc = loc.lerp(f2, free)
+		if flying > 0.0:
+			var kick := phase * TAU + float(q.off) * TAU
+			loc = loc.lerp(Vector3(foot.x * 0.95, high - flesh.ride * 0.72 + 0.05 * sin(kick), foot.z + 0.12), flying)
+		if swim > 0.0:
+			loc = loc.lerp(_stroke(q, high), swim)
+		if maxf(flying, swim) > 0.5:          # off the ground: it comes down under itself
+			q.plant = home
+			q.from = home
+			q.swing = false
+		if scratch > 0.0 and foot_i == _fid_i:
+			var rub := sin(TAU * 8.0 * _fid_t) * 0.07
+			# out beside the flank, where it can be seen, and forward towards the neck
+			var spot := Vector3(signf(foot.x) * maxf(absf(foot.x) * 1.25, _belly + 0.10), maxf(high - _belly * 0.2, 0.12) + rub, lerpf(foot.z, 0.0, 0.55) + rub * 1.4)
+			loc = loc.lerp(spot, scratch / (0.5 if less_motion else 1.0))
 		q.now = q.now.lerp(loc, 1.0 if _fresh else 1.0 - exp(-38.0 * dt))
 		_solve(q, q.now, bas, lift)
 
@@ -425,12 +705,20 @@ func step(dt: float) -> void:
 			var m := _att(flesh.mouth_u, flesh.mouth) + Vector3(float(l.side) * 0.09, -0.10 + 0.03 * sin(time * 9.0) * chew, -0.10)
 			to = to.lerp(m, hold)
 		if flying > 0.0: to = to.lerp(rest + Vector3(float(l.side) * 0.12, 0.16, 0.05), flying * (1.0 - hold))
+		if swim > 0.0: to = to.lerp(_stroke(q, high), swim * (1.0 - hold))
 		q.now = q.now.lerp(to, 1.0 if _fresh else 1.0 - exp(-16.0 * dt))
 		_solve(q, q.now, _att_basis(l.u), 0.0)
 
 	# ---- things that trail behind
-	var pull := back.basis * Vector3(_acc.x, 0, _acc.y) * 0.012
+	var pull := back.basis * Vector3(_acc.x, 0, _acc.y) * 0.012 + _shove
+	var sh := sin(PI * _shake_t / 0.9) * calm if _shake_t >= 0.0 else 0.0
+	var swish := _doing("tail", 0.3) if busy else 0.0
+	var flick := 0.0
+	var waving := swim > 0.0 or swish > 0.0 or sh > 0.0 or v > 0.05
+	if _fid == "ear": flick = sin(PI * fposmod(minf(_fid_t / 0.21, 1.999), 1.0)) * 0.55 * _fid_w * calm
+	var chain_i := -1
 	for c in _chains:
+		chain_i += 1
 		var ch: Dictionary = c.t
 		var bones: Array = ch.b
 		var base := _att_basis(ch.u).orthonormalized()
@@ -444,7 +732,7 @@ func step(dt: float) -> void:
 		for i in rest.size():
 			var want := base * rest[i]
 			if c.tail:
-				want = want.rotated(Vector3.UP, sin(time * (2.0 + 9.0 * wag) - i * 0.7 + _seed) * (0.05 + 0.13 * wag + 0.06 * clampf(v, 0.0, 1.5)) + sin(phase * TAU - i * 0.8) * 0.05)
+				want = want.rotated(Vector3.UP, sin(time * (2.0 + 9.0 * wag) - i * 0.7 + _seed) * (0.05 + 0.13 * wag))
 				if scared > 0.0: want = want.lerp(Vector3(0, -0.9, 0.5), scared * 0.6)
 			else:
 				want = want.rotated(base.x, sin(time * 1.9 + i + _seed) * 0.05 - 0.25 * scared * (1.0 if ch.has("ear") else 0.3))
@@ -452,6 +740,18 @@ func step(dt: float) -> void:
 			var now := dirs[i].rotated(Vector3.UP, -dyaw * (0.85 if c.tail else 0.35))
 			now = now.lerp(want, kk).normalized() if now.dot(want) > -0.95 else want
 			dirs[i] = now
+			# waves, flicks and shakes lie on top and are not remembered, so they keep their full size
+			if c.tail and waving:
+				var q := (mid + i + 1) / chain
+				var a := sin(phase * TAU - q * TAU) * 0.07 * clampf(v, 0.0, 1.5) * lerpf(0.5, 1.6, q) * (1.0 if legs else 1.6)
+				if swim > 0.0: a += sin(TAU * _beat - q * 2.5) * 0.30 * calm * swim * lerpf(0.4, 1.3, q)
+				if swish > 0.0: a += sin(TAU * 2.0 * _fid_t / _fid_d - i * 0.5) * 0.7 * swish * float(i + 1) / rest.size()
+				if sh > 0.0: a += sin(TAU * 9.0 * _shake_t - 2.0 - i * 0.8) * 0.55 * sh
+				now = now.rotated(Vector3.UP, a)
+			elif sh > 0.0:
+				now = now.rotated(base.z, sin(TAU * 9.0 * _shake_t - 1.6 - i * 0.7) * (0.75 if ch.has("ear") else 0.3) * sh)
+			elif flick != 0.0 and chain_i == _fid_i:
+				now = now.rotated(base.z, flick * (float(i) + 1.0) * (signf(where.x) if where.x != 0.0 else 1.0))
 			if i < bones.size():
 				bend = _turn_to(rest[i], now)
 				skel.set_bone_pose(bones[i], Transform3D(bend, where))
@@ -467,18 +767,67 @@ func step(dt: float) -> void:
 		var a := sin(time * (2.2 + 5.0 * swim) + _seed) * (0.10 + 0.35 * swim) * float(f.side)
 		var b := _att_basis(f.u)
 		skel.set_bone_pose(f.b, Transform3D(b * Basis(Vector3(0, 0, 1), a) * Basis(Vector3.UP, 0.25 * float(f.side) * clampf(v * 0.2, 0.0, 1.0)), _att(f.u, f.at)))
-	_wing = lerpf(_wing, clampf(glide + flying * 0.7, 0.0, 1.0), 1.0 - exp(-10.0 * dt))
+	var stretch := _doing("wings", 0.4) if busy else 0.0
+	var held := 0.25 * wade * (1.0 - swim)
+	_wing = maxf(_fly, maxf(held, 0.7 * stretch))
+	var droop := 0.25 * clampf(v / 8.0, 0.0, 1.0) * _gl
 	for w in flesh.wings:
 		var s: float = w.side
 		var b := _att_basis(w.u)
-		var beat := sin(time * (15.0 if glide < 0.5 else 3.0)) * (0.55 if glide < 0.5 else 0.07) * _wing
+		# the outer half follows a fifth of a beat behind the inner one
+		var full := minf(_fly / 0.7, 1.0) * calm      # 0.7 is what flying without gliding reaches
+		var beat := sin(TAU * _flap) * lerpf(0.60, 0.07, _gl) * full
+		var tip := sin(TAU * (_flap - 0.20)) * lerpf(0.45, 0.05, _gl) * full - droop
 		var fold := 1.0 - _wing
-		var in1 := b * Basis(Vector3.UP, -s * 1.05 * fold) * Basis(Vector3(0, 0, 1), s * (beat - 0.25 * fold + 0.05 * sin(time * 1.3)))
+		var up := 0.25 * held + 0.35 * stretch
+		var in1 := b * Basis(Vector3.UP, -s * 1.05 * fold) * Basis(Vector3(0, 0, 1), s * (beat + up - 0.25 * fold + 0.05 * sin(time * 1.3)))
 		var root := _att(w.u, w.at)
 		var arm: Vector3 = w.mid - w.at
 		skel.set_bone_pose(w.b[0], Transform3D(in1, root))
-		skel.set_bone_pose(w.b[1], Transform3D(in1 * Basis(Vector3.UP, -s * 0.9 * fold) * Basis(Vector3(0, 0, 1), s * beat * 0.6), root + in1 * arm))
+		skel.set_bone_pose(w.b[1], Transform3D(in1 * Basis(Vector3.UP, -s * 0.9 * fold) * Basis(Vector3(0, 0, 1), s * tip), root + in1 * arm))
 	_fresh = false
+
+
+# where a paddling foot is: a slow push back and a quick return a little higher
+func _stroke(q: Dictionary, high: float) -> Vector3:
+	var l: Dictionary = q.l
+	var foot: Vector3 = l.foot
+	var ph := fposmod(_paddle + float(q.pair), 1.0)
+	var z := 0.0
+	var up := 0.0
+	if ph < 0.65: z = -cos(PI * ph / 0.65)
+	else:
+		var k := (ph - 0.65) / 0.35
+		z = cos(PI * k)
+		up = sin(PI * k)
+	var reach: float = l.len
+	return Vector3(foot.x * 1.05, high - flesh.ride * 0.6 + 0.16 * reach * up, foot.z + z * reach * 0.38)
+
+
+# what moves single balls of the spine: a tilted head, a shiver from nose to tail, the shake of a wet animal
+func _wriggle(body: Transform3D) -> void:
+	var nn := _sp.size()
+	var tilt := _doing("tilt", 0.35)
+	if tilt > 0.0: _sp[nn - 1] = _sp[nn - 1] * Transform3D(Basis(Vector3(0, 0, 1), 0.25 * tilt), Vector3.ZERO)
+	if _fid == "shiver":
+		var k := _fid_t / _fid_d
+		var amp := 0.03 * _ease(k, 0.2) * _fid_w * (0.5 if less_motion else 1.0)
+		var side := body.basis.x.normalized() * sin(TAU * 14.0 * _fid_t)
+		for i in nn:
+			var off := (float(i) / (nn - 1) - (1.2 - 1.4 * k)) / 0.35
+			_sp[i].origin += side * amp * exp(-off * off)
+	if _shake_t >= 0.0:
+		var amp := 0.20 * sin(PI * _shake_t / 0.9) * (0.5 if less_motion else 1.0)
+		for i in nn:
+			var u := float(i) / (nn - 1)
+			var a := amp * lerpf(1.0, 0.45, u) * sin(TAU * 9.0 * _shake_t + u * 2.0)
+			_sp[i] = _sp[i] * Transform3D(Basis(Vector3(0, 0, 1), a), Vector3.ZERO)
+
+
+# a bone made longer along its own direction
+static func _longer(d: Vector3, k: float) -> Basis:
+	var a := d * (k - 1.0)
+	return Basis(Vector3.RIGHT + a * d.x, Vector3.UP + a * d.y, Vector3.BACK + a * d.z)
 
 
 func _solve(q: Dictionary, foot: Vector3, bas: Basis, lift: float) -> void:
@@ -488,16 +837,27 @@ func _solve(q: Dictionary, foot: Vector3, bas: Basis, lift: float) -> void:
 	var l2: float = l.l2
 	var to := foot - root
 	var most := (l1 + l2) * 0.998
-	if to.length() > most: foot = root + to.normalized() * most
+	# soft clay: a leg pulled beyond its length stretches a little instead of leaving the ground
+	var far := to.length()
+	var long := 1.0
+	if far > most:
+		long = minf(far / most, 1.3)
+		l1 *= long
+		l2 *= long
+		if far > most * long: foot = root + to / far * most * long
 	var knee := FleshBaker.knee_of(root, foot, l1, l2, bas * (l.pole as Vector3))
 	var b: Array = l.b
 	var r1 := _turn_to(q.d1, (knee - root).normalized())
 	var r2 := _turn_to(q.d2, (foot - knee).normalized())
+	var shin := r2
+	if long > 1.0:
+		r1 = r1 * _longer(q.d1, long)
+		r2 = r2 * _longer(q.d2, long)
 	skel.set_bone_pose(b[0], Transform3D(r1, root))
 	skel.set_bone_pose(b[1], Transform3D(r2, knee))
 	var toe := Basis(Vector3.RIGHT, -minf(lift * 3.2, 0.9)) if l.has("knee") and lift > 0.0 else Basis()
 	if not l.has("walks") or l.walks: skel.set_bone_pose(b[2], Transform3D(Basis(Vector3.RIGHT, _pitch) * toe, foot))
-	else: skel.set_bone_pose(b[2], Transform3D(r2, foot))
+	else: skel.set_bone_pose(b[2], Transform3D(shin, foot))
 
 
 func _face(dt: float, back: Transform3D) -> void:
@@ -508,6 +868,9 @@ func _face(dt: float, back: Transform3D) -> void:
 	_blink = maxf(_blink - dt * 6.5, 0.0)
 	var shut := sin(_blink * PI)
 	var close := clampf(maxf(shut, asleep) - 0.35 * scared + 0.18 * angry + 0.4 * limp, -0.35, 1.0)
+	if _f_t >= 0.0: close = lerpf(close, 1.0, smoothstep(0.0, 0.03, _f_t) * (1.0 - smoothstep(0.18, 0.26, _f_t)))
+	var yawn := _doing("yawn", 0.35) * (2.0 if less_motion else 1.0) if _fid != "" else 0.0
+	if yawn > 0.0: close = lerpf(close, 1.0, yawn)
 	for e in flesh.eyes:
 		var pos: Vector3
 		var b := _att_basis(e.u).orthonormalized()
@@ -531,7 +894,7 @@ func _face(dt: float, back: Transform3D) -> void:
 		skel.set_bone_pose(e.lid, Transform3D(b * Basis(x, -1.15 * close), pos))
 	if flesh.jaw.is_empty(): return
 	_voice = maxf(_voice - dt, 0.0)
-	var open := gape
+	var open := maxf(gape, 0.8 * yawn)
 	if _voice > 0.0: open = maxf(open, 0.35 + 0.55 * sin(PI * _voice / _voice_len))
 	if chew > 0.0: open = maxf(open, (0.28 + 0.28 * sin(time * 17.0)) * chew)
 	if _bite > 0.0: open = maxf(open, 1.15 * smoothstep(0.45, 0.8, _bite))

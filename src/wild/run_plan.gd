@@ -35,7 +35,7 @@ static func make(text: String, past: Array = []) -> RunPlan:
 		var b := p.order[i]
 		var kinds := r.randi_range(0, 2)              # 0 wind, 1 wet, 2 both
 		p.islands.append({
-			"seed": "%s:%d" % [text, i], "barrier": b, "clay": CLAY[i], "slope": r.randf_range(0.3, 0.75),
+			"seed": "%s:%d" % [text, i], "index": i, "barrier": b, "clay": CLAY[i], "slope": r.randf_range(0.3, 0.75),
 			"wind": 0.85 if (kinds != 1 or b == Kin.SPIKES) else 0.0, "water": r.randf_range(0.4, 0.7) if (kinds != 0 or b == Kin.FINS) else 0.0,
 			"bird": i >= 1, "hunters": [1, 1, 2, 2, 3][i], "grazers": [5, 6, 6, 7, 7][i]})
 	for k: Kin in [p.you, p.hunter, p.grazer]: k.grow()

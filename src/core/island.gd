@@ -64,6 +64,8 @@ var pits := PackedVector2Array()     # what lies hidden in the mist or under the
 var wall := PackedVector2Array()     # the bushes of the hedge, the stones of the rockfall
 var things: Array[Vector3] = []      # x, z, kind: 0 a stone, 1 a stick
 var food_kind := PackedInt32Array()  # per food spot: 0 low berries, 1 high ones, 2 nuts
+var surf := PackedFloat32Array()    # wild islands: the ground per grid point, ready for feet
+var sea: Sea = null                  # wild islands: the water round it (see Sea)
 var _bend := 0.0
 
 
@@ -101,12 +103,16 @@ static func make_wild(p_seed: String, p_wind: float, p_water: float, p_slope: fl
 	s.barrier = p_barrier
 	s.watcher = p_barrier == 5
 	s._layout_and_height()
+	s._beach()
 	s.windy = p_wind > 0.0 or p_barrier == 8 or s.guards.has(Guard.GALE)
 	s._gradients()
 	s._place_boulders()
 	s._shelter()
 	s._sight()
 	s._place_wild(t)
+	s.surf.resize(N)
+	for n in N: s.surf[n] = s.surface(n)
+	s.sea = Sea.make(s)
 	return s
 
 
@@ -279,6 +285,9 @@ func _layout_and_height() -> void:
 						y = lerpf(y, 1.0, 1.0 - smoothstep(1.0, 3.0, fd))
 						depth *= smoothstep(1.0, 3.0, fd)
 			if barrier >= 0:
+				# a ford from the nest to the goal: water never cuts a wild island in two
+				var mid := lerpf(nest.y, goal.y, clampf((x - nest.x) / (goal.x - nest.x), 0.0, 1.0))
+				depth *= smoothstep(1.0, 2.6, absf(z - mid))
 				var b := band(x, z)
 				var u := x - band_x(z)
 				match barrier:
@@ -334,6 +343,21 @@ func _layout_and_height() -> void:
 			w_bog[n] = wb
 			w_ash[n] = wa
 			gale[n] = blow
+
+
+## The land runs down to the water: wide sand here, a low bank there. The ends of the barrier stay high, a reef lies before them.
+func _beach() -> void:
+	var nz := FastNoiseLite.new()
+	nz.seed = seed_text.hash() & 0x7fffffff
+	nz.frequency = 0.09
+	for n in N:
+		if coast[n] > 3.5 or bog[n] > 0.02: continue
+		var p := Vector2(n % NX - HX, floori(float(n) / NX) - HZ)
+		var bank := smoothstep(0.05, 0.35, nz.get_noise_2d(p.x, p.y))
+		var low := minf(lerpf(0.17, 0.40, bank), h[n])
+		var keep := 1.0 - smoothstep(2.0, 3.4, minf(p.distance_to(nest), p.distance_to(goal)))
+		if barrier >= 0: keep = maxf(keep, 1.0 - smoothstep(BAND_HALF[barrier] + 0.4, BAND_HALF[barrier] + 2.4, absf(p.x - band_x(p.y))))
+		h[n] = lerpf(lerpf(low, h[n], smoothstep(0.0, lerpf(3.4, 1.4, bank), coast[n])), h[n], keep)
 
 
 ## Two fossils off the way home. The first needs the very part this island punishes,

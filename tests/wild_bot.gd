@@ -2,7 +2,10 @@ extends SceneTree
 ## Plays whole runs of the leader version without a window: does every island work, how long does it take, who dies of what.
 ##   godot --headless --path . --script res://tests/wild_bot.gd -- [runs] [first] [gentle]
 
+const LIMIT := 900.0             # seconds on one island before the bot gives up
 var _t := Tuning.new()
+var _stats := {"islands": 0, "won_islands": 0, "time": 0.0, "won_time": 0.0, "egg": 0.0, "eggs_seen": 0, "broods": 0, "pack": 0.0, "pack_n": 0, "deaths": 0, "hunger": 0, "most_hunger": 0,
+	"usec": 0, "ticks": 0, "gr": 0, "hu": 0, "no_hu": 0}
 
 
 func _init() -> void:
@@ -22,7 +25,14 @@ func _init() -> void:
 		total += r.time
 		print("run %d: %s, %.1f min" % [first + k, "WON" if r.won else "lost on island %d" % (r.at + 1), r.time / 60.0])
 	print("won %d of %d, %.1f min each" % [won, runs, total / runs / 60.0])
+	var n := maf(_stats.islands)
+	print("SUM %s: islands %d/%d won, %.1f min per won island, first egg %.0f s, broods %.1f, pack %.1f, deaths %.1f per island, hunger %.2f (worst %d), grazers %.1f, hunters %.1f (none left on %d), tick %.0f us" % [
+		"gentle" if gentle else "normal", _stats.won_islands, _stats.islands, _stats.won_time / maf(_stats.won_islands) / 60.0, _stats.egg / maf(_stats.eggs_seen), _stats.broods / n,
+		_stats.pack / maf(_stats.pack_n), _stats.deaths / n, _stats.hunger / n, _stats.most_hunger, _stats.gr / n, _stats.hu / n, _stats.no_hu, float(_stats.usec) / maf(_stats.ticks)])
 	quit()
+
+
+static func maf(x: float) -> float: return maxf(x, 1.0)
 
 
 func play(text: String, gentle: bool) -> Dictionary:
@@ -35,19 +45,48 @@ func play(text: String, gentle: bool) -> Dictionary:
 		var sim := WildSim.make(plan.island(i, _t), plan.islands[i], kins, plan.hunter, plan.grazer, count, 2.0)
 		sim.gentle = gentle
 		var b := Bot.new(sim, plan.islands[i].clay)
-		var t0 := Time.get_ticks_msec()
 		var again := 0
-		while sim.time < 1500.0:
-			sim.tick(b.wish())
+		var egg := -1.0
+		var ticks := 0
+		var usec := 0
+		while sim.time < LIMIT:
+			var w := b.wish()
+			var t0 := Time.get_ticks_usec()
+			sim.tick(w)
+			usec += Time.get_ticks_usec() - t0
+			ticks += 1
 			b.read()
+			if egg < 0.0 and b.broods > 0: egg = sim.time
+			if ticks % 600 == 0:
+				_stats.pack += sim.pack().size()
+				_stats.pack_n += 1
 			if sim.over == "won": break
 			if sim.over == "gone":
 				if not sim.again(): break
 				again += 1
 				b.reset()
 		all += sim.time
-		print("  %d %-12s %-5s %5.0f s  pack %d  hearts %.1f  gen %d  again %d  fails %d  deaths %s  meat %d plants %d  gr %d hu %d  [%s]  %d us/tick" % [i + 1, Kin.BARRIERS[sim.isl.barrier], sim.over, sim.time, sim.pack().size(), sim.hearts,
-			kins[kins.size() - 1].generation, again, sim.fails, str(b.deaths), sim.meat_eaten, sim.plants_eaten, b.count(2), b.count(1), b.why, (Time.get_ticks_msec() - t0) * 1000.0 / (sim.time * 60.0)])
+		var deaths := 0
+		for k: String in b.deaths: deaths += int(b.deaths[k])
+		var hunger := int(b.deaths.get("hunger", 0))
+		_stats.islands += 1
+		_stats.deaths += deaths
+		_stats.hunger += hunger
+		_stats.most_hunger = maxi(_stats.most_hunger, hunger)
+		_stats.broods += b.broods
+		if egg >= 0.0:
+			_stats.egg += egg
+			_stats.eggs_seen += 1
+		if sim.over == "won":
+			_stats.won_islands += 1
+			_stats.won_time += sim.time
+		_stats.usec += usec
+		_stats.ticks += ticks
+		_stats.gr += b.count(2)
+		_stats.hu += b.count(1)
+		_stats.no_hu += 1 if b.count(1) == 0 else 0
+		print("  %d %-12s %-5s %4.0f s  egg %4.0f  broods %d  pack %d  hearts %.1f  again %d  fails %d  deaths %s  gr %d hu %d  [%s]  %d us" % [i + 1, Kin.BARRIERS[sim.isl.barrier], sim.over, sim.time, egg, b.broods,
+			sim.pack().size(), sim.hearts, again, sim.fails, str(b.deaths), b.count(2), b.count(1), b.why, usec / maxi(ticks, 1)])
 		if sim.over != "won": return {"won": false, "at": i, "time": all}
 		count = clampi(sim.pack().size(), 3, 8)
 	return {"won": true, "at": 5, "time": all}
@@ -63,8 +102,9 @@ class Bot:
 	var why := ""
 	var stuck := 0.0
 	var was := Vector2.ZERO
-	var waiting := false
-	var jump_until := 0.0
+	var broods := 0
+	var cross_only := false            # for tests: nothing but the barrier
+	var sense := 0.0                   # seconds until it notices a hunter
 	var _astar := AStarGrid2D.new()
 
 	func _init(sim: WildSim, c: int) -> void:
@@ -74,7 +114,6 @@ class Bot:
 
 	func reset() -> void:
 		path.clear()
-		waiting = false
 
 	func count(role: int) -> int:
 		var n := 0
@@ -88,21 +127,21 @@ class Bot:
 		for j in Island.NZ:
 			for i in Island.NX:
 				var n := j * Island.NX + i
-				var bad := s.isl.coast[n] < 1.0 or s.isl.rock[n] == 1 or (s.isl.watcher and Vector2(i - 22, j - 16).distance_to(s.isl.stalker) < 2.5)
 				var band := s.isl.band(i - 22, j - 16)
-				if s.isl.bog[n] > 0.25 and band < 0.3: bad = true
-				if s.isl.steep[n] > 0.95 and band < 0.3: bad = true
+				var bad := s.isl.coast[n] < 1.0 or s.isl.rock[n] == 1 or (s.isl.watcher and Vector2(i - 22, j - 16).distance_to(s.isl.stalker) < 2.5)
+				if band > 0.3 or (band < 0.3 and (s.isl.bog[n] > 0.4 or s.isl.steep[n] > 0.95)): bad = true
 				_astar.set_point_solid(Vector2i(i, j), bad)
+				if s.isl.bog[n] > 0.1: _astar.set_point_weight_scale(Vector2i(i, j), 4.0)
 
 	func read() -> void:
 		for e in s.events:
 			if e[0] == WildSim.Ev.DIED:
 				var b := s.get_beast(e[1])
 				if b and b.role == 0: deaths[e[2]] = int(deaths.get(e[2], 0)) + 1
+			if e[0] == WildSim.Ev.BRED: broods += 1
 			if e[0] == WildSim.Ev.GREW and s.leader:
 				var b := s.get_beast(e[1])
 				if b and b.gen > s.leader.gen: s.lead_young(b)
-				waiting = false
 		s.events.clear()
 
 	func go(to: Vector2) -> Vector2:
@@ -119,129 +158,202 @@ class Bot:
 			if path.size() > 1: path.remove_at(0)
 			path.append(to)
 		while path.size() > 1 and l.pos.distance_to(path[0]) < 0.6: path.remove_at(0)
-		return (path[0] - l.pos).limit_length(1.0) if not path.is_empty() else Vector2.ZERO
+		var out := (path[0] - l.pos).limit_length(1.0) if not path.is_empty() else Vector2.ZERO
+		if stuck > 2.5: out = Vector2.from_angle(s.time * 1.7)
+		return out
+
+	## Whether this body gets over the barrier.
+	func able(k: Kin) -> bool:
+		var bar := s.isl.barrier
+		return k.step(bar) >= 2 or (bar == Kin.WINGS and k.has(Kin.LEGS, false))
 
 	func wish() -> WildSim.Wish:
 		var w := WildSim.Wish.new()
 		var l := s.leader
 		if l == null or not l.alive(): return w
-		var bar := s.isl.barrier
-		var food := 0.0
-		var all := s.pack()
-		for b in all: food += b.food
-		food /= maxf(all.size(), 1)
 		if l.pos.distance_to(was) < 0.3: stuck += WildSim.DT
 		else:
 			stuck = 0.0
 			was = l.pos
-		# a hunter near: bite back when it is close
-		for q in s.beasts:
-			if q.role == 1 and q.alive() and q.pos.distance_to(l.pos) < 1.7 and l.cool <= 0.0:
-				w.act = true
-				why = "fight"
-				return w
+		if stuck > 4.0:
+			stuck = 0.0
+			path.clear()
 		if s.beat.kind == "gust" and s.beat.t > -0.6 and not s.crossed: w.crouch = true
-		if s.beat.kind == "bird" and s.bird.p.distance_to(l.pos) < 2.0:
-			w.run = true
-		var able := s.can_pass(l.kin) and l.kin.step(bar) >= 2 or (bar == Kin.WINGS and l.kin.has(Kin.LEGS, false))
-		if s.crossed or able and s.isl.side_of(l.pos) >= 0:
+		if cross_only:
+			why = "cross"
+			_cross(w, l, s.isl.barrier)
+			return w
+		var grown := 0
+		var young := 0
+		var food := 0.0
+		var mid := Vector2.ZERO
+		var all := s.pack()
+		for b in all:
+			food += b.food
+			mid += b.pos
+			if b.young(): young += 1
+			else: grown += 1
+		food /= maxf(all.size(), 1)
+		mid /= maxf(all.size(), 1)
+		if s.beat.kind == "bird" and s.bird.p.distance_to(l.pos) < 2.0: w.run = true
+		var danger: WildSim.Beast = null
+		for q in s.beasts:
+			if q.role == 1 and q.alive() and q.mind != WildSim.Mind.FLEE and q.pos.distance_to(l.pos) < 2.2:
+				danger = q
+				break
+		if danger and s.isl.band(l.pos.x, l.pos.y) < 0.2:
+			sense += WildSim.DT
+			if sense > 0.35:
+				why = "fight"
+				var d := l.pos.distance_to(danger.pos)
+				var to := (danger.pos - l.pos).normalized()
+				if l.hp < 0.45 * WildSim.most_hp(l): w.move = (mid - l.pos).normalized() if mid.distance_to(l.pos) > 0.6 else -to
+				elif s.pack(true).size() < 3 and d < 3.0:
+					# too few to fight: get away
+					w.move = go((l.pos - to * 3.0).clamp(Vector2(-19, -13), Vector2(19, 13)))
+					w.run = true
+					return w
+				elif d < 1.3:
+					w.move = to * 0.3
+					w.act = l.cool <= 0.0
+				else: w.call = fmod(s.time, 2.0) < WildSim.DT
+				if d < 1.3 or l.hp < 0.45 * WildSim.most_hp(l): return w
+		else: sense = 0.0
+		var bar := s.isl.barrier
+		var ready := able(l.kin)
+		var side := s.isl.side_of(l.pos)
+		if (s.crossed and side >= 0) or (ready and side >= 0):
 			why = "goal"
 			_cross(w, l, bar)
 			return w
-		if not able and s.eggs.is_empty() and not waiting and s.hearts >= s.price_brood():
+		var want_egg := s.eggs.is_empty() and young == 0 and (not ready or broods == 0 or (broods < 2 and all.size() < 5))
+		if want_egg and s.hearts >= s.price_brood() and (food > 0.45 or s.hearts > s.price_brood() + 2.0):
 			why = "to nest"
-			w.move = go(s.isl.nest)
-			if l.pos.distance_to(s.isl.nest) < 1.3:
-				_breed(bar)
-				waiting = true
+			var at: Vector2 = s.nests[0].p
+			for n in s.nests: if l.pos.distance_to(n.p) < l.pos.distance_to(at) and s.isl.side_of(n.p) < 0: at = n.p
+			w.move = go(at)
+			if l.pos.distance_to(at) < 1.3: _breed(bar if not ready else _extra(l.kin, bar))
 			return w
-		if food < 0.62 or not able or all.size() < 4:
+		# hungry, or waiting for the young to grow, or not able yet
+		var short := all.size() < 4 and s.hearts < s.price_brood()
+		if food < 0.6 or not ready or young > 0 and s.time < 700.0 or short:
 			why = "food"
-			_forage(w, l)
+			_forage(w, l, young > 0, mid)
 			return w
+		if l.breath < 0.25 and side < 0: w.run = false
 		why = "cross"
 		_cross(w, l, bar)
 		return w
 
-	func _forage(w: WildSim.Wish, l: WildSim.Beast) -> void:
+	## Something useful for a second brood.
+	func _extra(k: Kin, bar: int) -> int:
+		for g: int in [Kin.MOUTH, Kin.SHELL, Kin.LEGS, Kin.TAIL, Kin.EYES]:
+			if g != k.null_gene and g != bar and k.step(g) < 1: return g
+		for g: int in [Kin.MOUTH, Kin.SHELL, Kin.LEGS]:
+			if g != k.null_gene and g != bar and k.step(g) < 2: return g
+		return bar
+
+	func _forage(w: WildSim.Wish, l: WildSim.Beast, guard: bool, mid: Vector2) -> void:
 		if l.do == WildSim.Do.EAT: return
+		if l.food > 0.92 and mid.distance_to(l.pos) > 1.5:
+			w.move = go(mid)
+			return
 		var best := -1
 		var bd := 1e9
 		for i in s.isl.food.size():
-			if s.food_left[i] <= 0 or not s.can_eat(l.kin, i) or s.isl.side_of(s.isl.food[i]) != s.isl.side_of(l.pos): continue
-			var d := s.isl.food[i].distance_to(l.pos) - s.food_left[i] * 0.8
+			var at := s.isl.food[i]
+			if s.food_left[i] <= 0 or not s.can_eat(l.kin, i) or s.isl.side_of(at) != s.isl.side_of(l.pos): continue
+			var d := at.distance_to(l.pos) - s.food_left[i] * 0.8
+			if guard: d += at.distance_to(s.nests[s.home_nest].p) * 0.7
+			for q in s.beasts:
+				if q.role == 1 and q.alive() and q.pos.distance_to(at) < 3.0: d += 5.0
 			if d < bd:
 				bd = d
 				best = i
+		for m in s.meats:
+			if m.left > 0 and l.pos.distance_to(m.p) < 4.0:
+				if l.pos.distance_to(m.p) < 0.7: w.act = l.cool <= 0.0
+				else: w.move = go(m.p)
+				return
 		if best < 0:
+			w.move = go(mid)
 			return
 		var to := s.isl.food[best]
 		if l.pos.distance_to(to) < 0.85:
-			if l.food < 0.95: w.act = l.cool <= 0.0
-			elif s.food_left[best] <= 0: pass
+			# eating shares crumbs: wait until the others are round the bush
+			if l.food < 0.98: w.act = l.cool <= 0.0
 			return
 		w.move = go(to)
-		if stuck > 2.5: w.move = Vector2.from_angle(s.time)
 
 	func _breed(g: int) -> void:
 		var k: Kin = s.kins[s.kins.size() - 1].copy()
+		if g < 0 or g == k.null_gene: return
 		k.generation += 1
 		k.set_step(g, k.step(g) + 1)
 		k.design.grow_up()
+		var bar := s.isl.barrier
 		while k.clay() > clay:
 			var worst := -1
 			for f in Kin.COUNT:
-				if f != g and k.step(f) > 0 and (worst < 0 or k.step(f) < k.step(worst) or f == Kin.TAIL): worst = f
+				if f != g and f != bar and k.step(f) > 0 and (worst < 0 or k.step(f) < k.step(worst) or f == Kin.TAIL): worst = f
 			if worst < 0: break
 			k.set_step(worst, k.step(worst) - 1)
 		k.grow()
 		s.breed(k, 3)
 		var r := RandomNumberGenerator.new()
-		r.seed = s.time
+		r.seed = int(s.time)
 		s.answer(s.hunter, true, r)
 		s.answer(s.grazer, false, r)
 
 	func _cross(w: WildSim.Wish, l: WildSim.Beast, bar: int) -> void:
 		var side := s.isl.side_of(l.pos)
-		var x0 := s.isl.band_x(l.pos.y)
 		var hw := Island.BAND_HALF[bar]
 		if l.stone >= 0:
-			if l.pos.x < x0 - 2.2: w.grab = true
+			if l.pos.x < s.isl.band_x(l.pos.y) - 2.4: w.grab = true
 			else: w.move = Vector2(-1, 0)
 			return
-		if s.crossed:
-			w.move = go(s.isl.goal)
-			if l.pos.distance_to(s.isl.goal) < 0.8: w.move = Vector2.ZERO
-			if stuck > 3.0 and l.pos.distance_to(s.isl.goal) > 2.0: w.move = Vector2.from_angle(s.time)
+		if s.crossed and side >= 0:
+			# straight out of the barrier first: there is no path from inside it
+			w.move = Vector2(1, 0) if l.pos.x < s.isl.band_x(l.pos.y) + hw + 1.0 else go(s.isl.goal)
+			if l.pos.distance_to(s.isl.goal) < 0.8:
+				w.move = Vector2.ZERO
+				w.call = fmod(s.time, 6.0) < WildSim.DT
 			return
 		# to a good place in front of it
 		var z := clampf(s.isl.goal.y, -8.0, 8.0)
 		if s.wall_hp.size() > 0:
+			var gap := 1e9
 			for i in s.wall_hp.size():
-				if s.wall_hp[i] <= 0.0 or s.wall_at[i].distance_to(s.isl.wall[i]) > 1.0:
+				if (s.wall_hp[i] <= 0.0 or s.wall_at[i].distance_to(s.isl.wall[i]) > 1.0) and absf(s.isl.wall[i].y - l.pos.y) < gap:
+					gap = absf(s.isl.wall[i].y - l.pos.y)
 					z = s.isl.wall[i].y
 		var front := Vector2(s.isl.band_x(z) - hw - 1.6, z)
 		if side < 0 and l.pos.distance_to(front) > 1.2 and l.pos.x < s.isl.band_x(l.pos.y) - hw - 0.9:
 			w.move = go(front)
-			if stuck > 3.0: w.move = Vector2.from_angle(s.time)
 			return
-		var fwd := Vector2(1.0, (z - l.pos.y) * 0.5).normalized()
+		var fwd := Vector2(1.0, clampf((z - l.pos.y) * 0.5, -1.0, 1.0)).normalized()
 		w.move = fwd
 		w.run = l.breath > 0.3
 		match bar:
 			Kin.MOUTH:
 				var k := s._wall_near(0.9)
-				if k >= 0 and absf(s.wall_at[k].y - l.pos.y) < 0.55:
-					w.act = l.cool <= 0.0
+				if k >= 0 and absf(s.wall_at[k].y - l.pos.y) < 0.55: w.act = l.cool <= 0.0
 			Kin.ARMS:
-				if s.offers() == "drag" and absf(s.wall_at[s._wall_near(1.15)].y - l.pos.y) < 0.6: w.grab = true
+				var k := s._wall_near(1.15)
+				if s.offers() == "drag" and absf(s.wall_at[k].y - l.pos.y) < 0.6 and s.wall_at[k].distance_to(s.isl.wall[k]) < 1.0: w.grab = true
 			Kin.WINGS:
-				if s.ground(l.pos + fwd * 0.45) < -0.4 and not l.up: w.jump = true
 				w.jump_held = true
+				var u := l.pos.x - s.isl.band_x(l.pos.y)
+				if not l.up and u < 0.0 and s.ground(l.pos + fwd * 0.3) < 1.1 and u > -2.4:
+					# at the lip: jump with a run-up, else step back and take one
+					if l.vel.x > 1.2 and s.ground(l.pos) > 1.0 and l.breath > 0.2: w.jump = true
+					else: w.move = Vector2(-1.0, 0.0)
 			Kin.EYES, Kin.FEELERS:
 				w.run = false
-				for q in s.isl.pits:
-					var d := l.pos - q
+				# it only steps round what it can know about
+				for i in s.isl.pits.size():
+					if l.kin.step(bar) < 2 and s.echo <= 0.0 and not s.known.has(i): continue
+					var d := l.pos - s.isl.pits[i]
 					if d.length() < 0.95: w.move += d.normalized() * (0.95 - d.length()) * 3.5 + Vector2(0.15, 0.0)
 				w.move = w.move.limit_length(1.0)
 		if stuck > 2.0 and bar != Kin.MOUTH: w.move = w.move.rotated(sin(s.time * 2.0) * 1.4)

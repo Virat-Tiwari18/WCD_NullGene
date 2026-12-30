@@ -19,26 +19,29 @@ signal table_requested
 const PAPER := Color("#E7E3DB")
 const TEXT := Color("#2B2B2E")
 const HELP := [
-	["Shaping", ""],
-	["Click a part, or 1 to 6", "Take it off or put it on"],
-	["Drag a part", "Move it, or pull it off"],
-	["Drag the body", "Mould it"],
-	["Shift and drag", "Pull out a bump, or stretch a part"],
-	["Scroll", "Bigger or smaller"],
-	["Right-click, or C", "Change to a shape you have dug up"],
-	["Ctrl+Z", "Undo"],
-	["Shift+N", "Start a new species"],
-	["Running", ""],
-	["Click the land", "Call them there"],
-	["Click the piece, or W", "Call them to the piece"],
-	["Hold Space", "Hold still"],
-	["F", "Speed"],
-	["Enter", "Skip to the end, once it is decided"],
+	["Out there", ""],
+	["WASD, mouse", "Walk, look"],
+	["Shift", "Run, while there is breath"],
+	["Space", "Jump. With wings, hold it to glide"],
+	["Click", "Eat, bite"],
+	["E", "Nest, eggs, stones, things in the ground"],
+	["F, or right-click", "Special part"],
+	["R, or middle click", "The next special part"],
+	["Q", "Call the others"],
+	["C, or Ctrl", "Crouch"],
+	["Tab", "Lead as the young one that has grown up"],
+	["Scroll", "Closer, further"],
+	["The table", ""],
+	["Click a picture", "One genetic step. Right-click takes it off"],
+	["Drag the body", "Mould it. With Alt, pull out a new ball"],
+	["Drag a part", "Move it. With Alt, make another"],
+	["Scroll over it", "Bigger, longer. Shift: wider. Ctrl: bend"],
+	["M,  V,  X", "One or two of it, another form, take it off"],
+	["Z", "Undo"],
+	["Enter", "Lay the eggs"],
 	["Anywhere", ""],
-	["Right-drag, scroll", "Turn the camera, zoom"],
-	["Space or Enter", "Go on"],
+	["Esc", "Pause, settings"],
 	["F11", "Full screen"],
-	["M", "Less motion"],
 ]
 const DIM := Color(0.17, 0.17, 0.18, 0.8)
 const ROWS := ["back", "less_motion", "sound", "music", "fullscreen", "gentle", "controls", "table", "title"]
@@ -113,17 +116,17 @@ func _make_help() -> void:
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 48)
-	grid.add_theme_constant_override("v_separation", 7)
+	grid.add_theme_constant_override("v_separation", 5)
 	for r: Array in HELP:
 		var head: bool = r[1] == ""
 		for k in 2:
 			var l := Label.new()
 			l.text = r[k]
 			l.add_theme_font_override("font", _font_medium if head else _font)
-			l.add_theme_font_size_override("font_size", 24)
+			l.add_theme_font_size_override("font_size", 22)
 			l.add_theme_color_override("font_color", TEXT)
 			if head:
-				l.custom_minimum_size.y = 52.0
+				l.custom_minimum_size.y = 46.0
 				l.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 			grid.add_child(l)
 	box.add_child(grid)

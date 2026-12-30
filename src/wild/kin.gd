@@ -226,6 +226,7 @@ const WITS := {
 
 
 func knows(what: int) -> bool: return generation >= what
+func furry() -> bool: return looks.fur > 0.5
 func can_tool() -> bool: return steps[ARMS] >= 1 and knows(TOOLS)
 func can_heat() -> bool: return has(EYES, true) or (steps[EYES] >= 1 and knows(WARMTH))
 func can_roar() -> bool: return steps[MOUTH] >= 1 and knows(SHOUT)

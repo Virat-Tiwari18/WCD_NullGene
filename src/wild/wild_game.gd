@@ -3,6 +3,7 @@ extends Node3D
 ## The leader version from title to ending: which island, when the studio table opens, who takes over, what is saved.
 ## Rules are in WildSim, pictures in WildView, words and hints in WildHud. This only moves between them.
 ##   --seed WORD   --island N   for trying things out
+##   --shot PATH.png   the title, then the first island after a few seconds, saved; then it quits (never touches a save)
 
 enum S { TITLE, TRAVEL, PLAY, TABLE, WON, DEAD, ENDING }
 
@@ -47,10 +48,13 @@ func _ready() -> void:
 	studio = Studio.new()
 	add_child(studio)
 	studio.rig.locked = true
-	settings = Settings.new("user://settings.cfg" if autostart else "user://settings_test.cfg")
-	settings.apply_display = autostart
+	var a := OS.get_cmdline_user_args()
+	var shot: String = a[a.find("--shot") + 1] if a.has("--shot") and a.find("--shot") + 1 < a.size() else ""
+	var own := autostart and shot == ""        # the player's own files
+	settings = Settings.new("user://settings.cfg" if own else "user://settings_test.cfg")
+	settings.apply_display = own
 	add_child(settings)
-	save = WildSave.new("user://wild.json" if autostart else "")
+	save = WildSave.new("user://wild.json" if own else "")
 	planet = Planet.new()
 	add_child(planet)
 	globe = PlanetModel.new()
@@ -81,10 +85,35 @@ func _ready() -> void:
 		to_title())
 	_settings()
 	if not autostart: return
-	var a := OS.get_cmdline_user_args()
+	if shot != "":
+		_shots(shot)
+		return
 	if a.has("--seed"):
 		begin(a[a.find("--seed") + 1], int(a[a.find("--island") + 1]) - 1 if a.has("--island") else 0)
 	else: to_title()
+
+
+## Proof that an exported file runs: pictures of the title, the way in and the island.
+func _shots(path: String) -> void:
+	to_title()
+	await get_tree().create_timer(3.0).timeout
+	await _picture(path)
+	if title: title.queue_free()
+	title = null
+	begin("shot")
+	var t := 0.0
+	while state != S.PLAY and t < 60.0:
+		await get_tree().create_timer(0.5).timeout
+		t += 0.5
+	await get_tree().create_timer(4.0).timeout
+	await _picture(path.get_basename() + "_island.png")
+	print("shot: %s, %d fps" % [S.keys()[state], Engine.get_frames_per_second()])
+	get_tree().quit()
+
+
+func _picture(path: String) -> void:
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(path)
 
 
 func _settings() -> void:

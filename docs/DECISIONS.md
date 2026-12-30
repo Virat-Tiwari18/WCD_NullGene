@@ -50,3 +50,22 @@ Second round, made after those verdicts (31 December, waiting for a yes or no):
 | `c3_family` | The young that follow the grown one and carry the next step. |
 
 `engine_*.jpg` are pictures from the running game, made the same night: bodies grown from a seed by one melted field of clay (metaballs) with bones inside.
+
+## 31 December 2026, early morning: the look, the sea, and what else goes in
+
+Shown first as pictures and a clip from a look study made of the real game (`tests/look_next/`), then chosen.
+
+| Question | Decision |
+|---|---|
+| Which look? | C, "painted clay": three soft steps of light, painted edges, a thin dark outline, thumbprints, paper grain. A (stop-motion set) and B (storybook) stay in the study. |
+| Fur? | Combed into the clay, with a light short fringe on the outline. One species in three has it. Everybody else stays smooth clay. |
+| Water | Every island lies in a real sea with a shelf, foam, sunken rocks and other islands on the horizon. The planet between the islands is mostly ocean. |
+| What is the sea for? | Everybody can wade at the edge. Webbed feet swim round a barrier: a second way past it that costs breath, and the young cannot follow. |
+| What ends the world? | Nothing invisible. A really big fish lives further out and eats whoever swims too far. First a shadow, then a fin, then the mouth. |
+| Animation | Flinch when hit, ear flicks and tail swishes, splash rings, wings whose tips lag. |
+| Behaviour | A hunter keeps a home: rich bushes, little cairns round it, a growl before it comes. Go round it, sneak, or wait until it is out hunting. |
+| Sound | A low pulse you feel before you see the hunter that stalks you. |
+| Weather | A sun that moves, rain that wets the clay, one season per island from spring to the first frost. |
+| Table | After a genetic step the animal trots a lap on the table and shows what it is good for. |
+| Left out, on purpose | Collision of tails and tentacles, three random upgrades to pick from, full natural selection, scored decisions of every animal, a radar of numbers, flat stand-ins for far animals. |
+| Controls | Space jumps and glides. F or the right mouse button uses the special part. Tab makes you a grown young one. The old generation stays with the pack and walks past at the end. |

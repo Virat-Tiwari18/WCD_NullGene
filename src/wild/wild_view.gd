@@ -581,6 +581,7 @@ func _build_bushes() -> void:
 	_berry_slot.resize(n)
 	for i in n:
 		var kind := sim.isl.food_kind[i]
+		if kind > 2: continue                  # mussels: SeaLife shows them
 		_berry_slot[i] = count[kind]
 		count[kind] += 1
 	var leaf_mats: Array[ShaderMaterial] = [
@@ -601,6 +602,7 @@ func _build_bushes() -> void:
 	_berry_base.resize(n * BERRIES)
 	for i in n:
 		var kind := sim.isl.food_kind[i]
+		if kind > 2: continue
 		var p := sim.isl.food[i]
 		var y := land.real_ground(p)
 		var turn := i * 1.7
@@ -614,6 +616,7 @@ func _build_bushes() -> void:
 
 func _bushes(dt: float) -> void:
 	for i in sim.isl.food.size():
+		if sim.isl.food_kind[i] > 2: continue
 		var left := sim.food_left[i]
 		for k in BERRIES:
 			var j := i * BERRIES + k
@@ -629,8 +632,9 @@ func _bushes(dt: float) -> void:
 
 
 func _crumbs_from(from: Vector2, kind: int, id: int) -> void:
-	var colour: Color = [Color(0.90, 0.24, 0.32), Color(0.58, 0.20, 0.62), Color(0.63, 0.40, 0.21), Color(0.92, 0.62, 0.58)][clampi(kind, 0, 3)]
-	var high: float = [0.3, 0.6, 0.08, 0.1][clampi(kind, 0, 3)]
+	# low berries, high ones, nuts, meat, mussels
+	var colour: Color = [Color(0.90, 0.24, 0.32), Color(0.58, 0.20, 0.62), Color(0.63, 0.40, 0.21), Color(0.92, 0.62, 0.58), Color(0.93, 0.66, 0.42)][clampi(kind, 0, 4)]
+	var high: float = [0.3, 0.6, 0.08, 0.1, 0.14][clampi(kind, 0, 4)]
 	for k in 5:
 		if _crumb_list.size() >= CRUMBS: _crumb_list.pop_front()
 		var a := randf() * TAU

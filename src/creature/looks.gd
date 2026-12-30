@@ -39,6 +39,7 @@ var part_wide := PackedFloat32Array([1.0, 1.0, 1.0, 1.0, 1.0, 1.0])   # per gene
 var root_base := COLOURS[0]             # the colours the seed rolled, before any tone
 var root_second := COLOURS[1]
 var tone := Vector3.ZERO                # inherited shift of both colours from the seed's: hue, saturation, value (see TONE_MAX)
+var fur := 0.0                          # 1 for the one species in three that has its clay combed into fur
 
 
 static func roll(text: String, unlocked: Dictionary = {}) -> Looks:
@@ -74,6 +75,7 @@ static func roll(text: String, unlocked: Dictionary = {}) -> Looks:
 	l.antenna = Vector3(r.randf_range(0.28, 0.46), 0.88, r.randf_range(-0.45, -0.05)).normalized()
 	l.shell_axis = Vector3(0.0, r.randf_range(0.6, 1.0), r.randf_range(0.2, 0.8)).normalized()
 	l.shell_reach = r.randf_range(1.10, 1.35)
+	l.fur = 1.0 if absi((text + ":fur").hash()) % 3 == 0 else 0.0          # its own roll, so older seeds keep their looks
 	return l
 
 
