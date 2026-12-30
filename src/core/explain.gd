@@ -78,11 +78,12 @@ static func make(isl: Island, rec: RunRecord, t: Tuning, among := 63) -> Explain
 	return x
 
 
-## The same herd and the same whistle, with one gene put on (normal size) or taken off.
+## The same herd, the same beats and the same orders, with one gene put on (normal size) or taken off.
 static func _again(isl: Island, rec: RunRecord, gene: int, t: Tuning) -> RunRecord:
 	var size := rec.size.duplicate()
 	size[gene] = 0
-	return Sim.run(isl, Species.make(rec.mask ^ (1 << gene), rec.shape, t, size), t, false, rec.target, rec.whistle_tick, rec.whistle_to)
+	return Sim.run(isl, Species.make(rec.mask ^ (1 << gene), rec.shape, t, size), t, false, rec.target, rec.whistle_tick, rec.whistle_to,
+		rec.live.same_for_other() if rec.live else null)
 
 
 static func _index(bit: int) -> int:

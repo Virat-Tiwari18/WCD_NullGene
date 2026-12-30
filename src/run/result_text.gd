@@ -61,6 +61,12 @@ static func lines(rec: RunRecord, why: Explain, dug := 0) -> Array[String]:
 			RunRecord.Cause.HUNGER:
 				first = "%s starved." % cap(word(n))
 				second = "%s burned more food than they found." % part if have else need
+	if c > 0 and by_beat(rec):
+		match c:
+			RunRecord.Cause.GAZE: first = "The glare caught %s on the move." % word(n)
+			RunRecord.Cause.BOG: first = "The swell took %s on the move." % word(n)
+			_: first = "The great gust caught %s on the move." % word(n)
+		second = "Hold still when it comes."
 	if win:
 		out.append((count + " " + first).strip_edges())
 		var sb := gene_index(why.saved_by)
@@ -88,6 +94,12 @@ static func lines(rec: RunRecord, why: Explain, dug := 0) -> Array[String]:
 	else:
 		out.append(tally + " " + needs)
 	return out
+
+
+## Did most of them die because they moved while the island drew breath? Then no part is to blame.
+static func by_beat(rec: RunRecord) -> bool:
+	var c := rec.main_cause()
+	return c > 0 and rec.beat_deaths * 2 >= rec.deaths[c] and rec.beat_deaths > 0
 
 
 ## "Nine made it home." "All fourteen made it home." "None made it home."

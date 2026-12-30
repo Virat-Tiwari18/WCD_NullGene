@@ -30,6 +30,8 @@ var _blink := 0.0
 var _next_blink := 2.5
 var _blinking := -1.0
 var _have_angle := false
+var glare := 0.0                         # 0..1: its eye opens for a glare, and the cone spreads over all it can see
+var _glare := 0.0
 
 
 func setup(p_view: IslandView) -> void:
@@ -130,7 +132,8 @@ func _process(delta: float) -> void:
 		return
 	_t += delta
 	_angle = lerp_angle(_angle, _angle_set, 1.0 - exp(-10.0 * delta))
-	_lock_amt = move_toward(_lock_amt, 1.0 if _locked else 0.0, delta * 3.5)
+	_lock_amt = move_toward(_lock_amt, 1.0 if _locked else glare, delta * 3.5)
+	_glare = move_toward(_glare, glare, delta * 2.5)
 	# blinks, now and then; none while it is locked on
 	if _blinking < 0.0:
 		_next_blink -= delta
@@ -167,6 +170,7 @@ func _apply(_delta: float) -> void:
 	_lid_lo.basis = Basis(Vector3(0, 0, 1), lo) * Basis.from_scale(Vector3.ONE)
 	_eye_mat.set_shader_parameter("lock_amt", _lock_amt)
 	_cone_root.rotation.y = yaw
+	_cone_root.scale.z = 1.0 + 7.0 * _glare * _glare
 	_gaze_mat.set_shader_parameter("lock_amt", _lock_amt)
 	_air_mat.set_shader_parameter("lock_amt", _lock_amt)
 

@@ -185,6 +185,16 @@ func set_gaze(angle: float, locked: bool) -> void:
 		_stalker.set_gaze(angle, locked)
 
 
+## A beat of the island is near (k 0..1, 1 while it is on): the bog swells or the eye opens. The wind has its own call. -1 = none.
+func set_beat(kind: int, k: float) -> void:
+	var bog := get_node_or_null("Bog") as Node3D
+	if bog:
+		var up := k * k if kind == Live.Kind.SWELL else 0.0
+		bog.position.y = move_toward(bog.position.y, Island.BOG_Y + 0.22 * up, 0.012)
+	if _stalker:
+		_stalker.glare = k if kind == Live.Kind.GLARE else 0.0
+
+
 ## How many of the three berries stand at this food spot (0..3).
 func set_food(spot: int, left: int) -> void:
 	if _food_mm == null or spot < 0 or spot * 3 + 2 >= _food_base.size():

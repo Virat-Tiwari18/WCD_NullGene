@@ -222,6 +222,7 @@ func play_all() -> void:
 	await reload_checks()
 	await speed_checks()
 	await comfort_checks()
+	await live_checks()
 	await bare_ending()
 
 
@@ -293,8 +294,7 @@ func play_island(i: int) -> void:
 	while main.state == Main.S.RUN and not main.run.is_lifted() and steps < 3000:
 		main.step(0.05)
 		steps += 1
-	check(main.run.is_lifted() and not main.hud.show_whistle and not main.whistle(Vector2.INF), "island %d: no whistle once the piece is lifted" % (i + 1))
-	check(not main.aiming and not main.can_whistle() and not main.start_aim(), "island %d: nothing can be aimed once the piece is lifted" % (i + 1))
+	check(main.run.is_lifted() and main.run.decided(), "island %d: the piece is lifted, and that decides it" % (i + 1))
 	check(main.run_until(Main.S.RESULT), "island %d: the winner's run ends" % (i + 1))
 	check(main.won and main.rec.home >= Campaign.HEAVY, "island %d: the winner wins (%d got home)" % [i + 1, main.rec.home])
 	check(main.hud.button == "Take it home", "island %d: a win offers Take it home" % (i + 1))
@@ -312,7 +312,7 @@ func play_island(i: int) -> void:
 	check(main.table.resident(i) != null, "island %d: the species that carried it stands on it" % (i + 1))
 	await motion(Vector2(40, 540))
 	await motion(screen_of(main.table.stand_world(i)))
-	check(main.table._label_sub.text == ("Something is still buried there." if i == 0 else "Two things are still buried there."), "island %d: hovering its piece says what is still buried (%s)" % [i + 1, main.table._label_sub.text])
+	check(main.table._label_sub.text.begins_with(main.table.best_line(i)) and main.table._label_sub.text.ends_with("Something is still buried there." if i == 0 else "Two things are still buried there."), "island %d: hovering its piece says what is still buried (%s)" % [i + 1, main.table._label_sub.text])
 	# the real click on the next gap
 	var at := screen_of(main.table.stand_world(i + 1))
 	await motion(at)
@@ -338,32 +338,18 @@ func fossil_checks() -> void:
 	main.run.follow = false
 	main.studio.rig.frame(Vector3(0, 0.2, 0), 40.0, main.view.best_yaw(), 36.0, 0.0)      # a still camera, so the click lands where it is aimed
 	await frames(2)
-	# a click on the land does nothing by itself
 	var nest := main.isl.nest
-	await click(screen_of(Vector3(nest.x, main.view.ground(nest), nest.y)))
-	check(not main._whistle.used and not main.aiming, "a click on the land without aiming does not use the whistle")
-	# W, then Esc: aiming ends, the whistle is kept and the settings stay closed
-	await key(KEY_W)
-	check(main.aiming and main.hud.aiming and not main._whistle.used, "W starts aiming")
 	await motion(screen_of(Vector3(nest.x, main.view.ground(nest), nest.y)))
 	main.step(0.0)
-	check(main._aim.visible and main._aim.at.distance_to(nest) < 1.0, "a dashed ring follows the cursor on the land")
+	check(main._aim.visible and main._aim.at.distance_to(nest) < 1.0, "a small ring follows the cursor on the land")
 	await motion(Vector2(4, 4))
 	main.step(0.0)
 	check(not main._aim.visible, "and is gone when the cursor is off the island")
-	await key(KEY_ESCAPE)
-	check(not main.aiming and not main.hud.aiming and not main._whistle.used and not main.settings.is_open and main.hud.show_whistle, "Esc stops aiming, keeps the whistle and does not open settings")
-	# a click off the island ends aiming too
-	await key(KEY_W)
-	check(main.aiming, "W aims again")
 	await click(Vector2(4, 4))
-	check(not main.aiming and not main._whistle.used, "a click off the island stops aiming, the whistle is kept")
-	# the word, then the land: a whistle to that place, and a ring that stays
-	await click(main.hud._whistle_rect().get_center())
-	check(main.aiming and main.hud._whistle_label() == "To the piece", "a click on the word Whistle starts aiming, the word becomes To the piece")
+	check(main.live.orders.is_empty(), "a click off the island gives no order")
 	await click(screen_of(Vector3(f.x, main.view.ground(f), f.y)))
-	check(main._whistle.used and main._whistle.place.distance_to(f) < 1.0, "a real click on the land whistles the herd to the fossil (%s)" % str(main._whistle.place))
-	check(not main.aiming and main._called.visible and main._called.at.distance_to(f) < 1.0 and main._called.mesh != null, "a ring stays where they were called")
+	check(main.live.orders.size() == 1 and (main.live.orders[0].to as Vector2).distance_to(f) < 1.0, "a real click on the land calls the herd to the fossil (%s)" % str(main.live.orders))
+	check(main._called.visible and main._called.at.distance_to(f) < 1.0 and main._called.mesh != null, "a ring stays where they were called")
 	var n := 0
 	while main.state == Main.S.RUN and not main.game.has_fossil(0) and n < 3000:
 		if main._whistle.pending():
@@ -382,8 +368,6 @@ func fossil_checks() -> void:
 	await frames(3)
 	check(not is_instance_valid(main.fossil), "the fossil has gone into the finder")
 	check(not main.won and main.lines.size() == 2 and main.lines[1] == "They dug up frog legs.", "line 2 of the result says it: %s" % str(main.lines))
-	if main.rec.rest > 0:
-		check(main.lines[0].ends_with("waiting where you called them.") or main.lines[0].ends_with("waiting where you called them"), "line 1 says they wait where they were called: %s" % main.lines[0])
 	check(main._focus_next == -1, "no blame on a part in a run that dug something up")
 	main.do_reshape()
 	check(main.state == Main.S.CREATE, "Reshape returns to the creator")
@@ -460,20 +444,20 @@ func speed_checks() -> void:
 	main.do_release()
 	check(main.state == Main.S.RUN and main.run.speed_mult == 1 and main.hud.speed == 1, "a run starts at speed 1")
 	main.run.cycle_speed()
-	check(main.run.speed_mult == 4 and main.hud.speed == 4, "the speed word switches to 4")
+	check(main.run.speed_mult == 2 and main.hud.speed == 2, "the speed word switches to 2")
 	check(main.run_until(Main.S.RESULT), "the run ends")
 	main.do_reshape()
 	main.do_release()
-	check(main.state == Main.S.RUN and main.run.speed_mult == 4 and main.hud.speed == 4, "Reshape keeps the speed for the next run")
+	check(main.state == Main.S.RUN and main.run.speed_mult == 2 and main.hud.speed == 2, "Reshape keeps the speed for the next run")
 	check(main.run_until(Main.S.RESULT), "the run ends again")
 	main.do_reshape()
 	main.start_island(1)
 	main.do_release()
-	check(main.state == Main.S.RUN and main.run.speed_mult == 4 and main.hud.speed == 4, "another island keeps the speed")
+	check(main.state == Main.S.RUN and main.run.speed_mult == 2 and main.hud.speed == 2, "another island keeps the speed")
 	check(main.run_until(Main.S.RESULT), "the run ends")
 	main.start_loose(Loose.solve_now("fern 412"))
 	main.do_release()
-	check(main.state == Main.S.RUN and main.run.speed_mult == 4, "a loose island keeps it too")
+	check(main.state == Main.S.RUN and main.run.speed_mult == 2, "a loose island keeps it too")
 	check(main.run_until(Main.S.RESULT), "the run ends")
 	await free_main()
 
@@ -497,7 +481,7 @@ func comfort_checks() -> void:
 	check(main.state == Main.S.RUN and main.hud.show_skip, "with fewer than seven left the words come up")
 	var from := main.run.tick_f
 	await click(main.hud._skip_rect().get_center())
-	check(main.run.skipping and not main.hud.show_skip and not main.can_whistle(), "a click on them skips, and there is nothing left to whistle for")
+	check(main.run.skipping and not main.hud.show_skip and not main.can_lead(), "a click on them skips, and there is nobody left to lead")
 	var secs := 0.0
 	while main.state == Main.S.RUN and secs < 60.0:
 		main.step(0.02)
@@ -547,32 +531,90 @@ func comfort_checks() -> void:
 
 
 func whistle_checks() -> void:
-	print("-- whistle")
+	print("-- orders")
 	var t := 0
 	while main.run.tick_f < 20.0 and t < 500:
 		main.step(0.05)
 		t += 1
 	var rec0 := main.rec
-	check(main.hud.show_whistle and not main.run.is_lifted(), "the word Whistle is shown while running")
+	check(main.hud.show_hold and not main.run.is_lifted(), "the words Hold still are shown while running")
 	await key(KEY_W)
-	check(main.aiming and not main._whistle.used, "W starts aiming")
-	await key(KEY_W)
-	check(main._whistle.used and not main._whistle.place.is_finite() and not main.aiming, "W again calls them to the piece")
-	check(not main._called.visible, "no ring for a call to the piece")
-	check(not main.whistle(Vector2.INF), "a second whistle is refused")
-	check(not main.hud.show_whistle, "the word goes away and does not come back")
+	check(main.live.orders.size() == 1 and not (main.live.orders[0].to as Vector2).is_finite(), "W calls them to the piece")
 	var n := 0
 	# a slow computer: the playback runs on 8 ticks before each answer is ready, so the first tries always come too late
 	while main.rec == rec0 and n < 20 and main.state == Main.S.RUN:
-		var guard := 0
-		while not main._whistle.ready() and guard < 2000:
-			OS.delay_msec(5)
-			guard += 1
+		answer()
 		main.run.advance(0.5)
 		main.step(0.0)
 		n += 1
-	check(main.rec != rec0 and main.rec.whistle_tick >= 20, "a slow computer still gets its whistle: the new record is swapped in (tick %d, try %d)" % [main.rec.whistle_tick, n])
+	check(main.rec != rec0 and int(main.rec.live.orders[0].t) >= 20, "a slow computer still gets its order through: the new record is swapped in (tick %d, try %d)" % [main.rec.live.orders[0].t, n])
 	check(main.state == Main.S.RUN or main.state == Main.S.RESULT, "the run goes on")
+
+
+## Wait for the order that is being worked in.
+func answer() -> void:
+	var guard := 0
+	while main._whistle.pending() and not main._whistle.ready() and guard < 2000:
+		OS.delay_msec(2)
+		guard += 1
+
+
+## The island as it is played: beats, holding still with the real key, and a lump of clay that brings one back.
+func live_checks() -> void:
+	print("-- live")
+	await new_main()
+	main.settings.gentle = false
+	main.game.last[0] = {"key": Build.of(1).key(), "balls": [], "places": {}}
+	main.start_island(0)
+	main.do_release()
+	check(not main.live.beats.is_empty() and main.live.lumps.size() == Live.LUMPS and main.run._lumps.size() == Live.LUMPS, "the island has beats, and lumps of clay lie about")
+	check(main.rec.home < Campaign.HEAVY and main.rec.beat_deaths > 0, "left alone the right build loses to the beats (%d home, %d caught)" % [main.rec.home, main.rec.beat_deaths])
+	var warned := false
+	while main.state == Main.S.RUN and main.run.tick_f < main.rec.ticks - 3:
+		answer()
+		main.step(0.03)
+		var b := main.hud.beat
+		if not b.is_empty():
+			warned = true
+		var want: bool = not b.is_empty() and (b.on or float(b.k) > 0.6)
+		if want != main.held:
+			await space(want)
+			check(main.held == want and main.hud.held == want, "Space %s" % ("holds them still" if want else "let go lets them go")) if main.live.orders.size() <= 2 else null
+	check(warned, "the beats are announced on the screen")
+	check(main.run_until(Main.S.RESULT) and main.won, "held still for every beat the same build wins (%d home)" % main.rec.home)
+	check(main.hud.beat.is_empty() and not main.held and not main.hud.show_hold, "on the result nothing of it is left")
+	# the same seed and the same orders give the same run
+	check(Sim.run(main.isl, main.build.species(main.tuning), main.tuning, false, Vector2.INF, -1, Vector2.INF, main.rec.live.same_for_other()).digest() == main.rec.digest(), "the same orders give the same run")
+	# a loss to a beat blames no part
+	main.go(Main.S.CREATE)
+	main.settle(1.0)
+	main.do_release()
+	check(main.run_until(Main.S.RESULT) and not main.won and main.lines[0].ends_with("Hold still when it comes.") and main._focus_next == -1, "a loss to a beat says what to do and blames no part (%s)" % main.lines[0])
+	# a lump: after the first deaths the herd is called to one
+	main.do_reshape()
+	main.settle(1.0)
+	main.do_release()
+	var asked := false
+	var got := {"n": 0}
+	main.run.came_back.connect(func(_w: int) -> void: got.n += 1)
+	while main.state == Main.S.RUN and got.n == 0:
+		answer()
+		main.step(0.03)
+		if not asked and main.run._dead_count() > 0 and main.hud.beat.is_empty():
+			asked = main.whistle(main.live.lumps[1])
+	check(asked and got.n >= 1 and main.rec.back >= 1, "a lump of clay brings one of the fallen back (%d)" % got.n)
+	check(main.run_until(Main.S.RESULT), "and the run ends")
+	check(main.run._dead_count() == Tuning.HERD - main.rec.home and main.run._homed == main.rec.home, "everybody is counted once")
+	await free_main()
+
+
+func space(down: bool) -> void:
+	var ev := InputEventKey.new()
+	ev.keycode = KEY_SPACE
+	ev.physical_keycode = KEY_SPACE
+	ev.pressed = down
+	root.push_input(ev, true)
+	await frames(1)
 
 
 func save_checks() -> void:

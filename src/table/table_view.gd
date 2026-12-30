@@ -44,6 +44,7 @@ var hover := -1
 var input_enabled := true
 var less_motion := false
 var labels: Dictionary = {}         # piece index -> text for hovering a set piece, set by the game ("Seed 53. Bobble did it with 4 clay.")
+var best := {}                      # piece index -> the most that came home from that island
 var auto_caption := true
 var ended := false                  # the ending is over: the ring of pebbles and its dashed slot exist
 var fossils := 0                    # Game.fossils: a bit for each thing dug up (set before build / set_in)
@@ -724,10 +725,12 @@ func resident(i: int) -> CreatureView:
 ## Words for hovering a set piece: "Seed 53. Bobble did it with 4 clay." from Game.made.
 func set_labels(made: Array) -> void:
 	labels.clear()
+	best.clear()
 	for e: Dictionary in made:
 		var i := int(e.get("island", -1))
 		if i < 0 or i > 4 or int(e.get("home", 0)) < Campaign.HEAVY:
 			continue
+		best[i] = maxi(int(best.get(i, 0)), int(e.home))
 		var n := Build.from_key(str(e.get("key", ""))).clay()
 		var gen := int(e.get("generation", 1))
 		var who := str(e.get("name", ""))
@@ -913,6 +916,13 @@ func say(main: String, sub := "") -> void:
 	_say_tween.parallel().tween_property(_label_sub, "modulate:a", 1.0 if sub != "" else 0.0, 0.3)
 
 
+## The most that ever came home from island i, which is there to be beaten.
+func best_line(i: int) -> String:
+	if i < 0 or i > 4 or i >= done or not best.has(i):
+		return ""
+	return "The whole herd came home." if int(best[i]) >= Tuning.HERD else "Best: %d of %d home." % [best[i], Tuning.HERD]
+
+
 func caption_for(i: int) -> String:
 	if i == LOOSE:
 		return "Any word makes an island."
@@ -955,7 +965,8 @@ func _unhandled_input(event: InputEvent) -> void:
 					say(c, "Seed %s" % Campaign.ISLANDS[h].seed)
 				else:
 					var left := Fossils.buried(fossils, h) if h >= 0 and h < done and h < 5 else 0
-					say(c, ["", "Something is still buried there.", "Two things are still buried there."][left])
+					var more: String = ["", "Something is still buried there.", "Two things are still buried there."][left]
+				say(c, (best_line(h) + " " + more).strip_edges())
 	elif event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if _seed_open and mb.pressed:

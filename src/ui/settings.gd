@@ -1,6 +1,6 @@
 class_name Settings
 extends CanvasLayer
-## Esc opens one plain column on the paper colour: Back, Less motion, Sound, Music, Full screen, Controls, Back to the table, Back to title. No box.
+## Esc opens one plain column on the paper colour: Back, Less motion, Sound, Music, Full screen, Gentle islands, Controls, Back to the table, Back to title. No box.
 ## Controls turns the column into a list of what the mouse and the keys do; any click, Enter or Esc turns it back.
 ## Up and Down choose, Left and Right change, Enter confirms; the mouse does the same (click a line; click left or right half of a
 ## number to lower or raise it). Kept in user://settings.cfg (path set in the constructor, so tests use their own).
@@ -29,8 +29,10 @@ const HELP := [
 	["Ctrl+Z", "Undo"],
 	["Shift+N", "Start a new species"],
 	["Running", ""],
-	["W", "Whistle"],
-	["Space", "Speed"],
+	["Click the land", "Call them there"],
+	["Click the piece, or W", "Call them to the piece"],
+	["Hold Space", "Hold still"],
+	["F", "Speed"],
 	["Enter", "Skip to the end, once it is decided"],
 	["Anywhere", ""],
 	["Right-drag, scroll", "Turn the camera, zoom"],
@@ -39,10 +41,11 @@ const HELP := [
 	["M", "Less motion"],
 ]
 const DIM := Color(0.17, 0.17, 0.18, 0.8)
-const ROWS := ["back", "less_motion", "sound", "music", "fullscreen", "controls", "table", "title"]
+const ROWS := ["back", "less_motion", "sound", "music", "fullscreen", "gentle", "controls", "table", "title"]
 
 var path := "user://settings.cfg"
 var less_motion := false
+var gentle := false                     # the islands have no beats: only the build decides
 var sound := 8
 var music := 6
 var fullscreen := true
@@ -159,6 +162,7 @@ func load_file() -> void:
 	if c.load(path) != OK:
 		return
 	less_motion = bool(c.get_value("game", "less_motion", less_motion)) if c.get_value("game", "less_motion", false) is bool else false
+	gentle = bool(c.get_value("game", "gentle", gentle)) if c.get_value("game", "gentle", false) is bool else false
 	sound = clampi(int(c.get_value("game", "sound", sound)), 0, 10)
 	music = clampi(int(c.get_value("game", "music", music)), 0, 10)
 	fullscreen = bool(c.get_value("game", "fullscreen", fullscreen)) if c.get_value("game", "fullscreen", true) is bool else true
@@ -167,6 +171,7 @@ func load_file() -> void:
 func save_file() -> bool:
 	var c := ConfigFile.new()
 	c.set_value("game", "less_motion", less_motion)
+	c.set_value("game", "gentle", gentle)
 	c.set_value("game", "sound", sound)
 	c.set_value("game", "music", music)
 	c.set_value("game", "fullscreen", fullscreen)
@@ -197,6 +202,10 @@ func set_value(key: String, value: Variant) -> void:
 			if less_motion == bool(value):
 				return
 			less_motion = bool(value)
+		"gentle":
+			if gentle == bool(value):
+				return
+			gentle = bool(value)
 		"sound":
 			var v := clampi(int(value), 0, 10)
 			if v == sound:
@@ -227,6 +236,7 @@ func text_of(row: String) -> String:
 		"sound": return "-  Sound: %d  +" % sound
 		"music": return "-  Music: %d  +" % music
 		"fullscreen": return "Full screen: %s" % ("on" if fullscreen else "off")
+		"gentle": return "Gentle islands: %s" % ("on" if gentle else "off")
 		"controls": return "Controls"
 		"table": return "Back to the table"
 		"title": return "Back to title"
@@ -286,6 +296,7 @@ func _refresh() -> void:
 func _change(row: String, dir: int) -> void:
 	match row:
 		"less_motion": set_value("less_motion", not less_motion)
+		"gentle": set_value("gentle", not gentle)
 		"sound": set_value("sound", sound + dir)
 		"music": set_value("music", music + dir)
 		"fullscreen": set_value("fullscreen", not fullscreen)

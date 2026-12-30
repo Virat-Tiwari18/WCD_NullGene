@@ -6,6 +6,7 @@ extends Node3D
 signal first_death(cause: int, who: int)
 signal died(cause: int, who: int)
 signal finished
+signal came_back(who: int)               # a lump of clay brought one of the fallen back
 signal lifted
 signal gathered(loud: bool)               # one ball of clay has reached the nest (loud: it may make a sound)
 signal fossil_found(who: int, spot: int) # a creature reached what lies at this spot (0 the part, 1 the old skin) and it was not dug up yet
@@ -100,6 +101,9 @@ var _slot_taken := PackedByteArray()
 var _home_t := PackedFloat32Array()
 var _off := PackedVector2Array()
 var _probe: Camera3D
+var _lumps: Array[MeshInstance3D] = []   # the lumps of clay that lie about, null once taken
+var _backs := 0                          # how many of them were used
+var _beat_on := -1                       # the beat that is on now (its place in the list), for its sound
 var _look_up := 0.0                      # the whistle: every living animal looks at the camera for this long
 var _dig_who := -1                       # the one that found the fossil looks at it for a moment
 var _dig_t := 0.0
@@ -149,6 +153,8 @@ func play(p_isl: Island, p_rec: RunRecord, p_view: IslandView, p_looks: Looks, p
 	_dig_t = 0.0
 	_lift_at = rec.lifted_at()
 	_lift_t = -1.0
+	_backs = 0
+	_beat_on = -1
 	_alive = Tuning.HERD
 	_homed = 0
 	_spawn.resize(Tuning.HERD)
@@ -178,10 +184,7 @@ func play(p_isl: Island, p_rec: RunRecord, p_view: IslandView, p_looks: Looks, p
 	_warm.fill(0.0)
 	_base_y.resize(Tuning.HERD)
 	_base_y.fill(0.0)
-	_home_ids.clear()
-	for i in Tuning.HERD:
-		if int(rec.fate[i]) == 0:
-			_home_ids.append(i)
+	_find_home()
 	for i in Tuning.HERD:
 		var v := CreatureView.new()               # the body is made later, one at a time, see _build_ahead
 		add_child(v)
@@ -199,6 +202,7 @@ func play(p_isl: Island, p_rec: RunRecord, p_view: IslandView, p_looks: Looks, p
 	_order = PackedInt32Array(by_spawn)
 	_next_build = 0
 	_make_mounds()
+	_make_lumps()
 	_begin_slots()
 	for i in _order:                           # the ones out at the very start are ready at once, the rest while it plays
 		if _spawn[i] > 0:
@@ -212,6 +216,13 @@ func play(p_isl: Island, p_rec: RunRecord, p_view: IslandView, p_looks: Looks, p
 		hud.speed = speed_mult
 		hud.hint = ""
 	frame_island(1.2)
+
+
+func _find_home() -> void:
+	_home_ids.clear()
+	for i in Tuning.HERD:
+		if int(rec.fate[i]) == 0:
+			_home_ids.append(i)
 
 
 ## The balls of a moulded body onto a kit (16 floats; nothing to do for none).
@@ -287,8 +298,15 @@ func stop() -> void:
 	for a in animals:
 		a.queue_free()
 	animals.clear()
+	for l in _lumps:
+		if l and is_instance_valid(l):
+			l.queue_free()
+	_lumps.clear()
+	if island_view:
+		island_view.set_beat(-1, 0.0)
 	if hud:
 		hud.running = false
+		hud.beat = {}
 		hud.show_skip = false
 		hud.popups.clear()
 	if _goal_node and is_instance_valid(_goal_node):
@@ -327,7 +345,7 @@ func _frame(k: int, i: int) -> PackedFloat32Array:
 
 
 func cycle_speed() -> void:
-	speed_mult = 4 if speed_mult == 1 else 1
+	speed_mult = 2 if speed_mult == 1 else 1
 	if hud:
 		hud.speed = speed_mult
 
@@ -337,9 +355,9 @@ func rate() -> int:
 	return SKIP if skipping else speed_mult
 
 
-## Nothing that still happens can change whether the piece comes home: it is lifted, or fewer than seven are left.
+## Nothing that still happens can change whether the piece comes home: it is lifted, or fewer than seven are left, those counted that the clay could bring back.
 func decided() -> bool:
-	return playing and not done and (_lift_t >= 0.0 or Tuning.HERD - _dead_count() < Campaign.HEAVY)
+	return playing and not done and (_lift_t >= 0.0 or Tuning.HERD - _dead_count() + _lumps.size() - _backs < Campaign.HEAVY)
 
 
 ## The player has seen enough. The rest still happens, only fast, so whatever is dug up or dies on the way counts as before.
@@ -361,7 +379,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 		follow = false
 	elif ev is InputEventMouseMotion and (ev as InputEventMouseMotion).button_mask & (MOUSE_BUTTON_MASK_RIGHT | MOUSE_BUTTON_MASK_MIDDLE):
 		follow = false
-	elif ev is InputEventKey and ev.pressed and not ev.echo and ev.keycode == KEY_SPACE and not done:      # on the result Space is the result's key, not the speed's
+	elif ev is InputEventKey and ev.pressed and not ev.echo and ev.keycode == KEY_F and not done:
 		cycle_speed()
 
 
@@ -372,6 +390,10 @@ func advance(dt: float) -> void:
 	_slots_step(BUILD_MS)
 	_build_ahead(BUILD_MS)
 	_grow_mounds(dt * float(rate()))
+	for q in _lumps.size():
+		if _lumps[q]:
+			var at := rec.live.lumps[q]
+			_lumps[q].position.y = island_view.ground(at) + 0.34 + (0.0 if reduced_motion else 0.09 * sin(_clock * 3.0 + q))
 	_look_up = maxf(_look_up - dt, 0.0)
 	_dig_t = maxf(_dig_t - dt, 0.0)
 	var slow := 1.0
@@ -393,6 +415,7 @@ func advance(dt: float) -> void:
 	# the island: wind and the stalker's gaze
 	if k < rec.wind_now.size():
 		island_view.set_wind(rec.wind_now[k])
+	_beat_step(dt)
 	if k * 3 + 2 < rec.gaze.size():
 		island_view.set_gaze(rec.gaze[k * 3], rec.gaze[k * 3 + 1] >= 0.0)
 
@@ -513,6 +536,7 @@ func advance(dt: float) -> void:
 		hud.home = _homed
 		hud.speed = speed_mult
 		hud.show_skip = decided() and not skipping
+		hud.hungry = _hungry(k)
 
 	# the piece is lifted by seven
 	if _lift_at >= 0 and k >= _lift_at and _lift_t < 0.0:
@@ -532,14 +556,17 @@ func advance(dt: float) -> void:
 			_cam_t = 99.0
 			rig.frame(Vector3(isl.goal.x, _goal_y + 0.4, isl.goal.y), 23.0, island_view.best_yaw(), 32.0, 1.0)
 	elif follow and live > 0 and _cam_t <= 0.0:
-		_cam_t = 0.45
+		_cam_t = 0.9
 		centre /= float(live)
 		var spread := 0.0
 		for i in animals.size():
 			if _gone[i] == 0 and animals[i].visible and _dead_t[i] < 0.0:
 				spread = maxf(spread, animals[i].position.distance_to(centre))
 		if not _frame_with_stalker():
-			rig.frame(centre + Vector3(0, 0.3, 0), clampf(spread * 2.6 + 12.0, 20.0, 36.0), island_view.best_yaw(), 34.0, 0.9)
+			var ahead := Vector3(isl.goal.x, 0.0, isl.goal.y) - centre
+			ahead.y = 0.0
+			centre += ahead.limit_length(3.5)            # the player leads them: more of what lies before them than behind
+			rig.frame(centre + Vector3(0, 0.3, 0), clampf(spread * 2.6 + 16.0, 27.0, 40.0), island_view.best_yaw(), 34.0, 1.8)
 
 	# the end
 	if tick_f >= last:
@@ -585,7 +612,7 @@ func _frame_with_stalker() -> bool:
 		depth += p.dot(toward) / pts.size()
 	var mid := (lo + hi) * 0.5
 	var span := hi - lo
-	rig.frame(side * mid.x + up * mid.y + toward * depth, clampf(maxf(span.x, span.y * 16.0 / 9.0) * 1.3 + 4.0, 22.0, 50.0), island_view.best_yaw(), 34.0, 0.9)
+	rig.frame(side * mid.x + up * mid.y + toward * depth, clampf(maxf(span.x, span.y * 16.0 / 9.0) * 1.3 + 4.0, 27.0, 50.0), island_view.best_yaw(), 34.0, 1.8)
 	return true
 
 
@@ -601,7 +628,7 @@ func _make_slots() -> void:
 ## The arrays for the places, and the work of finding them set to start. It is done a little each frame (see _slots_step): a ring is 360 searches along a ray.
 func _begin_slots() -> void:
 	_slots.clear()
-	var n := clampi(rec.home, 0, Tuning.HERD)
+	var n := Tuning.HERD                      # the player can still change how many get home
 	_slot_of.resize(Tuning.HERD)
 	_slot_of.fill(-1)
 	_slot_taken.resize(maxi(n, 1))
@@ -621,7 +648,7 @@ func _slots_step(budget_ms: float) -> void:
 	if _slots_done:
 		return
 	var t0 := Time.get_ticks_usec()
-	var n := clampi(rec.home, 0, Tuning.HERD)
+	var n := Tuning.HERD
 	var yaw := island_view._view_yaw
 	var c := cos(yaw)
 	var sn := sin(yaw)
@@ -750,7 +777,7 @@ func living_positions() -> PackedVector2Array:
 	return out
 
 
-## The whistle was answered: play on from the same tick with a new record that is identical up to it. Only the tick is kept,
+## An order was worked out: play on from the same tick with a new record that is identical up to it. Only the tick is kept,
 ## never an index into the old frames; the event cursor is found again by tick.
 func swap_record(new_rec: RunRecord) -> void:
 	rec = new_rec
@@ -762,6 +789,7 @@ func swap_record(new_rec: RunRecord) -> void:
 		if int(rec.events[_ev_i].ev) == RunRecord.Ev.HOME:
 			_homed += 1
 		_ev_i += 1
+	_find_home()
 	if hud:
 		hud.home = _homed
 	done = false
@@ -851,7 +879,7 @@ func _antenna_reveal(pos: Vector2) -> void:
 func _event(e: Dictionary) -> void:
 	match int(e.ev):
 		RunRecord.Ev.GUST:
-			Sfx.play("sfx_gust", 1.0, -8.0)
+			Sfx.play("sfx_gust", 1.0, -15.0)
 		RunRecord.Ev.LOCK:
 			Sfx.play("sfx_lock", 1.0, -8.0)
 		RunRecord.Ev.BOG_IN:
@@ -863,6 +891,8 @@ func _event(e: Dictionary) -> void:
 			Sfx.play("sfx_chirp", 1.6, -12.0)
 			get_tree().create_timer(0.16).timeout.connect(func() -> void: Sfx.play("sfx_chirp", 1.6, -12.0))
 			_look_up = 0.4
+		RunRecord.Ev.BACK:
+			_come_back(int(e.who), int(e.spot))
 		RunRecord.Ev.FOSSIL:
 			var spot := int(e.get("spot", -1))
 			var what: Variant = [fossil, old_skin][spot] if spot in [0, 1] else null
@@ -872,7 +902,7 @@ func _event(e: Dictionary) -> void:
 			if int(e.who) % 3 == 0:
 				Sfx.play("sfx_chirp", randf_range(0.85, 1.25), -12.0)
 		RunRecord.Ev.DEAD:
-			_die(int(e.who), int(e.cause))
+			_die(int(e.who), int(e.cause), bool(e.get("beat", false)))
 
 
 ## The finder looks at the fossil, the fossil comes up (see FossilView), the camera takes in both for a moment, then goes on.
@@ -884,17 +914,17 @@ func _dig(who: int, what: FossilView) -> void:
 	_dig_t = FossilView.DIG_TIME
 	if follow and not reduced_motion and a != null:
 		var mid := (a.global_position + what.spot()) * 0.5
-		rig.frame(mid + Vector3(0, 0.7, 0), 10.0, island_view.best_yaw(), 30.0, 0.7)
+		rig.frame(mid + Vector3(0, 0.7, 0), 16.0, island_view.best_yaw(), 30.0, 0.7)
 		_cam_t = FossilView.DIG_TIME + 0.2
 	fossil_found.emit(who, what.spot_index)
 
 
-func _die(i: int, cause: int) -> void:
+func _die(i: int, cause: int, by_beat := false) -> void:
 	_dead_t[i] = 0.0
 	_cause[i] = cause
 	Sfx.play("sfx_splat", randf_range(0.9, 1.1), -9.0)
 	var why: Explain = why_getter.call() if why_getter.is_valid() else null
-	var bit := int(why.culprit.get(cause, 0)) if why else 0
+	var bit := int(why.culprit.get(cause, 0)) if why and not by_beat else 0      # a beat caught it on the move: no part is to blame
 	_shine_gene[i] = ResultText.gene_index(bit) if bit != 0 else -1
 	# an icon over it that rises and fades
 	if hud and i < animals.size():
@@ -922,6 +952,78 @@ func _shine(i: int, t: float) -> void:
 	var a := animals[i]
 	var amount := 0.9 * absf(sin(t * PI / 0.45)) if t < 0.9 else 0.0
 	a.glow(_shine_gene[i], WARM, amount)
+
+
+# ---------------------------------------------------------------------------------------------- the beats, and the clay that brings one back
+
+## The island draws breath: the wind lifts, the bog swells, the eye opens, and the words under it all say so.
+func _beat_step(_dt: float) -> void:
+	var b := rec.live.beat_at(tick_f * Tuning.DT) if rec.live and not done else {}
+	if hud:
+		hud.beat = b
+	if b.is_empty():
+		_beat_on = -1
+		island_view.set_beat(-1, 0.0)
+		return
+	var k := float(b.k)
+	island_view.set_beat(int(b.kind), k)
+	if int(b.kind) == Live.Kind.GUST and not b.on:
+		island_view.set_wind(maxf(island_view.wind_strength, 0.6 * k))
+	if b.on and _beat_on != int(b.i) and not skipping:
+		_beat_on = int(b.i)
+		match int(b.kind):
+			Live.Kind.GUST: Sfx.play("sfx_gust", 0.8, -1.0)
+			Live.Kind.GLARE: Sfx.play("sfx_lock", 0.75, -2.0)
+			Live.Kind.SWELL: Sfx.play("sfx_glug", 0.55, -1.0)
+
+
+## Few enough steps left in them to worry about.
+func _hungry(k: int) -> int:
+	var n := 0
+	for i in animals.size():
+		if _dead_t[i] < 0.0 and _gone[i] == 0 and tick_f >= float(_spawn[i]):
+			var f := _frame(k, i)
+			if int(f[3]) != RunRecord.State.HOME and f[6] < 25.0:
+				n += 1
+	return n
+
+
+func _make_lumps() -> void:
+	_lumps.clear()
+	if rec.live == null:
+		return
+	for p in rec.live.lumps:
+		var m := MeshInstance3D.new()
+		var s := SphereMesh.new()
+		s.radius = 0.34
+		s.height = 0.6
+		m.mesh = s
+		m.material_override = _ball_material(0, 1.0)
+		m.position = Vector3(p.x, island_view.ground(p) + 0.3, p.y)
+		add_child(m)
+		_lumps.append(m)
+
+
+## One of the fallen stands up out of a lump of clay.
+func _come_back(i: int, spot: int) -> void:
+	_backs += 1
+	if spot < _lumps.size() and _lumps[spot]:
+		_lumps[spot].queue_free()
+		_lumps[spot] = null
+	if _dead_t[i] >= 0.0 and _gone[i] == 0:
+		_add_fallen(i, animals[i])               # it had not quite melted yet
+	_dead_t[i] = -1.0
+	_gone[i] = 0
+	_cause[i] = 0
+	_shine_gene[i] = -2
+	_off[i] = Vector2.ZERO
+	_home_t[i] = 0.0
+	_appear[i] = 0.0
+	animals[i].glow(-1, WARM, 0.0)
+	animals[i].visible = true
+	Sfx.play("sfx_press", 1.2, -6.0)
+	Sfx.play("sfx_chirp", 1.3, -8.0)
+	came_back.emit(i)
 
 
 # ---------------------------------------------------------------------------------------------- the fallen

@@ -1,12 +1,11 @@
 class_name Whistle
 extends RefCounted
-## The one whistle of a run: the herd is called somewhere else at a tick a little ahead of the playback. The sim computes the new
-## record on a worker (20 to 45 ms); Main swaps it in if the playback has not passed the tick yet, and otherwise asks again later.
+## The player's orders on their way into the run. An order is meant for a tick a little ahead of the playback; the sum of the whole run is made
+## again on a worker with it (20 to 60 ms), and Main swaps the new record in if the playback has not passed that tick yet.
 ## Sim.run gets the island, species and tuning read only: nothing here changes them.
 
-var used := false                 # the word is gone and does not come back in this run
-var at := -1                      # the tick the call is made at
-var place := Vector2.INF          # where to; INF = the missing piece
+var from := -1                    # the first tick that may differ from the record that plays
+var count := 0                    # how many orders the running sum knows
 
 var _task := -1
 var _box: Array = [null]
@@ -16,12 +15,12 @@ func pending() -> bool:
 	return _task >= 0
 
 
-func start(isl: Island, sp: Species, t: Tuning, target: Vector2, p_at: int, p_place: Vector2) -> void:
+func start(isl: Island, sp: Species, t: Tuning, live: Live, p_from: int) -> void:
 	cancel()
-	at = p_at
-	place = p_place
+	from = p_from
+	count = live.orders.size()
 	_box = [null]
-	_task = WorkerThreadPool.add_task(_job.bind(isl, sp, t, target, p_at, p_place, _box), false, "whistle")
+	_task = WorkerThreadPool.add_task(_job.bind(isl, sp, t, live.snapshot(), _box), true, "orders")
 
 
 func ready() -> bool:
@@ -45,5 +44,5 @@ func cancel() -> void:
 	_box = [null]
 
 
-func _job(isl: Island, sp: Species, t: Tuning, target: Vector2, p_at: int, p_place: Vector2, box: Array) -> void:
-	box[0] = Sim.run(isl, sp, t, true, target, p_at, p_place)
+func _job(isl: Island, sp: Species, t: Tuning, live: Live, box: Array) -> void:
+	box[0] = Sim.run(isl, sp, t, true, Vector2.INF, -1, Vector2.INF, live)

@@ -77,6 +77,16 @@ var turn_sweep := 0.75
 var turn_lock := 1.1
 var hum_pull := 0.95
 
+# the beats of the island, and holding still (see Live)
+var great_wind := 1.9
+var glare_heat := 1.0
+var swell_sink := 0.65
+var held_sail := 0.25    # what is left of the sail when the herd is held down
+var held_tall := 0.6     # and of its height
+var held_heat := 0.25    # and of what the stalker's look does
+var held_upkeep := 0.2    # and of its hunger
+var live_energy := 1.2    # they leave the nest well fed: waiting takes time
+
 # body
 var vuln_shell := 0.30
 

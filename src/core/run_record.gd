@@ -4,7 +4,7 @@ extends RefCounted
 
 enum State { WAIT, WALK, DUCK, TUMBLE, EAT, HOME, DEAD, REST }
 enum Cause { NONE, EDGE, KNOCKS, BOG, GAZE, HUNGER }
-enum Ev { SPAWN, GUST, DUCK, TUMBLE, SETTLE, BOG_IN, BOG_OUT, LOCK, UNLOCK, EAT, FOSSIL, HOME, DEAD, REST, WHISTLE }
+enum Ev { SPAWN, GUST, DUCK, TUMBLE, SETTLE, BOG_IN, BOG_OUT, LOCK, UNLOCK, EAT, FOSSIL, HOME, DEAD, REST, WHISTLE, WARN, BACK }
 
 const CAUSE_NAMES := ["none", "edge", "knocks", "bog", "gaze", "hunger"]
 const STRIDE := 8 # x, z, heading, state, sink, health, energy, shine
@@ -26,6 +26,9 @@ var fate := PackedByteArray()          # Cause per creature, NONE = got home
 var end_tick := PackedInt32Array()
 var end_pos := PackedVector2Array()
 var deaths := PackedInt32Array([0, 0, 0, 0, 0, 0])
+var beat_deaths := 0                   # of those, how many a beat of the island caught on the move (see Live)
+var back := 0                          # how many a lump of clay brought back
+var live: Live = null                  # the beats and orders it was run with
 var energy_left := 0.0                 # mean of those who got home
 var events: Array[Dictionary] = []     # {t, ev, who, ...} only when recorded
 var frames := PackedFloat32Array()     # ticks * HERD * STRIDE, only when recorded

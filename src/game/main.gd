@@ -5,7 +5,7 @@ extends Node3D
 ## Everything about an island comes from Campaign.at(i): ISLANDS[i], or the loose island's row for 5. Game holds what the player has done; Save writes it.
 ##
 ## Public, for tests: start_island(i, arrive), start_loose(row), go(state), do_release(), toggle_part(gene), do_reshape(), reroll(text), whistle(place),
-##   step(dt), settle(seconds), run_until(state), settings, table, title, ending, natives.
+##   hold(on), step(dt), settle(seconds), run_until(state), settings, table, title, ending, natives.
 ## Signals: state_changed, released, result_ready, island_won.
 ## Hooks: handlers[state] = {"enter": Callable, "leave": Callable} for states added from outside; on_win Callable.
 ## Tests that drive the scene themselves set autostart = false; then nothing is saved or read unless save_path / settings_path are set.
@@ -73,7 +73,6 @@ var _search: Loose.Search                # a loose island being worked out
 var _pebble_fresh := -1                  # pebble that comes down as the table opens
 var _why_id := -1
 var _why_box: Array = [null]
-var _prev_why: Explain
 var _lines_alpha_goal := 0.0
 var _epoch := 0                          # every go() makes a new one; late callbacks compare it before they act
 var _fading := false
@@ -81,11 +80,16 @@ var _cut_camera := false
 var _arrive_gene := -1
 var _dug := 0                            # a bit for each thing dug up in the run that is playing or has just ended (see Fossils)
 var _table_fresh := -1                   # island whose piece is set in as the table opens
-var _whistle := Whistle.new()
-var _whistle_lead := 3                    # ticks ahead of the playback the call is aimed at, at normal speed
-var aiming := false                      # the whistle waits for a click on the land (or the word / W again for the piece)
-var _aim: AimRing                        # follows the cursor while aiming
-var _called: AimRing                     # stays where the herd was called, until the result is left
+var live: Live                           # the beats of the island and the orders given in this run
+var held := false                        # the herd is held still
+var _whistle := Whistle.new()            # orders being worked into the run
+var _lead := 2                           # ticks ahead of the playback an order is meant for, at normal speed
+var _sent := 0                           # how many of the orders the record that plays knows
+var _why_rec: RunRecord                  # what the explanation was made for
+var _quiet := 0.0                        # seconds since the last order
+var _aim: AimRing                        # follows the cursor over the land while the herd can be led
+var _called: AimRing                     # stays where the herd was called, until somebody is there
+var _called_t := -1.0
 var _result_ms := 0                      # when the result came up (real time): Space and Enter wait a moment
 var _shot := ""
 
@@ -138,7 +142,7 @@ func _ready() -> void:
 	hud.button_pressed.connect(do_reshape)
 	hud.speed_pressed.connect(func() -> void: run.cycle_speed())
 	hud.skip_pressed.connect(skip_run)
-	hud.whistle_pressed.connect(_whistle_word)
+	hud.hold_changed.connect(hold)
 	hud.pick_animal = Callable(run, "pick_animal")
 	hud.animal_clicked.connect(_on_animal_clicked)
 	hud.link_pressed.connect(_on_link)
@@ -149,9 +153,7 @@ func _ready() -> void:
 	run.gathered.connect(_on_gathered)
 	run.first_death.connect(func(_c: int, _w: int) -> void: Sfx.duck(-6.0, 1.2))
 	run.lifted.connect(func() -> void:
-		Sfx.duck(-6.0, 1.2)
-		stop_aim()
-		hud.show_whistle = false)            # they are there: nothing left to call them to
+		Sfx.duck(-6.0, 1.2))
 	settings.changed.connect(_on_setting)
 	settings.title_requested.connect(_to_title)
 	settings.table_requested.connect(_to_table)
@@ -223,9 +225,7 @@ func _leave(s: int, next := -1) -> void:
 			creator.close()
 			hud.prompt = false
 		S.RUN:
-			_whistle.cancel()
-			stop_aim()
-			hud.show_whistle = false
+			_stop_leading()
 			if next != S.RESULT:
 				_clear_called()
 				run.stop()
@@ -278,7 +278,7 @@ func _clear_hud() -> void:
 	hud.lines_alpha = 0.0
 	hud.button = ""
 	hud.running = false
-	hud.show_whistle = false
+	hud.show_hold = false
 	hud.show_creator = false
 	hud.hint = ""
 
@@ -399,6 +399,8 @@ func _keep_draft() -> void:
 
 ## The window is closed in the middle of shaping: the same.
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and held:
+		hold(false)                          # the key is let go somewhere else
 	if what == NOTIFICATION_WM_CLOSE_REQUEST and state == S.CREATE:
 		_keep_draft()
 		_save()
@@ -545,7 +547,7 @@ func _enter_create() -> void:
 	hud.lines_alpha = 0.0
 	hud.button = ""
 	hud.running = false
-	hud.show_whistle = false
+	hud.show_hold = false
 	var c := Campaign.at(island_index)
 	var b: Array[Vector4] = []
 	for k in 4:
@@ -581,14 +583,21 @@ func _enter_run() -> void:
 	hud.show_creator = false
 	run.reduced_motion = less_motion
 	_dug = 0
-	aiming = false
-	hud.aiming = false
 	_clear_called()
 	run.fossil = fossil if is_instance_valid(fossil) and not fossil.dug else null
 	run.old_skin = old_skin if is_instance_valid(old_skin) and not old_skin.dug else null
 	_whistle = Whistle.new()
+	held = false
+	_sent = 0
+	_lead = 2
+	_quiet = 0.0
 	run.play(isl, rec, view, looks, build, balls, game.generation)
-	hud.show_whistle = true
+	hud.show_hold = true
+	hud.held = false
+	_ensure_rings()
+	_aim.pulse = not less_motion
+	if game.done == 0 and runs <= 2:
+		hud.say_note(["Click the land to lead them.", "Hold Space to hold them still."] as Array[String], 5.0)
 	Sfx.level("music_table", -26.0)
 
 
@@ -611,13 +620,13 @@ func _enter_result() -> void:
 	hud.lines = lines
 	hud.lines_alpha = 0.0
 	hud.running = false
-	hud.show_whistle = false
+	hud.show_hold = false
 	hud.button = "Take it home" if won else "Reshape"
 	_show_choice()
 	_lines_alpha_goal = 1.0
 	if first_run:
 		first_run = false
-	if not won and rec.main_cause() > 0 and _dug == 0:
+	if not won and rec.main_cause() > 0 and _dug == 0 and not ResultText.by_beat(rec):
 		var bit := int(why.culprit.get(rec.main_cause(), 0))
 		_focus_next = ResultText.gene_index(bit) if bit != 0 else -1
 	_save()
@@ -714,8 +723,11 @@ func _on_released(b: Build, l: Looks, p: Dictionary) -> void:
 	places = p
 	balls = creator.balls_flat()
 	runs += 1
-	ensure_why()
-	rec = Sim.run(isl, build.species(tuning), tuning, true)
+	_drop_why()
+	live = Live.make(isl)
+	if settings.gentle:
+		live.beats.clear()
+	rec = Sim.run(isl, build.species(tuning), tuning, true, Vector2.INF, -1, Vector2.INF, live.snapshot())
 	game.remember(build, looks, places, balls, 0)
 	_save()
 	_start_why()
@@ -734,7 +746,7 @@ func _on_gathered(loud: bool) -> void:
 
 func _on_run_finished() -> void:
 	if state == S.RUN:
-		_whistle.cancel()
+		_stop_leading()
 		go(S.RESULT)
 
 
@@ -773,60 +785,79 @@ func reroll(text: String) -> void:
 func skip_run() -> void:
 	if state != S.RUN or settings.is_open or not run.skip():
 		return
-	_whistle.cancel()
-	stop_aim()
-	hud.show_whistle = false
+	_stop_leading()
 
 
-# ------------------------------------------------------------------------------------------------ the whistle
+# ------------------------------------------------------------------------------------------------ leading the herd
 
-## Once a run, the herd is called to `place` (island coordinates; INF = the missing piece) a few ticks ahead of the playback.
-## False if it is not possible now (not running, already used, too late in the run). Ends aiming.
+## Can an order still be given: running, not over, and time left to answer it.
+func can_lead() -> bool:
+	if state != S.RUN or run.done or run.skipping or rec == null or settings.is_open:
+		return false
+	return int(run.tick_f) + _lead * run.speed_mult < rec.ticks - 2
+
+
+## Call the herd to `place` (island coordinates; INF = the missing piece). When it has been there it goes on to the piece by itself. As often as you like.
 func whistle(place := Vector2.INF) -> bool:
-	if not can_whistle():
+	if not can_lead():
 		return false
-	stop_aim()
-	_whistle.used = true
-	hud.show_whistle = false
-	_whistle.place = place
-	_whistle_lead = 3
-	_whistle_launch()
-	if place.is_finite():
-		_ensure_rings()
-		_called.put(place)
-	return true
-
-
-## Is there still a whistle to use: running, not used, the piece not lifted, and time left to answer it.
-func can_whistle() -> bool:
-	if state != S.RUN or _whistle.used or run.done or run.skipping or rec == null or settings.is_open or run.is_lifted():
-		return false
-	return int(run.tick_f) + 3 * run.speed_mult < rec.ticks - 4
-
-
-## The word Whistle (or W): the first time start aiming, the second time call them to the piece.
-func _whistle_word() -> void:
-	if aiming:
-		whistle(Vector2.INF)
-	else:
-		start_aim()
-
-
-func start_aim() -> bool:
-	if aiming or not can_whistle():
-		return false
+	if place.is_finite() and place.distance_to(isl.goal) < 2.2:
+		place = Vector2.INF
+	_order(Live.Do.CALL, place)
 	_ensure_rings()
-	aiming = true
-	hud.aiming = true
-	_aim.pulse = not less_motion
-	_aim.hide_ring()
+	_called.put(place if place.is_finite() else isl.goal)
+	_called_t = -1.0 if place.is_finite() else 0.0
 	return true
 
 
-func stop_aim() -> void:
-	aiming = false
-	if hud:
-		hud.aiming = false
+## Hold the whole herd still, or let it go. Still, it gives the wind nothing to catch, the stalker nothing to see, and it floats on a swell.
+func hold(on: bool) -> void:
+	if on == held or (on and not can_lead()):
+		return
+	held = on
+	hud.held = on
+	if can_lead():
+		_order(Live.Do.DOWN if on else Live.Do.UP)
+	Sfx.play("sfx_press" if on else "sfx_pull", 0.8 if on else 1.2, -12.0)
+
+
+func _order(what: int, to := Vector2.INF) -> void:
+	live.add(int(run.tick_f) + _lead * run.speed_mult, what, to)
+	_quiet = 0.0
+	if not _whistle.pending():
+		_send()
+
+
+## Have the run worked out again with every order given so far.
+func _send() -> void:
+	if _sent < live.orders.size():
+		_whistle.start(isl, build.species(tuning), tuning, live, int(live.orders[_sent].t))
+
+
+func _whistle_poll() -> void:
+	if not _whistle.pending() or not _whistle.ready():
+		return
+	var new_rec := _whistle.take()
+	if new_rec == null:
+		return
+	if int(run.tick_f) < _whistle.from and not run.done:
+		rec = new_rec
+		_sent = _whistle.count
+		run.swap_record(new_rec)
+	elif not run.done:
+		# too late: this computer needs longer, so the orders that are still on their way move on, and the next ones look further ahead
+		_lead = mini(_lead + 2, 12)
+		var at := int(run.tick_f) + _lead * run.speed_mult
+		for k in range(_sent, live.orders.size()):
+			live.orders[k]["t"] = maxi(int(live.orders[k].t), at)
+	_send()
+
+
+func _stop_leading() -> void:
+	_whistle.cancel()
+	held = false
+	hud.held = false
+	hud.show_hold = false
 	if _aim and is_instance_valid(_aim):
 		_aim.hide_ring()
 
@@ -838,6 +869,7 @@ func _ensure_rings() -> void:
 				r.queue_free()
 		_aim = AimRing.new()
 		_aim.name = "AimRing"
+		_aim.radius = 0.6
 		add_child(_aim)
 		_aim.setup(view)
 		_called = AimRing.new()
@@ -852,16 +884,28 @@ func _clear_called() -> void:
 		_called.hide_ring()
 
 
-## While aiming: the ring follows the cursor over the land, and aiming ends by itself when the whistle can no longer be used.
-func _aim_step(dt: float) -> void:
-	if not can_whistle():
-		stop_aim()
-		return
+## The small ring follows the cursor over the land. The big one lies where they were called until the first of them has been there.
+func _lead_step(dt: float) -> void:
+	_quiet += dt
+	hud.show_hold = can_lead()
+	if held and not can_lead():
+		held = false
+		hud.held = false
 	_aim.update(dt)
-	if hud.hover.kind != "":
-		_aim.follow(Vector2.INF)
-	else:
-		_aim.follow(_pick_at(hud.mouse_at()))
+	_aim.follow(Vector2.INF if not can_lead() or hud.hover.kind != "" else _pick_at(hud.mouse_at()))
+	_called.update(dt, true)
+	if _called.visible:
+		if _called_t < 0.0:
+			for p in run.living_positions():
+				if p.distance_to(_called.at) < 1.2:
+					_called_t = 0.0
+					break
+		else:
+			_called_t += dt
+			if _called_t > 0.9:
+				_called.hide_ring()
+	if _quiet > 1.5 and _why_id < 0 and _why_rec != rec and not run.done:
+		_start_why()                         # they stopped giving orders for a moment: work out what kills this herd now
 
 
 func _pick_at(screen: Vector2) -> Vector2:
@@ -869,39 +913,11 @@ func _pick_at(screen: Vector2) -> Vector2:
 	return view.pick(cam.project_ray_origin(screen), cam.project_ray_normal(screen))
 
 
-func _whistle_launch() -> void:
-	var now := int(run.tick_f)
-	var at := mini(now + _whistle_lead * run.speed_mult, rec.ticks - 4)
-	_whistle.start(isl, build.species(tuning), tuning, rec.target, at, _whistle.place)
-
-
-func _whistle_poll() -> void:
-	if not _whistle.pending() or not _whistle.ready():
-		return
-	var place := _whistle.place
-	var at := _whistle.at
-	var new_rec := _whistle.take()
-	if new_rec == null:
-		return
-	if int(run.tick_f) < at and not run.done:
-		rec = new_rec
-		run.swap_record(new_rec)
-		ensure_why()
-		_start_why()
-	elif int(run.tick_f) + 3 * run.speed_mult < rec.ticks - 4 and not run.done:
-		# too late: this computer needs longer, so aim twice as far ahead. The same lead again could miss for the whole run
-		_whistle.place = place
-		_whistle_lead *= 2
-		_whistle_launch()
-
-
 func _unhandled_input(ev: InputEvent) -> void:
-	if state == S.RUN and aiming and ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+	if state == S.RUN and ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
 		var p := _pick_at(ev.position)
 		if p.is_finite():
 			whistle(p)
-		else:
-			stop_aim()                       # a click off the island: the whistle is kept
 
 
 # ------------------------------------------------------------------------------------------------ the table
@@ -1093,6 +1109,7 @@ func _free_ending() -> void:
 # ------------------------------------------------------------------------------------------------ settings
 
 func _open_settings() -> void:
+	hold(false)
 	settings.show_title = state != S.TITLE
 	settings.show_table = can_go_to_table()
 	settings.open()
@@ -1124,15 +1141,16 @@ func _on_leave_answer(_leave: bool) -> void:
 
 
 func _unhandled_key_input(ev: InputEvent) -> void:
+	if held and ev is InputEventKey and not ev.pressed and ev.keycode == KEY_SPACE:
+		hold(false)
+		return
 	if not (ev is InputEventKey) or not ev.pressed or ev.echo:
 		return
 	if settings.is_open or (table and table.seed_line_open()):
 		return
 	match ev.keycode:
 		KEY_ESCAPE:
-			if aiming:
-				stop_aim()                   # Esc ends aiming first; settings open on the next press
-			elif state == S.RESULT and run.near:
+			if state == S.RESULT and run.near:
 				_on_link()                   # and it steps back from those that got home
 			else:
 				_open_settings()
@@ -1141,7 +1159,9 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 			match state:
 				S.CREATE: do_release()
 				S.RUN:
-					if ev.keycode != KEY_SPACE:
+					if ev.keycode == KEY_SPACE:
+						hold(true)
+					else:
 						skip_run()
 				S.RESULT:
 					if manual_time or Time.get_ticks_msec() - _result_ms >= RESULT_KEYS_MS:
@@ -1156,7 +1176,7 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 		KEY_W:
 			if state == S.RUN:
-				_whistle_word()
+				whistle(Vector2.INF)
 		KEY_M:
 			settings.set_value("less_motion", not less_motion)
 		KEY_N:
@@ -1167,31 +1187,47 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 # ------------------------------------------------------------------------------------------------ the explanation, on a worker
 
 func _start_why() -> void:
-	_prev_why = why
+	_drop_why()
 	_why_box = [null]
+	_why_rec = rec
 	var starter := int(Campaign.at(island_index).starter)
 	_why_id = WorkerThreadPool.add_task(_why_job.bind(isl, rec, tuning, starter, _why_box), false, "why")
-	why = null
+
+
+## An explanation that is still being made is of no use any more.
+func _drop_why() -> void:
+	if _why_id >= 0:
+		WorkerThreadPool.wait_for_task_completion(_why_id)
+		_why_id = -1
+		_why_rec = null
 
 
 func _why_job(i: Island, r: RunRecord, t: Tuning, starter: int, box: Array) -> void:
 	box[0] = Explain.make(i, r, t, starter)
 
 
-## Blocks until the explanation is ready (usually it long is).
+## The explanation of the run as it went. Blocks until it is ready (usually it long is).
 func ensure_why() -> Explain:
+	if rec == null:
+		return why
+	if _why_id < 0 and _why_rec != rec:
+		_start_why()
 	if _why_id >= 0:
 		WorkerThreadPool.wait_for_task_completion(_why_id)
 		_why_id = -1
 		why = _why_box[0]
+		if _why_rec != rec:
+			return ensure_why()
 	return why
 
 
-## For the dying animals: the new explanation if it is ready, the one before it if a new one is still being made.
+## For the dying animals: the newest explanation there is. It never waits: a run being played must not stutter.
 func peek_why() -> Explain:
-	if _why_id >= 0 and not WorkerThreadPool.is_task_completed(_why_id) and _prev_why != null:
-		return _prev_why
-	return ensure_why()
+	if _why_id >= 0 and WorkerThreadPool.is_task_completed(_why_id):
+		WorkerThreadPool.wait_for_task_completion(_why_id)
+		_why_id = -1
+		why = _why_box[0]
+	return why
 
 
 # ------------------------------------------------------------------------------------------------ time
@@ -1217,10 +1253,8 @@ func step(dt: float) -> void:
 	if state == S.RUN:
 		run.advance(dt)
 		_whistle_poll()
-		if aiming:
-			_aim_step(dt)
-		if _called and is_instance_valid(_called):
-			_called.update(dt, true)
+		if state == S.RUN:
+			_lead_step(dt)
 	if natives and is_instance_valid(natives) and state in [S.CREATE, S.RUN, S.RESULT]:
 		natives.update(dt, run.living_positions() if state == S.RUN else PackedVector2Array(), view.wind_strength)
 	if state in [S.CREATE, S.RUN, S.RESULT]:
