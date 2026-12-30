@@ -1099,22 +1099,43 @@ func _ears() -> void:
 				o.stalks.append({"u": float(p.u), "b": [b], "pts": [at, at + way * ln], "stiff": 0.8, "ear": true, "side": sg})
 				continue
 			var curve: Vector3 = Vector3(sg * 0.05, 0, 0.10) * float(p.b) * 2.0
-			if form == 2: curve = Vector3(sg * 0.55, -2.1, -0.15)
-			if form == 1: curve = Vector3(sg * 0.35, 0.25, 0)
-			var pts: Array[Vector3] = []
-			for t: float in [-0.08, 0.10, 0.25, 0.42, 0.6, 0.78, 0.92, 1.0]: pts.append(at + way * ln * t + curve * ln * t * t)
-			var shape: Array = [[0.040, 0.050, 0.060, 0.062, 0.052, 0.033, 0.014, 0.002], [0.045, 0.062, 0.078, 0.074, 0.055, 0.032, 0.012, 0.002], [0.036, 0.042, 0.050, 0.060, 0.068, 0.064, 0.044, 0.006]][form]
-			_sweep(pts, _scaled(shape, fat), Color(0, 0, 0, 0), hold, 10, flat, 2.1, 0.0)
-			var front := way.cross(flat).normalized()
-			if front.z > 0.0: front = -front
-			var inn: Array[Vector3] = []
-			var ir: Array[float] = []
-			for k in range(1, 7):
-				var t: float = [-0.08, 0.10, 0.25, 0.42, 0.6, 0.78, 0.92, 1.0][k]
-				inn.append(pts[k] + front * float(shape[k]) * fat * 0.62)
-				ir.append(float(shape[k]) * fat * (0.52 if k > 1 and k < 6 else 0.12))
-			_sweep(inn, ir, Color(0, 0, 0.30, 0), hold, 8, flat, 2.3, 0.0)
+			if form == 2: curve = Vector3(sg * 0.30, -1.35, -0.10)
+			if form == 1: curve = Vector3(sg * 0.35, 0.10, 0)
+			_lobe(at - way * ln * 0.07, way, Vector3(-sg * 0.15, 0, -1), ln, float([0.40, 0.56, 0.42][form]) * ln * (0.6 + 0.4 * p.t), 0.030 * fat, curve, form, hold[0])
 			o.stalks.append({"u": float(p.u), "b": [b], "pts": [at, at + way * ln], "stiff": 0.75 if form != 2 else 0.45, "ear": true, "side": sg})
+
+
+## A cupped lobe with a fat round rim, as if a thumb had been pressed into a ball of clay: an ear.
+func _lobe(at: Vector3, way: Vector3, face: Vector3, ln: float, half: float, fat: float, curve: Vector3, form: int, hold: Array) -> void:
+	const SIDES := 24
+	const R: Array[float] = [0.001, 0.34, 0.62, 0.75, 0.87, 0.96, 1.0, 0.95, 0.72, 0.38, 0.001]          # from the middle of the cup over the rim to the middle of the back
+	const H: Array[float] = [-0.35, -0.30, -0.10, 0.62, 1.0, 0.68, 0.0, -0.72, -1.25, -1.55, -1.65]
+	var first := _v.size()
+	for k in R.size():
+		for a in SIDES:
+			var g := TAU * a / SIDES
+			var t := 0.5 + 0.5 * cos(g)                    # where this spoke meets the outline: 0 at the root, 1 at the tip
+			var w := absf(sin(g)) * [1.18 - 0.42 * t, 1.12 - 0.30 * t, 0.72 + 0.46 * t][form] as float
+			var x := 0.5 + (t - 0.5) * R[k]
+			var tan := (way + curve * 2.0 * x).normalized()
+			var front := (face - tan * face.dot(tan)).normalized()
+			var across := tan.cross(front)
+			var y := signf(sin(g)) * w * R[k]
+			_v.append(at + way * ln * x + curve * ln * x * x + across * y * half + front * (H[k] * fat + 0.22 * half * y * y))
+			_n.append(Vector3.ZERO)
+			_c.append(Color(0, 0, 0.30 * (1.0 - smoothstep(0.60, 0.80, R[k])) if k < 5 else 0.0, 0))
+			_h.append(0.0)
+			_b.append_array([hold[0], hold[1], 0, 0])
+			_w.append_array([1.0 - hold[2], hold[2], 0.0, 0.0])
+	for k in R.size() - 1:
+		for a in SIDES:
+			var q := first + k * SIDES + a
+			var w := first + k * SIDES + (a + 1) % SIDES
+			for tri: Array in [[q, w, q + SIDES], [w, w + SIDES, q + SIDES]]:
+				_i.append_array(tri)
+				var n := (_v[tri[1]] - _v[tri[0]]).cross(_v[tri[2]] - _v[tri[0]])
+				for i: int in tri: _n[i] += n
+	for i in range(first, _v.size()): _n[i] = _n[i].normalized()
 
 
 ## A flat dark spot: a nostril, an ear hole.

@@ -31,8 +31,11 @@ func _ready() -> void:
 	cam.near = 0.05
 	cam.fov = 28.0
 	st.key.directional_shadow_max_distance = 24.0
+	var plans: Array[int] = []
+	for a in OS.get_cmdline_user_args(): plans.append(int(a))
+	if plans.is_empty(): plans = [0, 1, 2, 3, 5, 6, 7, 8]
 	for set_no in 2:
-		for plan in 6:
+		for plan in plans:
 			var text := "f%d_%d" % [plan, set_no]
 			var looks := Looks.roll(text)
 			var mats := FleshBody.materials(looks)

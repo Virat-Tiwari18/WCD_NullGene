@@ -25,19 +25,23 @@ const FORMS: Array = [
 	["dome", "bands", "saddle"], ["fan", "paddle", "wing"], ["sail", "leaf"], ["thorn", "knob", "plate"], ["bob", "leaf"],
 	["leaf", "bat", "floppy", "trumpet"], ["button", "pig", "trunk"], ["bubbles", "chimneys"],
 ]
-const PLAN_NAMES: Array[String] = ["climber", "stack", "flyer", "hunter", "brute", "blob"]
+const PLAN_NAMES: Array[String] = ["climber", "stack", "flyer", "hunter", "brute", "blob", "row", "fold", "suitcase"]
+const ROLLS: Array[int] = [0, 1, 2, 3, 5, 6, 7, 8]      # the brute is out: it looked borrowed
 
 
 static func roll(text: String, p_plan := -1) -> Design:
 	var r := Island.stream(text, "design")
 	var d := Design.new()
-	d.plan = r.randi_range(0, 5) if p_plan < 0 else p_plan
+	d.plan = ROLLS[r.randi_range(0, ROLLS.size() - 1)] if p_plan < 0 else p_plan
 	match d.plan:
 		0: d.target = [Vector4(0.02, 0.60, 0.17, 0.95), Vector4(0.10, 0.32, 0.23, 0.95), Vector4(0.13, 0.0, 0.24, 0.92), Vector4(0.08, -0.32, 0.24, 0.95), Vector4(0.18, -0.60, 0.15, 1.0), Vector4(0.27, -0.84, 0.20, 1.15)]
 		1: d.target = [Vector4(-0.30, 0.06, 0.32, 1.0), Vector4(-0.05, 0.03, 0.37, 1.0), Vector4(0.24, 0.0, 0.31, 1.0), Vector4(0.52, -0.03, 0.23, 1.0), Vector4(0.76, -0.07, 0.20, 1.0)]
 		2: d.target = [Vector4(-0.02, 0.46, 0.17, 1.0), Vector4(0.02, 0.20, 0.24, 1.0), Vector4(0.12, -0.08, 0.23, 1.0), Vector4(0.36, -0.24, 0.14, 1.0), Vector4(0.62, -0.28, 0.12, 1.0), Vector4(0.80, -0.42, 0.18, 1.05)]
 		3: d.target = [Vector4(-0.04, 0.60, 0.19, 1.05), Vector4(0.02, 0.28, 0.27, 1.05), Vector4(0.02, -0.06, 0.26, 1.05), Vector4(0.24, -0.26, 0.24, 1.1), Vector4(0.54, -0.34, 0.20, 1.1), Vector4(0.74, -0.50, 0.24, 1.2)]
 		4: d.target = [Vector4(-0.10, 0.44, 0.22, 1.1), Vector4(0.06, 0.20, 0.31, 1.15), Vector4(0.20, -0.12, 0.37, 1.2), Vector4(0.22, -0.44, 0.27, 1.1), Vector4(0.14, -0.72, 0.24, 1.15)]
+		6: d.target = [Vector4(0.0, 1.02, 0.16, 1.0), Vector4(0.03, 0.72, 0.21, 1.0), Vector4(0.04, 0.38, 0.22, 1.0), Vector4(0.04, 0.02, 0.22, 1.0), Vector4(0.03, -0.34, 0.22, 1.0), Vector4(0.05, -0.68, 0.21, 1.0), Vector4(0.10, -1.0, 0.21, 1.15)]
+		7: d.target = [Vector4(0.10, 0.70, 0.17, 1.05), Vector4(0.50, 0.62, 0.17, 1.0), Vector4(0.86, 0.32, 0.17, 1.0), Vector4(0.92, -0.06, 0.18, 1.0), Vector4(0.70, -0.42, 0.18, 1.05), Vector4(0.40, -0.60, 0.22, 1.1)]
+		8: d.target = [Vector4(0.02, 0.36, 0.13, 1.0), Vector4(0.06, 0.14, 0.18, 1.0), Vector4(0.18, -0.12, 0.21, 1.05), Vector4(0.30, -0.42, 0.28, 1.1), Vector4(0.30, -0.74, 0.29, 1.15)]
 		_: d.target = [Vector4(-0.04, 0.24, 0.32, 1.05), Vector4(0.03, 0.05, 0.44, 1.1), Vector4(0.08, -0.16, 0.42, 1.15)]
 	var squash := r.randf_range(0.9, 1.12)
 	for i in d.target.size():
@@ -110,27 +114,37 @@ func sprout(f: int, text: String) -> void:
 	var form := r.randi_range(0, (FORMS[f] as Array).size() - 1)
 	match f:
 		Kin.EYES:
-			if upright and r.randf() < 0.7:
+			if plan == 6:
+				parts.append(part(f, form, 0.97, local_dir(0.97, Vector3(0.5, 0.7, -0.72)), Side.PAIR, 1.0, 1.05))
+				for k in 5: parts.append(part(f, 0, 0.76 - 0.14 * k, Vector3(0, 1, 0), Side.MIDDLE, 1.0, 0.72))
+			elif upright and r.randf() < 0.7:
 				for k in 3: parts.append(part(f, form, [0.95, 0.72, 0.45][k], local_dir([0.95, 0.72, 0.45][k], Vector3([0.45, 0.75, 0.55][k], 0.15, [-0.9, -0.7, -0.85][k])), Side.PAIR, 1.0, [0.95, 0.62, 0.78][k]))
 			else:
 				parts.append(part(f, form, 0.97, local_dir(0.97, Vector3(r.randf_range(0.42, 0.62), r.randf_range(0.55, 0.8), -0.72)), Side.PAIR, 1.0, r.randf_range(0.85, 1.25)))
 				if r.randf() < 0.22: parts.append(part(f, form, 0.95, local_dir(0.95, Vector3(0, 0.95, -0.4)), Side.MIDDLE, 1.0, r.randf_range(0.7, 1.0)))
 		Kin.MOUTH:
-			parts.append(part(f, 3 if plan == 5 else form, 1.0, local_dir(1.0, Vector3(0, -0.22, -1.0)), Side.MIDDLE, r.randf_range(0.8, 1.25), r.randf_range(0.85, 1.2)))
+			parts.append(part(f, 3 if plan == 5 else (0 if plan == 8 else form), 1.0, local_dir(1.0, Vector3(0, -0.22, -1.0)), Side.MIDDLE, r.randf_range(0.8, 1.25), r.randf_range(0.85, 1.2) * (1.35 if plan == 8 else 1.0)))
 		Kin.LEGS:
 			match plan:
 				1:
 					for k in 2: parts.append(part(f, form, 0.06, Vector3(0.75, [0.55, -0.7][k], 0.45), Side.PAIR, 1.0, 1.0, 0.6))
 					parts.append(part(f, form, 0.04, Vector3(0, 0.9, 0.5), Side.MIDDLE, 1.0, 1.0, 0.6))
+				6:
+					for k in 4: parts.append(part(f, form, 0.84 - 0.25 * k, Vector3(0.75, -0.65, 0.0), Side.PAIR, 0.62, 0.95, -0.5 if k < 2 else 0.6))
+				7:
+					parts.append(part(f, form, 0.80, local_dir(0.80, Vector3(0.95, 0.1, 0.1)), Side.PAIR, 1.9, 1.15, -0.4))
+					parts.append(part(f, form, 0.05, local_dir(0.05, Vector3(0.9, -0.3, 0.1)), Side.PAIR, 1.2, 1.2, 0.8))
+				8: parts.append(part(f, form, 0.30, Vector3(0.75, -0.6, 0.1), Side.PAIR, 1.75, 0.8, -0.9))
 				2, 5: parts.append(part(f, form, 0.32 if plan == 2 else 0.35, Vector3(0.75, -0.6, 0.1), Side.PAIR, 1.15 if plan == 2 else 0.85, 1.1, -0.8))
 				_:
 					parts.append(part(f, form, 0.66 if plan == 0 else 0.55, Vector3(0.75, -0.62, 0.0), Side.PAIR, 1.05, 1.0 if plan != 4 else 0.9, -0.5))
 					parts.append(part(f, form, 0.12, Vector3(0.75, -0.62, 0.1), Side.PAIR, 1.0 if plan != 4 else 0.75, 1.1, 0.8))
 					if r.randf() < 0.18: parts.append(part(f, form, 0.38, Vector3(0.8, -0.6, 0.0), Side.PAIR, 0.9, 0.9, 0.2))
 		Kin.ARMS:
-			parts.append(part(f, form, [0.8, 0.55, 0.52, 0.72, 0.72, 0.6][plan], local_dir([0.8, 0.55, 0.52, 0.72, 0.72, 0.6][plan], Vector3(0.95, -0.1, -0.3)), Side.PAIR, 1.45 if plan == 4 else 1.0, 1.5 if plan == 4 else 1.0, 0.3))
+			var au: float = [0.8, 0.55, 0.52, 0.72, 0.72, 0.6, 0.9, 0.62, 0.45][plan]
+			parts.append(part(f, form, au, local_dir(au, Vector3(0.95, -0.1, -0.3)), Side.PAIR, 1.45 if plan == 4 else 1.0, 1.5 if plan == 4 else 1.0, 0.3))
 		Kin.TAIL:
-			parts.append(part(f, form, 0.0, Vector3(0, 0.25 if not upright else 0.8, 1.0), Side.MIDDLE, r.randf_range(0.8, 1.3), r.randf_range(0.85, 1.15), r.randf_range(-0.2, 1.0)))
+			parts.append(part(f, form, 0.0, Vector3(0, 0.25 if not upright else 0.8, 1.0) if plan != 7 else Vector3(0, 1.0, 0.15), Side.MIDDLE, r.randf_range(0.8, 1.3), r.randf_range(0.85, 1.15), r.randf_range(-0.2, 1.0)))
 		Kin.SHELL:
 			parts.append(part(f, form, 0.42, Vector3(0, 1, 0), Side.MIDDLE, r.randf_range(0.9, 1.15), 1.0))
 		Kin.FINS:
@@ -221,7 +235,7 @@ static func from_dict(d: Dictionary) -> Design:
 	if out.spine.size() < MIN_NODES: return null
 	out.target = _nodes(d.get("target", null))
 	out.moulded = bool(d.get("moulded", false))
-	out.plan = clampi(int(d.get("plan", 0)), 0, 5)
+	out.plan = clampi(int(d.get("plan", 0)), 0, PLAN_NAMES.size() - 1)
 	var p: Variant = d.get("parts", [])
 	if p is Array:
 		for q: Variant in p:
