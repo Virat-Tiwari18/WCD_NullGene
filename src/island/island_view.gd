@@ -81,7 +81,8 @@ func build(p_isl: Island) -> void:
 	_build_contact()
 	_build_bog()
 	_build_props()
-	_build_food()
+	if isl.barrier < 0:          # the leader version draws its own bushes (WildView)
+		_build_food()
 	_build_nest_goal()
 	_build_wind()
 	if isl.watcher:
@@ -963,6 +964,8 @@ func _build_props() -> void:
 			var sc := r.randf_range(1.5, 2.3) * (1.0 if mi == 0 else 0.7)
 			if kind == "pad":
 				sc = r.randf_range(1.4, 2.2)
+			if isl.barrier >= 0:          # seen from close behind a small animal
+				sc *= 0.42
 			var b := Basis(Vector3.UP, r.randf() * TAU).scaled(Vector3(sc, sc * r.randf_range(0.9, 1.25), sc))
 			tf[kind].append(Transform3D(b, Vector3(p.x, y, p.y)))
 			cf[kind].append(Color(r.randf(), 0, clampf(isl.gale[n] * 1.2, 0.0, 1.0), 0))
@@ -1011,14 +1014,15 @@ func _build_food() -> void:
 
 func _build_nest_goal() -> void:
 	var r := Island.stream(isl.seed_text, "nestgoal")
-	var nest := MeshInstance3D.new()
-	nest.name = "Nest"
-	nest.mesh = _mesh("nest_bowl", _stand_in(1.2, 0.5))
-	nest.position = Vector3(isl.nest.x, BLANK_Y, isl.nest.y)
-	nest.rotation.y = r.randf() * TAU
-	nest.scale = Vector3(1.35, 1.35, 1.35)
-	nest.material_override = _prop_mat(Color(0.80, 0.60, 0.44), Color(0.92, 0.80, 0.66), 0.0, false, 0.76, 0.05)
-	add_child(nest)
+	if isl.barrier < 0:          # the leader version builds its nests to the size of the pack (WildView)
+		var nest := MeshInstance3D.new()
+		nest.name = "Nest"
+		nest.mesh = _mesh("nest_bowl", _stand_in(1.2, 0.5))
+		nest.position = Vector3(isl.nest.x, BLANK_Y, isl.nest.y)
+		nest.rotation.y = r.randf() * TAU
+		nest.scale = Vector3(1.35, 1.35, 1.35)
+		nest.material_override = _prop_mat(Color(0.80, 0.60, 0.44), Color(0.92, 0.80, 0.66), 0.0, false, 0.76, 0.05)
+		add_child(nest)
 
 	# the goal: a big woven nest, the missing part in it as an egg (it stands on the flat ground like the old piece did)
 	var goal := GoalView.make(goal_gene, goal_looks)
@@ -1109,7 +1113,7 @@ static func dashed_loop(pts: Array[Vector2], fine := 1.0) -> ArrayMesh:
 
 func _build_wind() -> void:
 	# only where the island has a wind dial: a gale knoll alone does not draw wind
-	if isl.wind <= 0.0:
+	if isl.wind <= 0.0 or isl.barrier >= 0:          # the leader version draws its own streaks
 		return
 	var cells: Array[Vector3] = []
 	for j in Island.NZ:

@@ -1,0 +1,1279 @@
+class_name WildView
+extends Node3D
+## Draws one island of the leader version: the land, the animals, the food and nests, the barrier, the weather and the hour.
+## It decides nothing. setup() once, then every frame take() the sim's events and step() it.
+
+signal ready_to_play                       # island built and all bodies baked
+
+const SHADERS := "res://src/wild/shaders/"
+const EGG_HIGH := 0.30                     # metres
+const BERRIES := 4
+const CRUMBS := 48
+const PUFFS := 14
+const NIGHT_PAPER := Color("#3d3a52")
+const INK := Color("#2b2622")
+const DASH := 0.040                        # metres of a dash and of the gap after it
+const GAP := 0.028
+## IslandView's six old parts for the egg of the far nest, by the family of thirteen; the others get the pebble
+const EGG_PART := {Kin.EYES: 0, Kin.LEGS: 1, Kin.SHELL: 2, Kin.FINS: 3, Kin.SPIKES: 4, Kin.FEELERS: 5}
+
+var less_motion := false
+var goal_override := -99                   # set before setup() to say what lies in the far egg (-1 none)
+var body_usec := 0                         # what all the animals' step() took last frame
+
+var sim: WildSim
+var studio: Studio
+var land: IslandView
+var bank := FleshBank.new()
+var barrier: BarrierView
+
+var _recs := {}                            # beast id -> Rec
+var _role_mats := {}                       # "role:mats" -> Array[ShaderMaterial]
+var _ready_said := false
+var _time := 0.0
+var _frame := 0
+var _splats: Splats
+var _bird: BirdView
+var _bird_at := Vector2.ZERO
+# food
+var _berry_mm: Array[MultiMesh] = []       # per food kind
+var _berry_mat: Array[ShaderMaterial] = []
+var _berry_slot := PackedInt32Array()      # per spot: its number among the spots of its kind
+var _berry_s := PackedFloat32Array()       # per spot and berry: how swollen
+var _berry_base: Array[Transform3D] = []
+# things, meat, nests, eggs, finds
+var _things: Array[Node3D] = []
+var _meats := {}                           # key -> Node3D
+var _meat_mesh: ArrayMesh
+var _meat_mat: ShaderMaterial
+var _rings: Array[Node3D] = []             # per site: the dish and the dashed ring
+var _ring_line: Array[Node3D] = []
+var _walls := {}                           # site (-1 the home nest) -> {node, t, p}
+var _nest_mesh: ArrayMesh
+var _nest_mat: ShaderMaterial
+var _eggs := {}                            # key -> {node, mat, up, down, t}
+var _shells: Array[Dictionary] = []
+var _finds: Array[FindView] = []
+# small things that move
+var _crumbs: MultiMesh
+var _crumb_list: Array[Dictionary] = []
+var _puffs: MultiMesh
+var _echo: MeshInstance3D
+var _echo_mat: ShaderMaterial
+var _echo_t := 99.0
+# hour and seeing
+var _dark := 0.0
+var _heat := 0.0
+var _heat_pass: ShaderMaterial
+var _pale_pass: ShaderMaterial
+var _faint_pass: ShaderMaterial
+var _base_table := {}
+var _seen_at := Vector2.INF
+var _seen_next := 0.0
+var _win := -1.0
+# the dashed part
+var _dash_mesh := ImmediateMesh.new()
+var _dash_node: MeshInstance3D
+var _dash_mats: Array[ShaderMaterial] = []
+var _ghost: Kin
+var _ghost_for := ""
+
+
+## One animal as the view holds it.
+class Rec:
+	var id := 0
+	var body: FleshBody
+	var kin: Kin
+	var role := 0
+	var key := ""
+	var pos := Vector2.ZERO
+	var scale := 1.0
+	var tint := Color.WHITE
+	var acc := 0.0
+	var dead := -1.0
+	var carried := false
+	var hop := -1.0
+	var speak_in := -1.0
+	var hurt := -1.0
+	var dark := -1.0
+	var mats: Array[ShaderMaterial] = []
+
+
+# ------------------------------------------------------------------ setting up
+
+func setup(p_sim: WildSim, p_studio: Studio) -> void:
+	sim = p_sim
+	studio = p_studio
+	land = IslandView.new()
+	land.goal_gene = goal_override if goal_override != -99 else int(EGG_PART.get(sim.isl.barrier, -2))
+	land.goal_looks = sim.kins[sim.kins.size() - 1].looks
+	land.calm_motion = less_motion
+	add_child(land)
+	land.build(sim.isl)
+	barrier = BarrierView.new()
+	barrier.less_motion = less_motion
+	add_child(barrier)
+	barrier.setup(sim, land)
+	_splats = Splats.new()
+	add_child(_splats)
+	_splats.setup(ground_at)
+	_heat_pass = _shader_mat("heat")
+	_heat_pass.render_priority = 5
+	_pale_pass = _shader_mat("pale")
+	_pale_pass.render_priority = 4
+	_faint_pass = _shader_mat("pale")
+	_faint_pass.render_priority = 4
+	_faint_pass.set_shader_parameter("strength", 0.45)
+	_build_bushes()
+	_build_things()
+	_build_sites()
+	_build_finds()
+	_build_small()
+	_bird = BirdView.new()
+	add_child(_bird)
+	_bird.setup(land, less_motion)
+	_hour_setup()
+	if sim.leader:
+		land.reveal(sim.leader.pos, maxf(sim.leader.kin.sight * 1.4, 6.0))
+		_seen_at = sim.leader.pos
+	for b in sim.beasts: bank.want(b.kin)
+	bank.want(sim.hunter)
+	bank.want(sim.grazer)
+
+
+func _exit_tree() -> void:
+	bank.drain()
+	_hour_restore()
+
+
+func _process(_dt: float) -> void:
+	if _ready_said or sim == null: return
+	for b in sim.beasts:
+		if b.alive() and not bank.ready(b.kin): return
+	_ready_said = true
+	ready_to_play.emit()
+
+
+func _shader_mat(name: String) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load(SHADERS + name + ".gdshader")
+	return m
+
+
+func _clay_mat(base: Color, second: Color, rough := 0.7) -> ShaderMaterial:
+	var m := land.make_prop_mat(base, second, rough)
+	m.set_shader_parameter("pop", true)
+	return m
+
+
+func _mm(mesh: Mesh, count: int, mat: Material, colours := false, shadows := true) -> MultiMesh:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = colours
+	mm.use_custom_data = not colours
+	mm.mesh = mesh
+	mm.instance_count = count
+	for i in count:
+		mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ZERO), Vector3.ZERO))
+		if colours: mm.set_instance_color(i, Color(1, 1, 1, 0))
+		else: mm.set_instance_custom_data(i, Color(randf(), 0, 0, 0))
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	mi.material_override = mat
+	mi.custom_aabb = AABB(Vector3(-28, -5, -22), Vector3(56, 18, 44))
+	if not shadows: mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	return mm
+
+
+func _part(mesh: Mesh, mat: Material, parent: Node3D = null) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = mat
+	(parent if parent else self).add_child(mi)
+	return mi
+
+
+# ------------------------------------------------------------------ what the others ask
+
+func ground_at(p: Vector2) -> float:
+	return land.ground(p)
+
+
+func _ground_xz(x: float, z: float) -> float:
+	return land.ground(Vector2(x, z))
+
+
+func body_of(id: int) -> FleshBody:
+	var r: Rec = _recs.get(id)
+	return r.body if r else null
+
+
+func leader_body() -> FleshBody:
+	return body_of(sim.leader.id) if sim.leader else null
+
+
+## An animal of a rival species, the nearest to the leader, for the short look after a brood.
+func glimpse_target(role: int) -> Node3D:
+	var best: Node3D = null
+	var bd := 1e9
+	for r: Rec in _recs.values():
+		if r.role != role or r.dead >= 0.0 or r.body == null: continue
+		var d := r.pos.distance_to(sim.leader.pos) if sim.leader else 0.0
+		if d < bd:
+			bd = d
+			best = r.body
+	return best
+
+
+# ------------------------------------------------------------------ events
+
+func take(events: Array) -> void:
+	barrier.take(events)
+	for e: Array in events:
+		match int(e[0]):
+			WildSim.Ev.CALL:
+				for r: Rec in _recs.values():
+					if r.role == WildSim.Role.PACK and r.id != int(e[1]): r.speak_in = randf_range(0.15, 0.6)
+				_speak(int(e[1]), 0.4)
+			WildSim.Ev.ROAR: _speak(int(e[1]), 0.8)
+			WildSim.Ev.BORN:
+				var r := _rec_of(int(e[1]))
+				if r: r.hop = 0.0
+			WildSim.Ev.ATE:
+				_speak(int(e[1]), 0.12)
+				_crumbs_from(e[2], int(e[3]), int(e[1]))
+			WildSim.Ev.POUNCE:
+				var r := _rec_of(int(e[1]))
+				if r and r.body and r.scale > 0.0: r.body.bite()
+			WildSim.Ev.LAND:
+				var b := body_of(int(e[1]))
+				if b: b.poke(-clampf(float(e[2]) * 0.55, 0.6, 3.0))
+			WildSim.Ev.JUMP:
+				var b := body_of(int(e[1]))
+				if b: b.poke(2.0)
+			WildSim.Ev.TOOK:
+				if e[2]:
+					var r := _rec_of(int(e[1]))
+					if r: r.carried = true
+			WildSim.Ev.DIED: _dies(int(e[1]), str(e[2]))
+			WildSim.Ev.NEST: _nest_rises(e[1])
+			WildSim.Ev.EGGS:
+				for q in sim.eggs: bank.want(q.kin)
+			WildSim.Ev.FIND:
+				for f in _finds:
+					if is_instance_valid(f) and Vector2(f.position.x, f.position.z).distance_to(e[1]) < 0.3: f.take(less_motion)
+			WildSim.Ev.ECHO:
+				_echo_t = 0.0
+				if sim.leader: _echo.position = Vector3(sim.leader.pos.x, 0, sim.leader.pos.y)
+			WildSim.Ev.WIN: _win = 0.0
+
+
+func _rec_of(id: int) -> Rec:
+	var r: Rec = _recs.get(id)
+	if r: return r
+	var b := sim.get_beast(id)
+	if b == null or not b.alive(): return null
+	return _new_rec(b)
+
+
+func _speak(id: int, time: float) -> void:
+	var b := body_of(id)
+	if b: b.speak(time)
+
+
+func _dies(id: int, how: String) -> void:
+	var r: Rec = _recs.get(id)
+	if r == null: return
+	if how == "bird" and r.carried: return
+	r.dead = 0.0
+
+
+# ------------------------------------------------------------------ every frame
+
+func step(dt: float) -> void:
+	if sim == null or dt <= 0.0: return
+	_time += dt
+	_frame += 1
+	_hour(dt)
+	_see(dt)
+	var t0 := Time.get_ticks_usec()
+	_animals(dt)
+	body_usec = Time.get_ticks_usec() - t0
+	_bushes(dt)
+	_stuff(dt)
+	_nests_step(dt)
+	_eggs_step(dt)
+	_small(dt)
+	_weather(dt)
+	_dashed(dt)
+	_splats.step(dt)
+	if _win >= 0.0:
+		_win += dt
+		var goal := land.get_node_or_null("Goal") as GoalView
+		if goal: goal.hatch(clampf(_win / 3.0, 0.0, 1.0))
+
+
+func _see(dt: float) -> void:
+	if sim.leader == null or not sim.leader.alive(): return
+	var p := sim.leader.pos
+	if not _seen_at.is_finite() or _seen_at.distance_to(p) > 0.4:
+		_seen_at = p
+		land.reveal(p, sim.leader.kin.sight)
+	_seen_next -= dt
+	if _seen_next <= 0.0:
+		_seen_next = 0.5
+		for b in sim.beasts:
+			if b.role == WildSim.Role.PACK and b.alive() and b != sim.leader and b.pos.distance_to(p) > 1.5: land.reveal(b.pos, b.kin.sight * 0.6)
+
+
+# ------------------------------------------------------------------ animals
+
+func _new_rec(b: WildSim.Beast) -> Rec:
+	var r := Rec.new()
+	r.id = b.id
+	r.kin = b.kin
+	r.role = b.role
+	r.pos = b.pos
+	var rnd := RandomNumberGenerator.new()
+	rnd.seed = int(b.seed * 1000.0) + b.id
+	r.scale = rnd.randf_range(0.94, 1.06)
+	var v := rnd.randf_range(0.93, 1.05)
+	r.tint = Color(v * rnd.randf_range(0.97, 1.03), v, v * rnd.randf_range(0.97, 1.03))
+	_recs[b.id] = r
+	bank.want(b.kin)
+	return r
+
+
+func _mats_for(kin: Kin, role: int) -> Array[ShaderMaterial]:
+	var base := bank.mats(kin)
+	var key := "%d:%d" % [role, base[0].get_instance_id()]
+	if not _role_mats.has(key):
+		var out: Array[ShaderMaterial] = [base[0].duplicate(), base[1].duplicate()]
+		if role == WildSim.Role.HUNTER: out[1] = _shader_mat("eye_night")
+		_role_mats[key] = out
+	return _role_mats[key]
+
+
+func _dress(r: Rec) -> void:
+	r.key = FleshBank.key_of(r.kin)
+	r.mats = _mats_for(r.kin, r.role)
+	var fresh := r.body == null
+	if fresh:
+		r.body = FleshBody.new()
+		add_child(r.body)
+		r.body.ground = _ground_xz
+		r.body.less_motion = less_motion
+	r.body.setup(bank.flesh(r.kin), r.mats)
+	r.body.mi.set_instance_shader_parameter("tint", r.tint)
+	r.hurt = -1.0
+	r.dark = -1.0
+	r.acc = 0.0
+
+
+func _animals(dt: float) -> void:
+	var cam := studio.rig.camera
+	var seen := {}
+	for b in sim.beasts:
+		seen[b.id] = true
+		if not _recs.has(b.id):
+			if not b.alive(): continue
+			_new_rec(b)
+		var r: Rec = _recs[b.id]
+		if r.kin != b.kin or (_frame + b.id) % 30 == 0:
+			r.kin = b.kin
+			if r.body and r.key != FleshBank.key_of(r.kin):
+				bank.want(r.kin)
+				if bank.ready(r.kin): _dress(r)
+		if r.body == null:
+			if not bank.ready(b.kin): continue
+			_dress(r)
+		if r.dead < 0.0 and not r.carried: _animate(r, b, dt, cam)
+	for id: int in _recs.keys():
+		var r: Rec = _recs[id]
+		if r.carried: _hang(r, dt)
+		elif r.dead >= 0.0: _melt(r, dt)
+		elif not seen.has(id): _drop(r)
+
+
+func _animate(r: Rec, b: WildSim.Beast, dt: float, cam: Camera3D) -> void:
+	var body := r.body
+	var leader := b == sim.leader
+	if r.pos.distance_squared_to(b.pos) > 4.0:
+		r.pos = b.pos
+		body.snap_feet()
+	r.pos = b.pos if leader else r.pos.lerp(b.pos, 1.0 - exp(-12.0 * dt))
+	if r.speak_in >= 0.0:
+		r.speak_in -= dt
+		if r.speak_in < 0.0: body.speak(0.35)
+	# how often it is worth moving it
+	var y := ground_at(r.pos)
+	var at := Vector3(r.pos.x, y, r.pos.y)
+	var far := cam.global_position.distance_to(at)
+	var every := 1
+	if not leader:
+		if not cam.is_position_in_frustum(at + Vector3(0, 0.3, 0)) and far > 2.0: every = 6
+		elif far > 16.0: every = 4
+		elif far > (2.6 if sim.beasts.size() > 14 else 9.0): every = 2          # a crowd: only the near ones move every frame
+	r.acc += dt
+	if every > 1 and (_frame + b.id) % every != 0: return
+	var step_dt := minf(r.acc, 0.1)
+	r.acc = 0.0
+
+	var deep: float = sim.isl.bog[sim.isl.node_at(r.pos.x, r.pos.y)]
+	var swims := deep > 0.12 and not b.up and b.kin.step(Kin.FINS) >= 1
+	var air := b.air
+	if r.hop >= 0.0:
+		r.hop += step_dt
+		air += sin(PI * clampf(r.hop / 0.55, 0.0, 1.0)) * 0.30
+		if r.hop > 0.55:
+			r.hop = -1.0
+			body.poke(-2.0)
+	body.size = WildSim.S * b.size * r.scale
+	body.at = at - Vector3(0, b.sink * 0.35, 0)
+	body.air = air
+	body.yaw = b.yaw
+	body.vel = b.vel
+	body.crouch = b.crouch
+	body.swim = move_toward(body.swim, 1.0 if swims else 0.0, step_dt * 3.0)
+	body.glide = 1.0 if b.glide else 0.0
+	body.chew = 1.0 if b.do == WildSim.Do.EAT else 0.0
+	var old := b.do == WildSim.Do.OLD
+	body.asleep = move_toward(body.asleep, 1.0 if old else 0.0, step_dt * 1.5)
+	body.scared = 0.0 if old else b.fear
+	body.angry = 1.0 if b.role == WildSim.Role.HUNTER and b.mind == WildSim.Mind.RUSH else 0.0
+	body.pant = clampf(1.0 - b.breath, 0.0, 1.0) if b.breath < 0.45 or b.winded else 0.0
+	body.hold = 1.0 if b.hold >= 0 else 0.0
+	body.look = Vector3.INF if old else _look(r, b, cam)
+	body.step(step_dt)
+	var hurt := snappedf(b.hurt, 0.05)
+	if hurt != r.hurt:
+		r.hurt = hurt
+		body.mi.set_instance_shader_parameter("hurt", hurt)
+	var dim := 0.35 if old else (0.45 if b.hidden > 0.0 else 0.0)
+	if dim != r.dark:
+		r.dark = dim
+		body.mi.set_instance_shader_parameter("dark", dim)
+
+
+func _head(id: int) -> Vector3:
+	var b := body_of(id)
+	return b.head_at() if b and b.flesh else Vector3.INF
+
+
+func _look(r: Rec, b: WildSim.Beast, cam: Camera3D) -> Vector3:
+	match r.role:
+		WildSim.Role.HUNTER:
+			return _head(b.prey) if b.prey >= 0 and (b.mind == WildSim.Mind.STALK or b.mind == WildSim.Mind.RUSH) else Vector3.INF
+		WildSim.Role.GRAZER:
+			for q in sim.beasts:
+				if q.role != WildSim.Role.GRAZER and q.alive() and q.pos.distance_to(b.pos) < 3.5: return _head(q.id)
+			return Vector3.INF
+	if b == sim.leader:
+		var near: WildSim.Beast = null
+		var d := 2.2
+		for q in sim.beasts:
+			if q.role == WildSim.Role.PACK or not q.alive(): continue
+			var dd := q.pos.distance_to(b.pos)
+			if dd < d:
+				d = dd
+				near = q
+		if near: return _head(near.id)
+		var fwd := -cam.global_basis.z
+		return r.body.head_at() + Vector3(fwd.x, fwd.y * 0.6, fwd.z).normalized() * 3.0
+	for q in sim.beasts:
+		if q.role == WildSim.Role.HUNTER and q.alive() and q.pos.distance_to(b.pos) < 5.0: return _head(q.id)
+	return _head(sim.leader.id) if sim.leader else Vector3.INF
+
+
+## Death: it goes limp, then its clay runs into a flat drop and is gone.
+func _melt(r: Rec, dt: float) -> void:
+	r.dead += dt
+	var body := r.body
+	if body == null:
+		_recs.erase(r.id)
+		return
+	var was := r.dead - dt
+	body.limp = clampf(r.dead / 0.5, 0.0, 1.0)
+	body.vel = Vector2.ZERO
+	body.look = Vector3.INF
+	body.air = maxf(body.air - dt, 0.0)
+	body.step(dt)
+	if was < 0.45 and r.dead >= 0.45:
+		_splats.add(r.pos, FleshBody.vivid(r.kin.looks.base), 0.34 * r.scale * body.size / WildSim.S)
+	if r.dead > 0.45:
+		body.size = WildSim.S * r.scale * maxf(1.0 - (r.dead - 0.45) / 0.35, 0.01)
+		body.step(0.001)
+	if r.dead > 0.8: _drop(r)
+
+
+func _hang(r: Rec, dt: float) -> void:
+	if r.body == null or int(sim.bird.state) != 3:
+		_drop(r)
+		return
+	var hold := _bird.claws()
+	r.body.at = hold.origin
+	r.body.ground = Callable()
+	r.body.air = 0.0
+	r.body.limp = 0.3
+	r.body.scared = 1.0
+	r.body.step(dt)
+
+
+func _drop(r: Rec) -> void:
+	if r.body: r.body.queue_free()
+	_recs.erase(r.id)
+
+
+# ------------------------------------------------------------------ bushes and berries
+
+func _leaves(kind: int) -> ArrayMesh:
+	var clay := BirdView.Clay.new()
+	var light := Color(1, 0, 0)
+	if kind == 0:
+		for i in 7:
+			var a := TAU * i / 6.0
+			var out := 0.20 if i < 6 else 0.0
+			var p := Vector3(cos(a) * out * 0.9, 0.07 if i < 6 else 0.16, sin(a) * out * 0.9)
+			clay.ball(p, 0.13 if i < 6 else 0.15, Color(0.35 * float(i % 3), 0, 0), Vector2.ZERO, 2)
+		for i in 5:
+			var a := TAU * (i + 0.5) / 5.0
+			clay.sausage([Vector3(cos(a) * 0.25, 0.10, sin(a) * 0.25), Vector3(cos(a) * 0.40, 0.17, sin(a) * 0.40), Vector3(cos(a) * 0.50, 0.11, sin(a) * 0.50)], [0.035, 0.070, 0.015], Vector2(1.0, 0.35), light, light)
+	elif kind == 1:
+		clay.sausage([Vector3(0.0, -0.04, 0.0), Vector3(0.05, 0.22, 0.0), Vector3(0.02, 0.42, 0.04), Vector3(-0.05, 0.54, 0.02)], [0.060, 0.048, 0.040, 0.046], Vector2.ONE, Color(0.25, 0.2, 0), Color(0.25, 0.2, 0))
+		for i in 4:
+			var a := TAU * i / 4.0 + 0.4
+			var h := 0.10 + 0.10 * (i % 3)
+			clay.sausage([Vector3(0.03, h, 0.0), Vector3(cos(a) * 0.16, h + 0.08, sin(a) * 0.16), Vector3(cos(a) * 0.30, h + 0.02, sin(a) * 0.30)], [0.025, 0.070, 0.012], Vector2(1.0, 0.35), light, light)
+		clay.ball(Vector3(-0.05, 0.55, 0.02), 0.075, light, Vector2.ZERO, 2)
+	else:
+		for i in 6:
+			var a := TAU * i / 6.0
+			clay.sausage([Vector3(cos(a) * 0.08, 0.02, sin(a) * 0.08), Vector3(cos(a) * 0.30, 0.07, sin(a) * 0.30), Vector3(cos(a) * 0.46, 0.015, sin(a) * 0.46)], [0.030, 0.085, 0.014], Vector2(1.0, 0.25), light, Color(0, 0, 0))
+	return clay.mesh()
+
+
+func _nut() -> ArrayMesh:
+	var clay := BirdView.Clay.new()
+	clay.ball(Vector3(0, 0.0, 0), 0.085, Color(0, 0, 0), Vector2.ZERO, 2)
+	clay.ball(Vector3(0, 0.055, 0), 0.062, Color(1, 0, 0), Vector2.ZERO, 2)
+	clay.sausage([Vector3(0, 0.10, 0), Vector3(0.02, 0.15, 0)], [0.022, 0.012], Vector2.ONE, Color(1, 0, 0), Color(1, 0, 0))
+	return clay.mesh()
+
+
+func _berry_at(kind: int, k: int, turn: float) -> Vector3:
+	var a := turn + TAU * k / BERRIES
+	match kind:
+		0: return Vector3(cos(a) * 0.27, 0.19 + 0.05 * (k % 2), sin(a) * 0.27)
+		1: return Vector3(-0.05 + cos(a) * 0.09, 0.49 + 0.05 * (k % 2), 0.02 + sin(a) * 0.09)
+	return Vector3(cos(a) * 0.24, 0.025, sin(a) * 0.24)
+
+
+func _build_bushes() -> void:
+	var fallback := SphereMesh.new()
+	fallback.radius = 0.13
+	fallback.height = 0.26
+	var n := sim.isl.food.size()
+	var count := [0, 0, 0]
+	_berry_slot.resize(n)
+	for i in n:
+		var kind := sim.isl.food_kind[i]
+		_berry_slot[i] = count[kind]
+		count[kind] += 1
+	var leaf_mats: Array[ShaderMaterial] = [
+		_clay_mat(Color(0.28, 0.55, 0.30), Color(0.56, 0.74, 0.30)),
+		_clay_mat(Color(0.30, 0.52, 0.24), Color(0.60, 0.72, 0.28)),
+		_clay_mat(Color(0.52, 0.56, 0.22), Color(0.74, 0.66, 0.28))]
+	_berry_mat = [
+		_clay_mat(Color(0.90, 0.24, 0.32), Color(0.46, 0.62, 0.26), 0.42),
+		_clay_mat(Color(0.58, 0.20, 0.62), Color(0.46, 0.62, 0.26), 0.42),
+		_clay_mat(Color(0.63, 0.40, 0.21), Color(0.33, 0.19, 0.12), 0.55)]
+	var meshes: Array[Mesh] = [land.load_mesh("berry", fallback), land.load_mesh("berry", fallback), _nut()]
+	var leaves: Array[MultiMesh] = []
+	_berry_mm.clear()
+	for kind in 3:
+		leaves.append(_mm(_leaves(kind), maxi(count[kind], 1), leaf_mats[kind]))
+		_berry_mm.append(_mm(meshes[kind], maxi(count[kind], 1) * BERRIES, _berry_mat[kind]))
+	_berry_s.resize(n * BERRIES)
+	_berry_base.resize(n * BERRIES)
+	for i in n:
+		var kind := sim.isl.food_kind[i]
+		var p := sim.isl.food[i]
+		var y := land.real_ground(p)
+		var turn := i * 1.7
+		leaves[kind].set_instance_transform(_berry_slot[i], Transform3D(Basis(Vector3.UP, turn).scaled(Vector3.ONE * 0.92), Vector3(p.x, y - 0.01, p.y)))
+		for k in BERRIES:
+			var sc := 0.66 if kind < 2 else 1.05
+			var at := Vector3(p.x, y, p.y) + _berry_at(kind, k, turn + 0.6)
+			_berry_base[i * BERRIES + k] = Transform3D(Basis(Vector3.UP, i + k * 2.0).scaled(Vector3.ONE * sc), at)
+			_berry_s[i * BERRIES + k] = -1.0
+
+
+func _bushes(dt: float) -> void:
+	for i in sim.isl.food.size():
+		var left := sim.food_left[i]
+		for k in BERRIES:
+			var j := i * BERRIES + k
+			var want := 1.0 if k < left else 0.0
+			var s := _berry_s[j]
+			if s == want: continue
+			# eaten ones pop off at once, new ones swell back
+			s = want if s < 0.0 or want == 0.0 else move_toward(s, want, dt * 0.8)
+			_berry_s[j] = s
+			var t := _berry_base[j]
+			t.basis = t.basis.scaled(Vector3.ONE * s)
+			_berry_mm[sim.isl.food_kind[i]].set_instance_transform(_berry_slot[i] * BERRIES + k, t)
+
+
+func _crumbs_from(from: Vector2, kind: int, id: int) -> void:
+	var colour: Color = [Color(0.90, 0.24, 0.32), Color(0.58, 0.20, 0.62), Color(0.63, 0.40, 0.21), Color(0.92, 0.62, 0.58)][clampi(kind, 0, 3)]
+	var high: float = [0.3, 0.6, 0.08, 0.1][clampi(kind, 0, 3)]
+	for k in 5:
+		if _crumb_list.size() >= CRUMBS: _crumb_list.pop_front()
+		var a := randf() * TAU
+		_crumb_list.append({"from": Vector3(from.x + cos(a) * 0.15, ground_at(from) + high, from.y + sin(a) * 0.15), "id": id, "t": -0.05 * k, "colour": colour, "up": randf_range(0.15, 0.35)})
+
+
+# ------------------------------------------------------------------ things and meat
+
+func _build_things() -> void:
+	var stone := BirdView.Clay.new()
+	stone.ball(Vector3.ZERO, 0.075, Color(0, 0, 0), Vector2.ZERO, 2)
+	stone.ball(Vector3(0.04, 0.02, 0.01), 0.048, Color(1, 0, 0), Vector2.ZERO, 2)
+	var stick := BirdView.Clay.new()
+	stick.sausage([Vector3(-0.17, 0.0, 0.0), Vector3(-0.02, 0.01, 0.02), Vector3(0.17, 0.0, -0.01)], [0.034, 0.028, 0.022], Vector2.ONE, Color(0, 0, 0), Color(1, 0, 0))
+	stick.sausage([Vector3(0.0, 0.01, 0.01), Vector3(0.07, 0.03, 0.09)], [0.022, 0.014])
+	var meshes: Array[ArrayMesh] = [stone.mesh(), stick.mesh()]
+	var mats: Array[ShaderMaterial] = [_clay_mat(Color(0.60, 0.57, 0.55), Color(0.76, 0.72, 0.66)), _clay_mat(Color(0.55, 0.34, 0.20), Color(0.80, 0.60, 0.40))]
+	for q in sim.things:
+		var k := int(q.kind) % 2
+		var mi := _part(meshes[k], mats[k])
+		_things.append(mi)
+	var meat := BirdView.Clay.new()
+	meat.ball(Vector3(-0.02, 0.09, 0), 0.115, Color(0, 0, 0), Vector2.ZERO, 3)
+	meat.ball(Vector3(0.06, 0.08, 0), 0.08, Color(0, 0, 0), Vector2.ZERO, 2)
+	meat.sausage([Vector3(0.08, 0.08, 0), Vector3(0.24, 0.07, 0)], [0.030, 0.026], Vector2.ONE, Color(1, 0, 0), Color(1, 0, 0))
+	for s: float in [-1.0, 1.0]:
+		meat.ball(Vector3(0.25, 0.07, s * 0.028), 0.038, Color(1, 0, 0), Vector2.ZERO, 2)
+	_meat_mesh = meat.mesh()
+	_meat_mat = _clay_mat(Color(0.95, 0.67, 0.62), Color(0.97, 0.93, 0.83), 0.55)
+
+
+func _stuff(dt: float) -> void:
+	for i in _things.size():
+		var q := sim.things[i]
+		var n := _things[i]
+		var by := int(q.by)
+		var p: Vector2 = q.p
+		var at := Vector3(p.x, ground_at(p) + float(q.z) + 0.03, p.y)
+		if by >= 0:
+			var b := body_of(by)
+			if b and b.flesh:
+				at = b.mouth_at() + Vector3(0, -0.06, 0)
+				n.rotation = Vector3(0, b.yaw, 0)
+		elif by <= -2: n.rotate(Vector3(0.7, 0.7, 0.0).normalized(), dt * 12.0)
+		n.position = at
+	var keep := {}
+	for m in sim.meats:
+		var p: Vector2 = m.p
+		var key := str(p)
+		keep[key] = true
+		if not _meats.has(key):
+			var mi := _part(_meat_mesh, _meat_mat)
+			mi.position = Vector3(p.x, ground_at(p), p.y)
+			mi.rotation.y = p.x * 9.0
+			_meats[key] = mi
+		var node: Node3D = _meats[key]
+		node.position.y = ground_at(p)
+		node.scale = Vector3.ONE * lerpf(0.45, 1.0, clampf(float(m.left) / 4.0, 0.0, 1.0))
+	for key: String in _meats.keys():
+		if keep.has(key): continue
+		(_meats[key] as Node3D).queue_free()
+		_meats.erase(key)
+	for f in _finds:
+		if not is_instance_valid(f): continue
+		var p := Vector2(f.position.x, f.position.z)
+		f.position.y = ground_at(p)
+		f.visible = land.revealed(p) > 0.6
+		if f.visible: f.update(dt, less_motion)
+
+
+func _build_finds() -> void:
+	for f in sim.finds:
+		if f.taken: continue
+		var v := FindView.make(int(f.kind), sim.kins[sim.kins.size() - 1].looks)
+		add_child(v)
+		v.position = Vector3((f.p as Vector2).x, 0, (f.p as Vector2).y)
+		v.scale = Vector3.ONE * 0.7
+		_finds.append(v)
+
+
+# ------------------------------------------------------------------ places for nests
+
+## A dashed circle draped on the ground round `at`, ink over paper.
+func _dashed_circle(at: Vector2, radius: float) -> ArrayMesh:
+	var v := PackedVector3Array()
+	var c := PackedColorArray()
+	var y0 := land.real_ground(at)
+	const DASHES := 18
+	for pass_k in 2:
+		var half := 0.044 if pass_k == 0 else 0.020
+		var colour := Color(0.97, 0.94, 0.86, 0.75) if pass_k == 0 else Color(INK, 1.0)
+		for d in DASHES:
+			for s in 5:
+				var quad: Array[Vector3] = []
+				for q in 2:
+					var a := TAU * (d + 0.6 * (s + q) / 5.0) / DASHES
+					for side: float in [-1.0, 1.0]:
+						var p := at + Vector2.from_angle(a) * (radius + side * half)
+						quad.append(Vector3(p.x - at.x, land.real_ground(p) - y0 + 0.02 + 0.004 * pass_k, p.y - at.y))
+				for k: int in [0, 1, 2, 2, 1, 3]:
+					v.append(quad[k])
+					c.append(colour)
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = v
+	arrays[Mesh.ARRAY_COLOR] = c
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+
+func _build_sites() -> void:
+	var dish := BirdView.Clay.new()
+	var path: Array = []
+	var radii: Array = []
+	for i in 29:
+		var a := TAU * i / 28.0
+		path.append(Vector3(cos(a) * 0.46, -0.015, sin(a) * 0.46))
+		radii.append(0.055)
+	dish.sausage(path, radii, Vector2(1.0, 0.7))
+	var mesh := dish.mesh()
+	var mat := _clay_mat(Color(0.80, 0.62, 0.45), Color(0.92, 0.80, 0.66), 0.78)
+	var ink := _shader_mat("ring")
+	ink.render_priority = 1
+	_nest_mesh = _woven()
+	_nest_mat = _clay_mat(Color(0.72, 0.50, 0.34), Color(0.93, 0.78, 0.55), 0.76)
+	_nest_node(sim.isl.nest, -1, 0.6)
+	for i in sim.isl.sites.size():
+		var p := sim.isl.sites[i]
+		var node := Node3D.new()
+		node.position = Vector3(p.x, land.real_ground(p), p.y)
+		add_child(node)
+		_part(mesh, mat, node)
+		var line := _part(_dashed_circle(p, 0.72), ink, node)
+		line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_rings.append(node)
+		_ring_line.append(line)
+
+
+## A low woven ring of clay rolls, as wide as the young need.
+static func _woven() -> ArrayMesh:
+	var r := RandomNumberGenerator.new()
+	r.seed = 11
+	var clay := BirdView.Clay.new()
+	for roll in 9:
+		var level := roll % 3
+		var rad := 0.60 - 0.035 * level
+		var from := r.randf() * TAU
+		var path: Array = []
+		var thick: Array = []
+		for i in 13:
+			var a := from + 3.9 * i / 12.0
+			var out := rad + 0.035 * sin(a * 3.0 + roll)
+			path.append(Vector3(cos(a) * out, 0.025 + 0.055 * level + 0.02 * sin(a * 2.0 + roll * 1.3), sin(a) * out))
+			thick.append(0.050 if i > 0 and i < 12 else 0.030)
+		var tone := Color(float(roll % 4) / 3.0, 0, 0)
+		clay.sausage(path, thick, Vector2.ONE, tone, tone)
+	return clay.mesh()
+
+
+func _nest_node(p: Vector2, key: int, built: float) -> void:
+	var mi := _part(_nest_mesh, _nest_mat)
+	mi.position = Vector3(p.x, land.real_ground(p), p.y)
+	mi.scale = Vector3(1.0, maxf(built / 0.6, 0.01), 1.0)
+	_walls[key] = {"node": mi, "t": built, "p": p}
+
+
+func _nest_rises(at: Vector2) -> void:
+	for i in sim.isl.sites.size():
+		if sim.isl.sites[i] == at and not _walls.has(i): _nest_node(at, i, 0.0)
+
+
+func _nests_step(dt: float) -> void:
+	for n in sim.nests:
+		var site := int(n.site)
+		if site >= 0 and not _walls.has(site): _nest_rises(sim.isl.sites[site])
+	for i in _rings.size():
+		var p := sim.isl.sites[i]
+		_rings[i].visible = land.revealed(p) > 0.6
+		_rings[i].position.y = ground_at(p)
+		_ring_line[i].visible = not _walls.has(i)
+	for i: int in _walls:
+		var w: Dictionary = _walls[i]
+		var node: Node3D = w.node
+		w.t = minf(float(w.t) + dt, 0.6)
+		var u := float(w.t) / 0.6
+		var up := 1.0 - pow(1.0 - u, 3.0) + 0.15 * sin(PI * u)
+		node.scale = Vector3(1.0, maxf(up, 0.01), 1.0)
+		node.position.y = ground_at(w.p)
+
+
+# ------------------------------------------------------------------ eggs
+
+func _egg_node(kin: Kin, p: Vector2) -> Dictionary:
+	var looks := kin.looks
+	var cream := Color(0.98, 0.93, 0.82)
+	var mat := GoalView.egg_material(FleshBody.vivid(looks.second).darkened(0.1), FleshBody.vivid(looks.base).darkened(0.25))
+	mat.set_shader_parameter("shell_c", FleshBody.vivid(looks.base).lerp(cream, 0.45))
+	mat.set_shader_parameter("inner_c", FleshBody.vivid(looks.base).lerp(cream, 0.15))
+	mat.set_shader_parameter("cell", 0.34)
+	var node := Node3D.new()
+	node.position = Vector3(p.x, ground_at(p), p.y)
+	node.rotation.y = p.x * 13.0
+	add_child(node)
+	var halves: Array[MeshInstance3D] = []
+	for top in 2:
+		var half := _part(GoalView.egg_half(top == 1), mat, node)
+		half.scale = Vector3.ONE * (EGG_HIGH / GoalView.EGG_H)
+		halves.append(half)
+	return {"node": node, "mat": mat, "down": halves[0], "up": halves[1], "t": 0.0, "p": p}
+
+
+func _eggs_step(dt: float) -> void:
+	var keep := {}
+	for q in sim.eggs:
+		var p: Vector2 = q.p
+		var key := str(p)
+		keep[key] = true
+		if not _eggs.has(key): _eggs[key] = _egg_node(q.kin, p)
+		var e: Dictionary = _eggs[key]
+		var node: Node3D = e.node
+		var soon := 1.0 - clampf(float(q.t) / 3.0, 0.0, 1.0)
+		e.t = float(e.t) + dt * lerpf(4.0, 22.0, soon)
+		var tip := sin(float(e.t)) * (0.05 + 0.30 * soon) * (0.4 if less_motion else 1.0)
+		node.position.y = ground_at(p) + absf(tip) * 0.03
+		node.rotation.z = tip
+		(e.mat as ShaderMaterial).set_shader_parameter("crack", clampf((0.9 - float(q.t)) / 0.8, 0.0, 1.0))
+	for key: String in _eggs.keys():
+		if keep.has(key): continue
+		var e: Dictionary = _eggs[key]
+		_eggs.erase(key)
+		e.t = 0.0
+		(e.mat as ShaderMaterial).set_shader_parameter("crack", 1.0)
+		_shells.append(e)
+	# the two halves fall aside, lie there and go
+	for i in range(_shells.size() - 1, -1, -1):
+		var e := _shells[i]
+		e.t = float(e.t) + dt
+		var t := float(e.t)
+		var u := clampf(t / 0.4, 0.0, 1.0)
+		var node: Node3D = e.node
+		node.rotation.z = 0.0
+		node.position.y = ground_at(e.p)
+		var s := EGG_HIGH / GoalView.EGG_H
+		var fade := 1.0 - clampf((t - 3.0) / 0.5, 0.0, 1.0)
+		var up: MeshInstance3D = e.up
+		var down: MeshInstance3D = e.down
+		var hop := sin(PI * u) * 0.12
+		up.transform = Transform3D(Basis(Vector3.BACK, -2.0 * u).scaled(Vector3.ONE * s * maxf(fade, 0.01)), Vector3(0.24 * u, hop + 0.11 * u, 0))
+		down.transform = Transform3D(Basis(Vector3.BACK, 0.9 * u).scaled(Vector3.ONE * s * maxf(fade, 0.01)), Vector3(-0.17 * u, 0.02 * u, 0))
+		if t > 3.5:
+			node.queue_free()
+			_shells.remove_at(i)
+
+
+# ------------------------------------------------------------------ crumbs, smell, echo
+
+func _build_small() -> void:
+	var ball := BirdView.Clay.new()
+	ball.ball(Vector3.ZERO, 1.0, Color(1, 1, 1), Vector2.ZERO, 1)
+	var mesh := ball.mesh()
+	_crumbs = _mm(mesh, CRUMBS, _shader_mat("splat"), true, false)
+	_puffs = _mm(mesh, PUFFS, _shader_mat("ring"), true, false)
+	var sheet := PlaneMesh.new()
+	sheet.size = Vector2(28.0, 28.0)
+	sheet.subdivide_width = 90
+	sheet.subdivide_depth = 90
+	_echo_mat = land.make_ground_mat("gaze")
+	_echo_mat.shader = load(SHADERS + "echo.gdshader")
+	_echo = _part(sheet, _echo_mat)
+	_echo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_echo.custom_aabb = AABB(Vector3(-15, -4, -15), Vector3(30, 14, 30))
+	_echo.visible = false
+	_dash_node = MeshInstance3D.new()
+	_dash_node.mesh = _dash_mesh
+	_dash_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_dash_node)
+	for k in 2:
+		var m := _shader_mat("ink")
+		m.render_priority = 2 + k
+		_dash_mats.append(m)
+
+
+func _small(dt: float) -> void:
+	for i in CRUMBS:
+		var colour := Color(1, 1, 1, 0)
+		var at := Transform3D(Basis().scaled(Vector3.ZERO), Vector3.ZERO)
+		if i < _crumb_list.size():
+			var c := _crumb_list[i]
+			c.t = float(c.t) + dt
+			var u := clampf(float(c.t) / 0.38, 0.0, 1.0)
+			var b := body_of(int(c.id))
+			if b and b.flesh and u < 1.0 and float(c.t) > 0.0:
+				var p: Vector3 = (c.from as Vector3).lerp(b.mouth_at(), u) + Vector3(0, sin(PI * u) * float(c.up), 0)
+				at = Transform3D(Basis().scaled(Vector3.ONE * (0.025 - 0.010 * u)), p)
+				colour = c.colour
+		_crumbs.set_instance_transform(i, at)
+		_crumbs.set_instance_color(i, colour)
+	while not _crumb_list.is_empty() and float(_crumb_list[0].t) > 0.4: _crumb_list.pop_front()
+
+	var to := sim.scent()
+	for i in PUFFS:
+		if not to.is_finite():
+			_puffs.set_instance_color(i, Color(1, 1, 1, 0))
+			continue
+		var from := sim.leader.pos
+		var way := (to - from).normalized()
+		var f := fposmod(float(i) / PUFFS + _time * 0.18, 1.0)
+		var d := 0.35 + 2.5 * f
+		var p := from + way * d + way.orthogonal() * sin(d * 5.0 - _time * 3.0) * 0.14 * (0.4 if less_motion else 1.0)
+		var s := 0.030 + 0.022 * sin(PI * f)
+		_puffs.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(s, s * 0.6, s)), Vector3(p.x, ground_at(p) + 0.06, p.y)))
+		_puffs.set_instance_color(i, Color(0.98, 0.90, 0.55, 0.85 * sin(PI * f)))
+
+	_echo_t += dt
+	_echo.visible = _echo_t < 1.5
+	if _echo.visible:
+		_echo_mat.set_shader_parameter("radius", _echo_t * 9.5)
+		_echo_mat.set_shader_parameter("strength", (1.0 - _echo_t / 1.5) * (0.5 if less_motion else 0.9))
+
+
+# ------------------------------------------------------------------ wind and the bird
+
+func _weather(dt: float) -> void:
+	var warn := 0.0
+	if sim.beat.kind == "gust" and float(sim.beat.t) < 0.0:
+		warn = 1.0 - clampf(-float(sim.beat.t) / maxf(float(sim.beat.warn), 0.1), 0.0, 1.0)
+	var storm := 0.75 if sim.isl.barrier == Kin.SPIKES else 0.0
+	land.set_wind(maxf(maxf(sim.gust, warn * 0.35), storm * 0.6))
+	var l := sim.leader
+	var centre := Vector3(l.pos.x, 0, l.pos.y) if l else Vector3.ZERO
+	barrier.step(dt, centre, l.kin.step(Kin.EYES) if l else 0, l.kin.step(Kin.FEELERS) if l else 0, sim.gust, warn)
+	land.set_gaze(sim.gaze, sim.gaze_on >= 0)
+	_bird_step(dt)
+
+
+## The sim's bird: 1 its shadow slides, 2 it dives, 3 it leaves, with somebody or not. The whole bird is drawn at half size about the strike point.
+func _bird_step(dt: float) -> void:
+	var state := int(sim.bird.state)
+	var t := float(sim.bird.t)
+	var carries := false
+	for r: Rec in _recs.values():
+		if r.carried: carries = true
+	var show_state := BirdView.State.AWAY
+	var k := 0.0
+	match state:
+		1:
+			show_state = BirdView.State.CIRCLE
+			_bird_at = sim.bird.p
+		2:
+			show_state = BirdView.State.DIVE
+			k = t / 0.62
+		3:
+			show_state = BirdView.State.CARRY if carries else BirdView.State.STUCK
+			k = t / 1.6
+	var dir := float(sim.bird.dir)
+	var heading := atan2(-cos(dir), -sin(dir))
+	var pivot := Vector3(_bird_at.x, ground_at(_bird_at), _bird_at.y)
+	_bird.scale = Vector3.ONE * 0.5
+	_bird.position = pivot * 0.5
+	_bird.show_at(dt, _bird_at, heading, show_state, k)
+	var shadow: ShaderMaterial = _bird.get("_shadow_mat")
+	if shadow:
+		var cur: PackedFloat32Array = _bird.get("_cur")
+		shadow.set_shader_parameter("radius", cur[BirdView.SR] * 0.30)
+		shadow.set_shader_parameter("reach", 0.66)
+
+
+# ------------------------------------------------------------------ day, night and heat
+
+func _hour_setup() -> void:
+	var m := studio.table.material_override as ShaderMaterial
+	_base_table = {"gain": m.get_shader_parameter("gain"), "paper": m.get_shader_parameter("paper")}
+	var env := studio.env
+	env.fog_enabled = true
+	env.fog_mode = Environment.FOG_MODE_DEPTH
+	env.fog_depth_begin = 14.0
+	env.fog_depth_end = 44.0
+	env.fog_density = 0.9
+	env.fog_sky_affect = 0.0
+	studio.key.directional_shadow_max_distance = 40.0
+	_hour(10.0)
+
+
+func _hour_restore() -> void:
+	if studio == null or not is_instance_valid(studio.table): return
+	var env := studio.env
+	env.fog_enabled = false
+	env.background_color = Studio.PAPER_IN
+	env.background_energy_multiplier = Studio.PAPER_BOOST
+	env.ambient_light_color = Color(0.93, 0.90, 0.86)
+	env.ambient_light_energy = 0.62
+	studio.key.light_color = Color(1.0, 0.96, 0.90)
+	studio.key.light_energy = 1.25
+	var m := studio.table.material_override as ShaderMaterial
+	for k: String in _base_table: m.set_shader_parameter(k, _base_table[k])
+
+
+func _hour(dt: float) -> void:
+	var was_heat := _heat
+	_heat = move_toward(_heat, 1.0 if sim.heat > 0.0 else 0.0, dt * 3.0)
+	_dark = move_toward(_dark, sim.dark, dt * 0.6) if dt < 5.0 else sim.dark
+	var env := studio.env
+	var low := smoothstep(0.0, 0.42, _dark)
+	var night := smoothstep(0.55, 1.0, _dark)
+	var key := Color(1.0, 0.96, 0.90).lerp(Color(1.0, 0.60, 0.30), low).lerp(Color(0.46, 0.58, 1.0), night)
+	var power := lerpf(lerpf(1.25, 1.15, low), 0.33, night)
+	var ambient := Color(0.93, 0.90, 0.86).lerp(Color(0.95, 0.70, 0.62), low).lerp(Color(0.45, 0.50, 0.85), night)
+	var amount := lerpf(lerpf(0.62, 0.55, low), 0.46, night)
+	var paper := Studio.PAPER_IN.lerp(Color(0.95, 0.66, 0.48), low * (1.0 - night)).lerp(NIGHT_PAPER, night)
+	var boost := lerpf(Studio.PAPER_BOOST, 1.15, smoothstep(0.2, 1.0, _dark))
+	key = key.lerp(Color(0.25, 0.35, 0.95), _heat)
+	power = lerpf(power, 0.22, _heat)
+	ambient = ambient.lerp(Color(0.16, 0.24, 0.75), _heat)
+	amount = lerpf(amount, 0.55, _heat)
+	paper = paper.lerp(Color(0.07, 0.10, 0.28), _heat)
+	boost = lerpf(boost, 1.0, _heat)
+	studio.key.light_color = key
+	studio.key.light_energy = power
+	env.ambient_light_color = ambient
+	env.ambient_light_energy = amount
+	env.background_color = paper
+	env.background_energy_multiplier = boost
+	env.fog_light_color = paper
+	env.fog_light_energy = boost
+	var m := studio.table.material_override as ShaderMaterial
+	m.set_shader_parameter("paper", paper)
+	m.set_shader_parameter("gain", boost)
+	# what shows through hills: warmth burns, the echo and the nose draw pale outlines
+	var echo := sim.echo > 0.0
+	var smells := sim.leader != null and sim.leader.kin.has(Kin.NOSE, true)
+	for k: String in _role_mats:
+		var role := int(k.get_slice(":", 0))
+		var next: Material = null
+		if sim.heat > 0.0: next = _heat_pass
+		elif role != WildSim.Role.PACK and echo: next = _pale_pass
+		elif role == WildSim.Role.GRAZER and smells: next = _faint_pass
+		var mats: Array[ShaderMaterial] = _role_mats[k]
+		for mat in mats: mat.next_pass = next
+		if role == WildSim.Role.HUNTER: mats[1].set_shader_parameter("shine", night * 0.85)
+	if _heat != was_heat:
+		for mat in _berry_mat: mat.next_pass = _heat_pass if sim.heat > 0.0 else null
+
+
+# ------------------------------------------------------------------ the dashed part: what is missing, drawn on the living body
+
+func _dashed(_dt: float) -> void:
+	_dash_mesh.clear_surfaces()
+	var g := sim.missing
+	var l := sim.leader
+	if g < 0 or l == null or not l.alive() or l.kin.step(g) >= 2: return
+	var body := leader_body()
+	if body == null or body.flesh == null: return
+	var want := "%d:%s" % [g, FleshBank.key_of(l.kin)]
+	if want != _ghost_for:
+		_ghost_for = want
+		_ghost = l.kin.copy()
+		_ghost.set_step(g, 2)
+		if _ghost.design.of_family(g).is_empty(): _ghost.design.sprout(g, _ghost.seed_text)
+		bank.want(_ghost, FleshBaker.DRAFT)
+	if not bank.ready(_ghost, FleshBaker.DRAFT): return
+	var lines := _ghost_lines(body, bank.flesh(_ghost, FleshBaker.DRAFT), g)
+	var cam := studio.rig.camera.global_position
+	for pass_k in 2:
+		_dash_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES, _dash_mats[pass_k])
+		var half := 0.0085 if pass_k == 0 else 0.0042
+		var colour := Color(0.98, 0.95, 0.88, 0.85) if pass_k == 0 else Color(INK, 1.0)
+		for line: PackedVector3Array in lines: _dash_line(line, half, colour, cam)
+		_dash_mesh.surface_end()
+
+
+func _dash_line(line: PackedVector3Array, half: float, colour: Color, cam: Vector3) -> void:
+	var run := 0.0
+	for i in line.size() - 1:
+		var a := line[i]
+		var b := line[i + 1]
+		var ln := a.distance_to(b)
+		if ln < 0.0001: continue
+		var way := (b - a) / ln
+		var side := way.cross(cam - a).normalized() * half
+		var s := 0.0
+		while s < ln:
+			var phase := fposmod(run + s, DASH + GAP)
+			var on := phase < DASH
+			var next := minf(s + (DASH - phase if on else DASH + GAP - phase) + 0.0001, ln)
+			if on:
+				var p := a + way * s
+				var q := a + way * next
+				for v: Vector3 in [p - side, q - side, p + side, p + side, q - side, q + side]:
+					_dash_mesh.surface_set_color(colour)
+					_dash_mesh.surface_add_vertex(v)
+			s = next
+		run += ln
+
+
+static func _oval(at: Vector3, x: Vector3, y: Vector3) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	for i in 17:
+		var a := TAU * i / 16.0
+		out.append(at + x * cos(a) + y * sin(a))
+	return out
+
+
+## A leaf from base to tip, `wide` across, turned to face the eye.
+static func _leaf(base: Vector3, tip: Vector3, wide: float, cam: Vector3) -> PackedVector3Array:
+	var way := tip - base
+	var side := way.cross(cam - base).normalized() * wide
+	var out := PackedVector3Array()
+	for s: float in [1.0, -1.0]:
+		for i in 9:
+			var f := i / 8.0 if s > 0.0 else 1.0 - i / 8.0
+			out.append(base + way * f + side * s * sin(PI * pow(f, 0.8)))
+	return out
+
+
+## The two sides of a limb through these points, `thick` apart, closed round the end.
+static func _tube(pts: Array[Vector3], thick: float, end: float, cam: Vector3) -> PackedVector3Array:
+	var left := PackedVector3Array()
+	var right := PackedVector3Array()
+	for i in pts.size():
+		var way := (pts[mini(i + 1, pts.size() - 1)] - pts[maxi(i - 1, 0)]).normalized()
+		var w := lerpf(thick, end, float(i) / maxf(pts.size() - 1, 1))
+		var side := way.cross(cam - pts[i]).normalized() * w
+		left.append(pts[i] + side)
+		right.append(pts[i] - side)
+	right.reverse()
+	left.append_array(right)
+	return left
+
+
+## World lines for the ghost's parts of family g, carried along by the living body's spine.
+func _ghost_lines(body: FleshBody, ghost: Flesh, g: int) -> Array[PackedVector3Array]:
+	var out: Array[PackedVector3Array] = []
+	var cam := studio.rig.camera.global_position
+	var t := body.global_transform
+	var size := body.size
+	var lift := Vector3(0, maxf(body.flesh.ride - ghost.ride, 0.0), 0)
+	var live := func(u: float, x: Vector3) -> Vector3: return t * (body.call("_att", u, x - lift) as Vector3)
+	var right := t.basis.x.normalized()
+	var up := Vector3.UP
+	var fwd := -t.basis.z.normalized()
+	var head_r: float = body.flesh.head_r * size
+	match g:
+		Kin.LEGS, Kin.ARMS:
+			var limbs: Array = ghost.legs if g == Kin.LEGS else ghost.arms
+			for l: Dictionary in limbs:
+				var side := signf(float(l.side))
+				var root: Vector3 = live.call(l.u, l.root)
+				var end: Vector3
+				var knee: Vector3
+				if g == Kin.LEGS:
+					var f: Vector3 = l.foot
+					end = t * Vector3(f.x * 1.25 + side * 0.10, 0.04, f.z)
+					knee = root.lerp(end, 0.5) + right * side * 0.14 * size
+				else:
+					end = live.call(l.u, (l.foot as Vector3) + Vector3(side * 0.12, 0.0, 0.0))
+					end.y = maxf(end.y, t.origin.y + 0.04)
+					knee = root.lerp(end, 0.5) + right * side * 0.12 * size
+				var pts: Array[Vector3] = [root.lerp(knee, 0.3), knee, end]
+				out.append(_tube(pts, 0.11 * size, 0.08 * size, cam))
+				out.append(_oval(end + fwd * 0.05 * size, right * 0.14 * size, fwd * 0.18 * size if g == Kin.LEGS else up * 0.14 * size))
+		Kin.TAIL:
+			for c: Dictionary in ghost.tails:
+				var pts: Array[Vector3] = []
+				for p: Vector3 in c.pts:
+					var w: Vector3 = live.call(c.u, p)
+					w.y = maxf(w.y, t.origin.y + 0.05)
+					pts.append(w)
+				out.append(_tube(pts, 0.15 * size, 0.04 * size, cam))
+				out.append(_oval(pts[pts.size() - 1], right * 0.09 * size, up * 0.09 * size))
+		Kin.FEELERS, Kin.EARS:
+			for c: Dictionary in ghost.stalks:
+				var pts: Array[Vector3] = []
+				for p: Vector3 in c.pts: pts.append(live.call(c.u, p))
+				if g == Kin.EARS:
+					var far := pts[0] + (pts[pts.size() - 1] - pts[0]) * 1.25
+					out.append(_leaf(pts[0], far, 0.16 * size, cam))
+				else:
+					out.append(_tube(pts, 0.04 * size, 0.035 * size, cam))
+					out.append(_oval(pts[pts.size() - 1], right * 0.07 * size, up * 0.07 * size))
+		Kin.EYES:
+			for e: Dictionary in ghost.eyes:
+				var at: Vector3 = live.call(e.u, e.at)
+				out.append(_oval(at, right * head_r * 0.42, up * head_r * 0.42))
+				out.append(_oval(at, right * head_r * 0.14, up * head_r * 0.14))
+		Kin.FINS:
+			for f: Dictionary in ghost.fins:
+				var base: Vector3 = live.call(f.u, f.at)
+				var way := (base - (live.call(f.u, Vector3(0, (f.at as Vector3).y, (f.at as Vector3).z)) as Vector3))
+				if way.length() < 0.02: way = up * size
+				way = way.normalized()
+				out.append(_leaf(base, base + way * 0.45 * size - fwd * 0.12 * size, 0.18 * size, cam))
+		Kin.WINGS:
+			for w: Dictionary in ghost.wings:
+				var s := signf(float(w.side))
+				var base: Vector3 = live.call(w.u, w.at)
+				var tip := base + (right * s * 0.70 + up * 0.90 - fwd * 0.15) * size
+				out.append(_leaf(base, tip, 0.22 * size, cam))
+				out.append(PackedVector3Array([base, tip]))
+		Kin.SHELL:
+			var u0 := 0.12
+			var u1 := 0.72
+			var crest := PackedVector3Array()
+			for i in 13:
+				var u := lerpf(u0, u1, i / 12.0)
+				var q := ghost.design.at(u)
+				var high := sin(PI * i / 12.0)
+				crest.append(live.call(u, Vector3(0, q.x + q.z + 0.20 * high, q.y)))
+			out.append(crest)
+			for u: float in [0.25, 0.45, 0.62]:
+				var q := ghost.design.at(u)
+				var rib := PackedVector3Array()
+				for i in 13:
+					var a := PI * i / 12.0
+					rib.append(live.call(u, Vector3(cos(a) * (q.z * q.w + 0.12), q.x + sin(a) * (q.z + 0.14), q.y)))
+				out.append(rib)
+		Kin.SPIKES:
+			for i in 6:
+				var u := 0.12 + 0.14 * i
+				var q := ghost.design.at(u)
+				var base: Vector3 = live.call(u, Vector3(0, q.x + q.z * 0.9, q.y))
+				out.append(_leaf(base, base + up * 0.28 * size - fwd * 0.06 * size, 0.09 * size, cam))
+		Kin.GLANDS:
+			for s: Vector3 in [Vector3(0.0, 0.30, 0.45), Vector3(0.5, 0.40, 0.55), Vector3(-0.5, 0.55, 0.50)]:
+				var q := ghost.design.at(s.y)
+				var at: Vector3 = live.call(s.y, Vector3(s.x * q.z, q.x + q.z * sqrt(1.0 - s.x * s.x * 0.7), q.y))
+				out.append(_oval(at + up * 0.06 * size, right * 0.13 * size, up * 0.13 * size))
+		Kin.MOUTH:
+			var at: Vector3 = live.call(ghost.mouth_u, ghost.mouth)
+			out.append(_oval(at, right * head_r * 0.75, up * head_r * 0.32))
+			for i in 5:
+				var x := (i - 2) * 0.26
+				out.append(_leaf(at + right * head_r * x + up * head_r * 0.22, at + right * head_r * x - up * head_r * 0.08, head_r * 0.08, cam))
+		Kin.NOSE:
+			var at: Vector3 = live.call(ghost.mouth_u, ghost.mouth + Vector3(0, 0.12, 0))
+			var pts: Array[Vector3] = [at, at + fwd * head_r * 0.8 + up * head_r * 0.15, at + fwd * head_r * 1.5 - up * head_r * 0.15]
+			out.append(_tube(pts, head_r * 0.3, head_r * 0.22, cam))
+			out.append(_oval(pts[2], right * head_r * 0.24, up * head_r * 0.24))
+	return out
+
+
+## The studio table is opened (true): it has its own light, whatever the hour is out there. False: the island's light comes back.
+func studio_light(on: bool) -> void:
+	if on:
+		_hour_restore()
+		return
+	studio.env.fog_enabled = true
+	studio.key.directional_shadow_max_distance = 40.0
+	_hour(10.0)
