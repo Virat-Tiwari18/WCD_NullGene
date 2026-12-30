@@ -6,6 +6,7 @@ extends RefCounted
 const MAX_NODES := 9
 const MIN_NODES := 3
 const MAX_PARTS := 16
+const LOAD_PARTS := 48                      # a rolled animal carries sleeping parts of every family
 const R_MIN := 0.07
 const R_MAX := 0.62
 
@@ -225,7 +226,7 @@ func to_dict() -> Dictionary:
 	var g: Array = []
 	for q in target: g.append([snappedf(q.x, 0.001), snappedf(q.y, 0.001), snappedf(q.z, 0.001), snappedf(q.w, 0.001)])
 	var p: Array = []
-	for q in parts: p.append([int(q.f), int(q.k), snappedf(q.u, 0.001), snappedf(q.d.x, 0.001), snappedf(q.d.y, 0.001), snappedf(q.d.z, 0.001), int(q.s), snappedf(q.l, 0.001), snappedf(q.t, 0.001), snappedf(q.b, 0.001)])
+	for q in parts: p.append([int(q.f), int(q.k), snappedf(q.u, 0.001), snappedf(q.d.x, 0.001), snappedf(q.d.y, 0.001), snappedf(q.d.z, 0.001), int(q.s), snappedf(q.l, 0.001), snappedf(q.t, 0.001), snappedf(q.b, 0.001), int(q.get("x", 0))])
 	return {"spine": s, "target": g, "parts": p, "moulded": moulded, "plan": plan}
 
 
@@ -239,7 +240,7 @@ static func from_dict(d: Dictionary) -> Design:
 	var p: Variant = d.get("parts", [])
 	if p is Array:
 		for q: Variant in p:
-			if not (q is Array) or (q as Array).size() != 10 or out.parts.size() >= MAX_PARTS: continue
+			if not (q is Array) or (q as Array).size() < 10 or (q as Array).size() > 11 or out.parts.size() >= LOAD_PARTS: continue
 			var ok := true
 			for x: Variant in q:
 				if not (x is int or x is float) or not is_finite(float(x)): ok = false
@@ -248,6 +249,7 @@ static func from_dict(d: Dictionary) -> Design:
 			var dir := Vector3(q[3], q[4], q[5])
 			if dir.length() < 0.1: continue
 			out.parts.append(part(f, clampi(int(q[1]), 0, (FORMS[f] as Array).size() - 1), clampf(q[2], 0.0, 1.0), dir, clampi(int(q[6]), 0, 3), clampf(q[7], 0.4, 2.2), clampf(q[8], 0.4, 2.2), clampf(q[9], -1.0, 1.0)))
+			if q.size() == 11 and int(q[10]) != 0: out.parts[-1]["x"] = 1         # a copy: it costs clay
 	return out
 
 

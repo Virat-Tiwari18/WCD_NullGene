@@ -256,6 +256,36 @@ static func _sides(p: Dictionary) -> Array:
 	return [[0.0, Vector3(0, v.y, v.z)]]
 
 
+# --------------------------------------------------------------------- pointing at a body
+
+## The field of the spine alone, built once for a design, so a pointer can be laid on the skin without baking.
+static func spine_field(design: Design) -> FleshBaker:
+	var k := FleshBaker.new()
+	k.d = design.copy()
+	k._make_spine()
+	return k
+
+
+## Where a ray meets the skin of the spine, in body space: {hit, at, u, t}. When it misses, the point of the ray that passed closest.
+## Only on a baker made by spine_field. dir must be of length 1.
+func skin_ray(from: Vector3, dir: Vector3) -> Dictionary:
+	var t := 0.0
+	var best := 1e9
+	var best_t := 0.0
+	var best_u := 0.5
+	var far := from.length() + 6.0
+	for k in 200:
+		var s := _spine_sdf(from + dir * t)
+		if s < best:
+			best = s
+			best_t = t
+			best_u = _near_u
+		if s < 0.002: break
+		t += maxf(s * 0.8, 0.008)
+		if t > far: break
+	return {"hit": best < 0.002, "at": from + dir * best_t, "u": best_u, "t": best_t}
+
+
 # --------------------------------------------------------------------- limbs
 
 static func knee_of(root: Vector3, foot: Vector3, l1: float, l2: float, pole: Vector3) -> Vector3:

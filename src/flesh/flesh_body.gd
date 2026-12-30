@@ -150,6 +150,51 @@ func _chain_of(t: Dictionary, k: float) -> Dictionary:
 	return {"t": t, "rest": dirs, "dir": dirs.duplicate(), "len": lens, "k": k, "at": PackedVector3Array(pts), "tail": not t.has("side") and float(t.stiff) == 0.0}
 
 
+## Put on a new skin without a jump: the phase, the breath and the place stay, only the mesh and the bones are new.
+func swap(f: Flesh, mats: Array[ShaderMaterial]) -> void:
+	for c in get_children():
+		remove_child(c)
+		c.queue_free()
+	var was := _seed
+	setup(f, mats)
+	_seed = was
+	step(1.0 / 60.0)
+
+
+## World place of a point of the body that hangs on the spine at u, as it stands this frame.
+func place(u: float, x: Vector3) -> Vector3:
+	return global_transform * _att(u, x)
+
+
+## Turn every eye to a place in the world without turning the head. Call after step().
+func eyes_to(to_world: Vector3) -> void:
+	var back := global_transform.affine_inverse()
+	for e in flesh.eyes:
+		var pose := skel.get_bone_pose(e.b)
+		var b := _att_basis(e.u).orthonormalized()
+		var face: Vector3 = e.face
+		var want := b * face
+		var to := (back * to_world - pose.origin).normalized()
+		var ang := want.angle_to(to)
+		var lim := 0.62
+		want = to if ang < lim else want.slerp(to, lim / ang)
+		skel.set_bone_pose(e.b, Transform3D(_turn_to(face, want), pose.origin))
+
+
+## Show a change of the spine at once, before the new skin is baked: every ball's bone moves by its difference
+## and swells by its ratio. spine: the shape as it is now. Call after step().
+func nudge_spine(spine: Array[Vector4]) -> void:
+	var was := flesh.design.spine
+	if was.size() != spine.size(): return
+	for i in spine.size():
+		var d := spine[i] - was[i]
+		if d.is_zero_approx(): continue
+		var pose := skel.get_bone_pose(flesh.spine[i])
+		pose.origin += pose.basis * Vector3(0, d.x, d.y)
+		pose.basis = pose.basis * Basis.from_scale(Vector3(spine[i].z * spine[i].w / maxf(was[i].z * was[i].w, 0.01), spine[i].z / was[i].z, 1.0))
+		skel.set_bone_pose(flesh.spine[i], pose)
+
+
 ## A sudden squeeze: landing (below 0) or a jump (above).
 func poke(v: float) -> void:
 	_squash_v += v
@@ -200,7 +245,8 @@ static func _turn_to(a: Vector3, b: Vector3) -> Basis:
 
 
 func _g(x: float, z: float) -> float:
-	return ground.call(x, z) if ground.is_valid() else at.y
+	if ground.is_valid(): return ground.call(x, z)
+	return global_position.y - air if is_inside_tree() else at.y      # feet are placed in the world, whatever this hangs under
 
 
 func step(dt: float) -> void:

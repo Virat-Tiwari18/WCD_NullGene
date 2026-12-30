@@ -344,6 +344,7 @@ func open_table() -> void:
 	hud.hide_all(true)
 	sound.set_table(true)
 	view.studio_light(true)
+	shaper.less_motion = settings.less_motion
 	shaper.device = input.device
 	var all := sim.meat_eaten + sim.plants_eaten
 	shaper.open(line[line.size() - 1], plan.islands[at].clay, sim.missing, sim.meat_eaten / all if all > 0.0 else 0.0, studio)
