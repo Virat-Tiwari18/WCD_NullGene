@@ -21,6 +21,7 @@ uniform float angle = 0.0;              // where the beak points, as atan2(z, x)
 uniform float dark = 0.0;               // the bird
 uniform float zone = 0.0;               // the disc
 uniform float rim = 0.0;
+uniform float rim_w = 1.0;              // how thick its two lines are
 uniform float soft = 0.02;              // metres of blur at the edge of the bird
 uniform float span = 1.0;               // wing beat: how far out the wings are
 uniform float puff = 1.0;               // 0..1: a ring of dust running out after the hit
@@ -92,8 +93,8 @@ void fragment() {
 
 	// the rim: a dark line just inside the reach, a pale one just outside. It and the dust stay on the ground.
 	float low = 1.0 - smoothstep(0.35, 0.65, up);
-	float line_in = smoothstep(-aa, aa, len - (reach - 0.13)) * (1.0 - smoothstep(-aa, aa, len - reach)) * rim * 0.92 * low;
-	float line_out = smoothstep(-aa, aa, len - reach) * (1.0 - smoothstep(-aa, aa, len - (reach + 0.09))) * rim * 0.85 * low;
+	float line_in = smoothstep(-aa, aa, len - (reach - 0.13 * rim_w)) * (1.0 - smoothstep(-aa, aa, len - reach)) * rim * 0.92 * low;
+	float line_out = smoothstep(-aa, aa, len - reach) * (1.0 - smoothstep(-aa, aa, len - (reach + 0.09 * rim_w))) * rim * 0.85 * low;
 	a = mix(a, 1.0, line_in);
 	col = mix(col, pale, step(0.0005, line_out));
 	a = max(a, line_out);

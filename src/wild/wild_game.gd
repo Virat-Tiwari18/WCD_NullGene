@@ -248,6 +248,7 @@ func _process(dt: float) -> void:
 
 func _play(dt: float) -> void:
 	if view == null or settings.is_open: return
+	hud.quiet = _glimpse or state != S.PLAY
 	if state == S.PLAY and not _glimpse:
 		var w: WildSim.Wish = brain.call(sim) if brain.is_valid() else input.read(camera.yaw)
 		if w.grab and sim.offers() == "breed":

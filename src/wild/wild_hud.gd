@@ -40,6 +40,9 @@ var _hint := ""
 var _hint_shown := ""
 var _hint_a := 0.0
 var _hint_dim := false
+var quiet := false                           # no hints: a glimpse, a win
+var _lesson_t := {}                          # lesson -> seconds it has been up: eight, then a minute of peace, eight more, then never again
+var _lesson_back := {}                       # lesson -> when it may come back
 var _taught := {}
 var _walked := 0.0
 var _was_at := Vector2.INF
@@ -316,8 +319,11 @@ func _step_hint(dt: float) -> void:
 	if _hint == "" or (_hint_dim and _forced == ""):
 		var lesson := _lesson()
 		if lesson != "":
+			_lesson_t[lesson] = float(_lesson_t.get(lesson, 0.0)) + dt
+			if float(_lesson_t[lesson]) >= 8.0 and not _lesson_back.has(lesson): _lesson_back[lesson] = sim.time + 60.0
 			_hint = WildWords.HINTS[lesson][device]
 			_hint_dim = false
+	if quiet: _hint = ""
 	if _hint != "": _hint_shown = _hint
 	_hint_a = move_toward(_hint_a, 1.0 if _hint != "" else 0.0, dt * 4.0)
 
@@ -327,6 +333,7 @@ func _lesson() -> String:
 	if sim.leader == null: return ""
 	for what: String in TEACH:
 		if _taught.has(what) or sim.time > float(UNTIL[what]): continue
+		if _lesson_back.has(what) and (sim.time < float(_lesson_back[what]) or float(_lesson_t[what]) > 16.0): continue
 		if what == "nest" and sim.hearts < sim.price_nest(): continue
 		if what == "breed" and sim.hearts < sim.price_brood(): continue
 		return what

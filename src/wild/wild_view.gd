@@ -9,6 +9,7 @@ const SHADERS := "res://src/wild/shaders/"
 const EGG_HIGH := 0.30                     # metres
 const BERRIES := 4
 const CRUMBS := 48
+const LITTER_TILE := 7.0
 const PUFFS := 14
 const NIGHT_PAPER := Color("#3d3a52")
 const INK := Color("#2b2622")
@@ -125,16 +126,17 @@ func setup(p_sim: WildSim, p_studio: Studio) -> void:
 	_faint_pass.render_priority = 4
 	_faint_pass.set_shader_parameter("strength", 0.45)
 	_build_bushes()
+	_build_litter()
 	_build_things()
 	_build_sites()
 	_build_finds()
 	_build_small()
-	_bird = BirdView.new()
+	_bird = BigBird.new()
 	add_child(_bird)
 	_bird.setup(land, less_motion)
 	_hour_setup()
 	if sim.leader:
-		land.reveal(sim.leader.pos, maxf(sim.leader.kin.sight * 1.4, 6.0))
+		land.reveal(sim.leader.pos, maxf(sim.leader.kin.sight * 1.8, 9.0))
 		_seen_at = sim.leader.pos
 	for b in sim.beasts: bank.want(b.kin)
 	bank.want(sim.hunter)
@@ -319,7 +321,7 @@ func _see(dt: float) -> void:
 	var p := sim.leader.pos
 	if not _seen_at.is_finite() or _seen_at.distance_to(p) > 0.4:
 		_seen_at = p
-		land.reveal(p, sim.leader.kin.sight)
+		land.reveal(p, sim.leader.kin.sight * 1.5)
 	_seen_next -= dt
 	if _seen_next <= 0.0:
 		_seen_next = 0.5
@@ -632,6 +634,101 @@ func _crumbs_from(from: Vector2, kind: int, id: int) -> void:
 		if _crumb_list.size() >= CRUMBS: _crumb_list.pop_front()
 		var a := randf() * TAU
 		_crumb_list.append({"from": Vector3(from.x + cos(a) * 0.15, ground_at(from) + high, from.y + sin(a) * 0.15), "id": id, "t": -0.05 * k, "colour": colour, "up": randf_range(0.15, 0.35)})
+
+
+# ------------------------------------------------------------------ small growth
+
+## Pebbles, sprouts, buttons, flowers and curls, in loose drifts. Nothing here can be eaten or walked into.
+func _build_litter() -> void:
+	var one := Color(1, 0, 0)
+	var none := Color(0, 0, 0)
+	var pebble := BirdView.Clay.new()
+	pebble.ball(Vector3(0, 0.014, 0), 0.034, none, Vector2.ZERO, 1)
+	pebble.ball(Vector3(0.055, 0.010, 0.02), 0.022, one, Vector2.ZERO, 1)
+	pebble.ball(Vector3(-0.02, 0.007, 0.055), 0.016, Color(0.5, 0, 0), Vector2.ZERO, 1)
+	var sprout := BirdView.Clay.new()
+	for i in 4:
+		var a := TAU * i / 4.0 + 0.3
+		var h := 0.10 + 0.035 * (i % 2)
+		sprout.sausage([Vector3(cos(a) * 0.010, -0.01, sin(a) * 0.010), Vector3(cos(a) * 0.022, h * 0.6, sin(a) * 0.022), Vector3(cos(a) * 0.055, h, sin(a) * 0.055)], [0.013, 0.015, 0.005], Vector2(1.0, 0.55), none, one)
+	var button := BirdView.Clay.new()
+	for q: Array in [[Vector3(0, 0, 0), 1.0], [Vector3(0.075, 0, 0.03), 0.62], [Vector3(-0.03, 0, 0.07), 0.45]]:
+		var p: Vector3 = q[0]
+		var k: float = q[1]
+		button.sausage([p + Vector3(0, -0.01, 0), p + Vector3(0.004, 0.075 * k, 0)], [0.016 * k, 0.012 * k], Vector2.ONE, none, none)
+		button.ball(p + Vector3(0.004, 0.082 * k, 0), 0.036 * k, one, Vector2.ZERO, 1)
+	var flower := BirdView.Clay.new()
+	flower.sausage([Vector3(0, -0.01, 0), Vector3(0.012, 0.09, 0), Vector3(0.0, 0.16, 0.012)], [0.008, 0.007, 0.006], Vector2.ONE, none, none)
+	for i in 5:
+		var a := TAU * i / 5.0
+		flower.ball(Vector3(cos(a) * 0.028, 0.165, 0.012 + sin(a) * 0.028), 0.019, one, Vector2.ZERO, 1)
+	flower.ball(Vector3(0, 0.176, 0.012), 0.016, Color(0.25, 0, 0), Vector2.ZERO, 1)
+	var curl := BirdView.Clay.new()
+	var path: Array = [Vector3(0, -0.01, 0), Vector3(0.0, 0.09, 0), Vector3(0.0, 0.17, 0.01)]
+	var thick: Array = [0.014, 0.012, 0.011]
+	for i in range(1, 8):
+		var a := 1.0 * i
+		var out := 0.042 - 0.0045 * i
+		path.append(Vector3(0, 0.185 + sin(a) * out, 0.05 - cos(a) * out))
+		thick.append(0.010 - 0.0007 * i)
+	curl.sausage(path, thick, Vector2.ONE, none, one)
+	var defs: Array = [
+		[pebble, Color(0.66, 0.62, 0.58), Color(0.90, 0.85, 0.76), 0.0],
+		[sprout, Color(0.18, 0.52, 0.46), Color(0.72, 0.92, 0.66), 1.0],
+		[button, Color(0.95, 0.90, 0.80), Color(0.97, 0.72, 0.50), 0.0],
+		[flower, Color(0.30, 0.58, 0.40), Color(0.98, 0.95, 0.90), 1.0],
+		[curl, Color(0.42, 0.56, 0.26), Color(0.88, 0.78, 0.34), 1.0]]
+	var isl := sim.isl
+	var r := Island.stream(isl.seed_text, "litter")
+	var put := {}                          # Vector3i(tile x, tile z, kind) -> the ones in it: a tile out of sight costs nothing
+	var drift := FastNoiseLite.new()
+	drift.seed = isl.seed_text.hash() & 0x7fffffff
+	drift.frequency = 0.16
+	for i in 5200:
+		var p := Vector2(r.randf_range(-21.0, 21.0), r.randf_range(-15.0, 15.0))
+		var roll := r.randf()
+		var turn := r.randf() * TAU
+		var size := r.randf_range(0.75, 1.5)
+		var n := isl.node_at(p.x, p.y)
+		var thickly := drift.get_noise_2d(p.x, p.y)
+		if thickly < r.randf_range(-0.25, 0.45): continue
+		if isl.land[n] == 0 or isl.coast[n] < 0.5 or isl.steep[n] > 1.0 or isl.bog[n] > 0.02 or isl.rock[n] == 1: continue
+		if _taken(p): continue
+		# every drift has its own kind, with some of the others in it
+		var kind := int(floorf((drift.get_noise_2d(p.x * 0.7 + 91.0, p.y * 0.7) + 0.5) * 5.0)) if roll < 0.62 else int(roll * 50.0)
+		kind = posmod(kind, 5)
+		var tile := Vector3i(floori(p.x / LITTER_TILE), floori(p.y / LITTER_TILE), kind)
+		if not put.has(tile): put[tile] = []
+		put[tile].append([Transform3D(Basis(Vector3.UP, turn).scaled(Vector3.ONE * size), Vector3(p.x, land.real_ground(p) - 0.004, p.y)), Color(r.randf(), 0, 0.15, 0)])
+	var meshes: Array[ArrayMesh] = []
+	var mats: Array[ShaderMaterial] = []
+	for def: Array in defs:
+		meshes.append((def[0] as BirdView.Clay).mesh())
+		var mat := _clay_mat(def[1], def[2])
+		mat.set_shader_parameter("bend", def[3])
+		mats.append(mat)
+	for tile: Vector3i in put:
+		var list: Array = put[tile]
+		var mm := _mm(meshes[tile.z], list.size(), mats[tile.z])
+		for i in list.size():
+			mm.set_instance_transform(i, list[i][0])
+			mm.set_instance_custom_data(i, list[i][1])
+		var node: MultiMeshInstance3D = get_child(get_child_count() - 1)
+		node.custom_aabb = AABB(Vector3(tile.x * LITTER_TILE - 0.3, -5, tile.y * LITTER_TILE - 0.3), Vector3(LITTER_TILE + 0.6, 12, LITTER_TILE + 0.6))
+		node.visibility_range_end = 20.0
+		node.visibility_range_end_margin = 2.0
+
+
+func _taken(p: Vector2) -> bool:
+	if p.distance_to(sim.isl.nest) < 1.0 or p.distance_to(sim.isl.goal) < 1.6: return true
+	if sim.isl.barrier in [Kin.MOUTH, Kin.LEGS, Kin.ARMS, Kin.TAIL, Kin.WINGS] and absf(p.x - sim.isl.band_x(p.y)) < Island.BAND_HALF[sim.isl.barrier] + 0.3: return true
+	for q in sim.isl.sites:
+		if p.distance_to(q) < 0.8: return true
+	for q in sim.isl.food:
+		if p.distance_to(q) < 0.5: return true
+	for q in sim.isl.boulders:
+		if p.distance_to(Vector2(q.x, q.y)) < q.z + 0.05: return true
+	return false
 
 
 # ------------------------------------------------------------------ things and meat
@@ -994,6 +1091,8 @@ func _bird_step(dt: float) -> void:
 		var cur: PackedFloat32Array = _bird.get("_cur")
 		shadow.set_shader_parameter("radius", cur[BirdView.SR] * 0.30)
 		shadow.set_shader_parameter("reach", 0.66)
+		shadow.set_shader_parameter("rim_w", 0.28)
+		shadow.set_shader_parameter("soft", 0.06)
 
 
 # ------------------------------------------------------------------ day, night and heat
@@ -1031,12 +1130,17 @@ func _hour(dt: float) -> void:
 	_heat = move_toward(_heat, 1.0 if sim.heat > 0.0 else 0.0, dt * 3.0)
 	_dark = move_toward(_dark, sim.dark, dt * 0.6) if dt < 5.0 else sim.dark
 	var env := studio.env
+	# the haze starts behind the leader however far the camera has gone
+	if sim.leader and studio.rig and studio.rig.camera:
+		var back := maxf(studio.rig.camera.global_position.distance_to(Vector3(sim.leader.pos.x, 0.0, sim.leader.pos.y)) - 3.0, 0.0)
+		env.fog_depth_begin = 15.0 + back * 1.5
+		env.fog_depth_end = 48.0 + back * 3.0
 	var low := smoothstep(0.0, 0.42, _dark)
 	var night := smoothstep(0.55, 1.0, _dark)
-	var key := Color(1.0, 0.96, 0.90).lerp(Color(1.0, 0.60, 0.30), low).lerp(Color(0.46, 0.58, 1.0), night)
-	var power := lerpf(lerpf(1.25, 1.15, low), 0.33, night)
-	var ambient := Color(0.93, 0.90, 0.86).lerp(Color(0.95, 0.70, 0.62), low).lerp(Color(0.45, 0.50, 0.85), night)
-	var amount := lerpf(lerpf(0.62, 0.55, low), 0.46, night)
+	var key := Color(1.0, 0.96, 0.90).lerp(Color(1.0, 0.60, 0.30), low).lerp(Color(0.66, 0.74, 1.0), night)
+	var power := lerpf(lerpf(1.25, 1.15, low), 0.60, night)
+	var ambient := Color(0.93, 0.90, 0.86).lerp(Color(0.95, 0.70, 0.62), low).lerp(Color(0.66, 0.66, 0.86), night)
+	var amount := lerpf(lerpf(0.62, 0.55, low), 0.56, night)
 	var paper := Studio.PAPER_IN.lerp(Color(0.95, 0.66, 0.48), low * (1.0 - night)).lerp(NIGHT_PAPER, night)
 	var boost := lerpf(Studio.PAPER_BOOST, 1.15, smoothstep(0.2, 1.0, _dark))
 	key = key.lerp(Color(0.25, 0.35, 0.95), _heat)
@@ -1101,6 +1205,13 @@ func _dashed(_dt: float) -> void:
 
 func _dash_line(line: PackedVector3Array, half: float, colour: Color, cam: Vector3) -> void:
 	var run := 0.0
+	# whole dashes only: a small ring gets shorter ones, never fewer than seven
+	var long := 0.0
+	for i in line.size() - 1: long += line[i].distance_to(line[i + 1])
+	if long < 0.001: return
+	var beat := long / maxf(roundf(long / (DASH + GAP)), 7.0)
+	var ink := beat * DASH / (DASH + GAP)
+	if long < 0.22: ink = beat
 	for i in line.size() - 1:
 		var a := line[i]
 		var b := line[i + 1]
@@ -1110,9 +1221,9 @@ func _dash_line(line: PackedVector3Array, half: float, colour: Color, cam: Vecto
 		var side := way.cross(cam - a).normalized() * half
 		var s := 0.0
 		while s < ln:
-			var phase := fposmod(run + s, DASH + GAP)
-			var on := phase < DASH
-			var next := minf(s + (DASH - phase if on else DASH + GAP - phase) + 0.0001, ln)
+			var phase := fposmod(run + s, beat)
+			var on := phase < ink
+			var next := minf(s + (ink - phase if on else beat - phase) + 0.0001, ln)
 			if on:
 				var p := a + way * s
 				var q := a + way * next
@@ -1187,8 +1298,7 @@ func _ghost_lines(body: FleshBody, ghost: Flesh, g: int) -> Array[PackedVector3A
 					end.y = maxf(end.y, t.origin.y + 0.04)
 					knee = root.lerp(end, 0.5) + right * side * 0.12 * size
 				var pts: Array[Vector3] = [root.lerp(knee, 0.3), knee, end]
-				out.append(_tube(pts, 0.11 * size, 0.08 * size, cam))
-				out.append(_oval(end + fwd * 0.05 * size, right * 0.14 * size, fwd * 0.18 * size if g == Kin.LEGS else up * 0.14 * size))
+				out.append(_tube(pts, 0.10 * size, 0.15 * size, cam))
 		Kin.TAIL:
 			for c: Dictionary in ghost.tails:
 				var pts: Array[Vector3] = []
