@@ -1,0 +1,72 @@
+class_name WildSave
+extends RefCounted
+## user://wild.json: the run that is being played (from the last nest) and the species of earlier runs. Whatever is in the file, only usable things come out.
+
+const PAST_MAX := 24
+const LINE_MAX := 40
+
+var path := "user://wild.json"
+var run := {}                          # {seed, at, kins, hunter, grazer, hearts}; empty when no run is open
+var past: Array = []                   # species that got through or died out, newest last: Kin.to_dict() with "won"
+
+
+func _init(p_path := "user://wild.json") -> void:
+	path = p_path
+	_read()
+
+
+func has_run() -> bool: return not run.is_empty()
+
+
+## Remember where the run stands. It goes on from the start of this island with the newest generation.
+func keep(seed_text: String, at: int, kins: Array[Kin], hunter: Kin, grazer: Kin, hearts: float) -> void:
+	var list: Array = []
+	for k in kins.slice(maxi(kins.size() - LINE_MAX, 0)): list.append(k.to_dict())
+	run = {"seed": seed_text, "at": at, "kins": list, "hunter": hunter.to_dict(), "grazer": grazer.to_dict(), "hearts": hearts}
+	write()
+
+
+## The run is over: its last generation joins the figures of earlier runs and may come back as somebody's rival.
+func finish(k: Kin, won: bool) -> void:
+	var d := k.to_dict()
+	d["won"] = won
+	past.append(d)
+	if past.size() > PAST_MAX: past = past.slice(past.size() - PAST_MAX)
+	run = {}
+	write()
+
+
+## To a temporary file first, then over the real one, so that a crash in between cannot cost a run.
+func write() -> bool:
+	if path == "": return false
+	var tmp := path + ".tmp"
+	var f := FileAccess.open(tmp, FileAccess.WRITE)
+	if f == null: return false
+	f.store_string(JSON.stringify({"v": 1, "run": run, "past": past}))
+	f.close()
+	if FileAccess.file_exists(path): DirAccess.remove_absolute(path)
+	return DirAccess.rename_absolute(tmp, path) == OK
+
+
+func _read() -> void:
+	if path == "" or not FileAccess.file_exists(path): return
+	var json := JSON.new()
+	if json.parse(FileAccess.get_file_as_string(path)) != OK or not (json.data is Dictionary):
+		DirAccess.rename_absolute(path, path + ".broken")
+		return
+	var d: Dictionary = json.data
+	var p: Variant = d.get("past", [])
+	if p is Array:
+		for q: Variant in p:
+			if q is Dictionary and (q as Dictionary).get("seed", null) is String: past.append(q)
+	var r: Variant = d.get("run", {})
+	if r is Dictionary and _usable(r): run = r
+
+
+static func _usable(r: Dictionary) -> bool:
+	if not (r.get("seed", null) is String and r.get("kins", null) is Array and r.get("hunter", null) is Dictionary and r.get("grazer", null) is Dictionary): return false
+	if not (r.get("at", null) is float or r.get("at", null) is int) or int(r.at) < 0 or int(r.at) > 4: return false
+	if (r.kins as Array).is_empty(): return false
+	for k: Variant in r.kins:
+		if not (k is Dictionary): return false
+	return true

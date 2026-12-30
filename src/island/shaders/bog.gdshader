@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx, cull_disabled;
+#include "res://src/planet/planet.gdshaderinc"
 // Thick glossy amber over the bog, with a slow swell. The clay hides it where the ground is higher.
 #include "res://src/island/clay.gdshaderinc"
 uniform sampler2D biome : filter_linear, repeat_disable, hint_default_black;
@@ -20,6 +21,7 @@ void vertex() {
 	float t = TIME * (1.0 - calm);
 	VERTEX.y += 0.025 * sin(w.x * 0.8 + t * 0.7) * sin(w.z * 0.9 - t * 0.5) + 0.012 * sin(w.x * 1.9 + w.z * 1.3 + t * 1.1);
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	planet(VERTEX, NORMAL, MODEL_MATRIX);
 }
 
 void fragment() {

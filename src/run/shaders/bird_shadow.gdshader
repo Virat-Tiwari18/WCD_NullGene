@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode unshaded, cull_front, shadows_disabled, depth_draw_never, depth_test_disabled, blend_mix;
+#include "res://src/planet/planet.gdshaderinc"
 // The bird's shadow, laid on whatever is under it (land, bog, props, animals): the mesh is a box round the spot, and every
 // pixel behind it is put back into the world from the depth buffer. So the rim falls on the ground at exactly its radius.
 // Inside: a disc of the full reach that darkens, a darker bird that grows until its wings, beak and tail touch the rim,
@@ -56,11 +57,15 @@ float bird(vec2 p) {
 	return smin(d, wing, 0.05);
 }
 
+void vertex() {
+	planet(VERTEX, NORMAL, MODEL_MATRIX);
+}
+
 void fragment() {
 	float z = texture(depth_tex, SCREEN_UV).x;
 	vec4 v = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, z, 1.0);
 	v.xyz /= v.w;
-	vec3 w = (INV_VIEW_MATRIX * vec4(v.xyz, 1.0)).xyz;
+	vec3 w = planet_flat((INV_VIEW_MATRIX * vec4(v.xyz, 1.0)).xyz);
 	vec2 o = w.xz - centre;
 	float len = length(o);
 	if (len > reach + 0.75) discard;

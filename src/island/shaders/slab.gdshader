@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
+#include "res://src/planet/planet.gdshaderinc"
 // The slab: top, rounded lip and cut sides in one mesh.
 // Unseen land is smooth pale clay at one height. As it is seen it rises, floods with colour from the middle
 // outwards with a soft uneven edge, and takes its dents. One small texture (seen) drives all of it.
@@ -48,6 +49,7 @@ void vertex() {
 	rise = ss;
 	colxz = cu.yz;
 	topw = COLOR.a;
+	planet(VERTEX, NORMAL, MODEL_MATRIX);
 }
 
 float lum(vec3 c) {
@@ -111,7 +113,7 @@ void fragment() {
 	float patch = smoothstep(0.52, 0.78, fbm(wp.xz * 0.07 + wp.y * 0.2 + 11.0));
 	vec3 g = tri_grad(tex_clay, wp * 0.5, n, 0.075, 3.0);
 	vec3 nn = dent(n, g, 0.014 * patch);
-	NORMAL = normalize((VIEW_MATRIX * vec4(nn, 0.0)).xyz);
+	NORMAL = normalize((VIEW_MATRIX * vec4(planet_turn(nn, wp), 0.0)).xyz);
 
 	float fres = pow(1.0 - clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0), 3.0);
 	EMISSION = c * fres * 0.06;

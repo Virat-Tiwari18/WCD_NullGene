@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
+#include "res://src/planet/planet.gdshaderinc"
 #include "res://src/creature/shaders/clay_surface.gdshaderinc"
 // A baked body (see flesh_baker.gd). COLOR: r second colour (shell, fins), g pale clay (belly, jaw, claws, studs), b inside of the mouth, a paws.
 // CUSTOM0: where the skin rests, w = 1 on hard pieces. CUSTOM1: which way it faces at rest. So thumbprints and markings stay put while it moves.
@@ -19,6 +20,7 @@ void vertex() {
 	rest = CUSTOM0.xyz;
 	hard = CUSTOM0.w;
 	rest_n = CUSTOM1.xyz * 2.0 - 1.0;
+	planet(VERTEX, NORMAL, MODEL_MATRIX);
 }
 
 void fragment() {

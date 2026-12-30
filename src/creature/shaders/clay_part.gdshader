@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
+#include "res://src/planet/planet.gdshaderinc"
 #include "clay_surface.gdshaderinc"
 // Every Blender part: feet, fins, lids, tips, spikes, rims, props. COLOR.r = second colour, COLOR.g = crease shade.
 varying vec3 rest;
@@ -8,6 +9,7 @@ varying vec3 rest_n;
 void vertex() {
 	rest = VERTEX;
 	rest_n = NORMAL;
+	planet(VERTEX, NORMAL, MODEL_MATRIX);
 }
 
 void fragment() {

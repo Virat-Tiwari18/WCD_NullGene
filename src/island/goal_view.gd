@@ -74,6 +74,12 @@ static func golden_looks() -> Looks:
 	return l
 
 
+## The dashes are flat ink and do not bend with the land: put them away while it curls into a ball.
+## Call it after update(), every frame: the pose brings the line back by itself.
+func show_line(on: bool) -> void:
+	if _line: _line.visible = on
+
+
 func update(dt: float, less_motion: bool) -> void:
 	_calm = less_motion
 	_clock += dt

@@ -1,0 +1,539 @@
+class_name WildGame
+extends Node3D
+## The leader version from title to ending: which island, when the studio table opens, who takes over, what is saved.
+## Rules are in WildSim, pictures in WildView, words and hints in WildHud. This only moves between them.
+##   --seed WORD   --island N   for trying things out
+
+enum S { TITLE, TRAVEL, PLAY, TABLE, WON, DEAD, ENDING }
+
+const LIFE := 3                        # eggs in a nest
+const PACK_MAX := 12
+const PAPER := Color("#E7E3DB")
+
+@export var autostart := true
+var brain := Callable()                # tests: func(sim) -> Wish plays instead of the player
+var state := S.TITLE
+var at := 0
+var plan: RunPlan
+var line: Array[Kin] = []              # every generation of this run, oldest first
+var sim: WildSim
+var studio: Studio
+var view: WildView
+var input: WildInput
+var camera: LeadCamera
+var hud: WildHud
+var shaper: Shaper
+var sound: WildSound
+var planet: Planet
+var globe: PlanetModel
+var settings: Settings
+var save: WildSave
+var words := WildWords.new()
+var title: Title
+var ending: WildEnding
+var _clock := 0.0
+var _epoch := 0
+var _fade: ColorRect
+var _fade_tween: Tween
+var _glimpse := false
+var _asked := false                    # the hint about the young one is up
+var _dead_t := 0.0
+var _said_wits := 1
+var _odd: OddWords
+var _curled := false                   # the land is bent into a ball: marks tied to flat places are put away
+
+
+func _ready() -> void:
+	studio = Studio.new()
+	add_child(studio)
+	studio.rig.locked = true
+	settings = Settings.new("user://settings.cfg" if autostart else "user://settings_test.cfg")
+	settings.apply_display = autostart
+	add_child(settings)
+	save = WildSave.new("user://wild.json" if autostart else "")
+	planet = Planet.new()
+	add_child(planet)
+	globe = PlanetModel.new()
+	globe.process_mode = Node.PROCESS_MODE_DISABLED      # nothing to turn before its first setup()
+	add_child(globe)
+	globe.visible = false
+	input = WildInput.new()
+	add_child(input)
+	input.enabled = false
+	input.pause_pressed.connect(_pause)
+	shaper = Shaper.new()
+	add_child(shaper)
+	shaper.done.connect(_eggs)
+	shaper.cancelled.connect(_no_eggs)
+	var top := CanvasLayer.new()
+	top.layer = 30
+	add_child(top)
+	_fade = ColorRect.new()
+	_fade.color = PAPER
+	_fade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fade.modulate.a = 0.0
+	top.add_child(_fade)
+	settings.closed.connect(func() -> void: _play_input(state == S.PLAY))
+	settings.changed.connect(func(_k: String, _v: Variant) -> void: _settings())
+	settings.title_requested.connect(func() -> void:
+		settings.close()
+		to_title())
+	_settings()
+	if not autostart: return
+	var a := OS.get_cmdline_user_args()
+	if a.has("--seed"):
+		begin(a[a.find("--seed") + 1], int(a[a.find("--island") + 1]) - 1 if a.has("--island") else 0)
+	else: to_title()
+
+
+func _settings() -> void:
+	Sfx.set_levels(settings.sound, settings.music)
+	if sim: sim.gentle = settings.gentle
+	for n: Node in [view, camera, hud, shaper]:
+		if n: n.set("less_motion", settings.less_motion)
+
+
+# --------------------------------------------------------------------- title
+
+func to_title() -> void:
+	_leave()
+	state = S.TITLE
+	settings.show_title = false
+	studio.rig.set_process(true)
+	studio.rig.camera.fov = CameraRig.FOV
+	studio.rig.camera.near = 1.0
+	studio.rig.camera.transform = Transform3D.IDENTITY
+	studio.table.position.y = Studio.TABLE_Y
+	title = Title.new()
+	title.less_motion = settings.less_motion
+	add_child(title)
+	title.setup(studio.rig, Looks.roll("null:%d" % save.past.size()), save.has_run())
+	title.settings_requested.connect(settings.open)
+	title.quit_requested.connect(func() -> void: get_tree().quit())
+	title.start_over.connect(func() -> void:
+		save.run = {}
+		save.write())
+	title.started.connect(_start)
+	title.finished.connect(func() -> void:
+		if title: title.queue_free()
+		title = null)
+	title.begin()
+	_fade_to(0.0)
+
+
+func _start() -> void:
+	if save.has_run(): resume()
+	else: begin(str(Time.get_unix_time_from_system()).sha1_text().left(8))
+
+
+## A new run from a word.
+func begin(word: String, from := 0) -> void:
+	plan = RunPlan.make(word, save.past)
+	line.assign([plan.you])
+	travel(from, 2.0)
+
+
+## The run in the save file, from the start of its island.
+func resume() -> void:
+	var r := save.run
+	plan = RunPlan.make(r.seed, save.past)
+	line.clear()
+	for k: Dictionary in r.kins: line.append(Kin.from_dict(k))
+	plan.hunter = Kin.from_dict(r.hunter)
+	plan.grazer = Kin.from_dict(r.grazer)
+	travel(int(r.at), float(r.get("hearts", 2.0)))
+
+
+# --------------------------------------------------------------------- the planet turns, the next island grows
+
+func travel(i: int, hearts: float, count := 4) -> void:
+	var e := _leave()
+	state = S.TRAVEL
+	at = i
+	settings.show_title = true
+	studio.table.visible = false
+	globe.visible = true
+	globe.less_motion = settings.less_motion
+	globe.setup(plan)
+	globe.process_mode = Node.PROCESS_MODE_INHERIT
+	var colours: Array[Color] = []
+	for k in i: colours.append(line[mini(k, line.size() - 1)].looks.base)
+	globe.set_done(i, colours)
+	_look_at_globe()
+	_fade_to(0.0)
+	globe.turn_to(i, 1.6)
+	if i in [2, 4] and not brain.is_valid():
+		await _change(e)
+		if e != _epoch: return
+	await _wait(1.7)
+	if e != _epoch: return
+	globe.grow(i, 1.4)
+	var d: Dictionary = plan.islands[i]
+	d["last"] = i == 4
+	d["next"] = plan.order[i + 1] if i < 4 else -1
+	sim = WildSim.make(plan.island(i, Tuning.new()), d, line, plan.hunter, plan.grazer, count, hearts)
+	sim.gentle = settings.gentle
+	save.keep(plan.seed_text, at, line, plan.hunter, plan.grazer, hearts)
+	view = WildView.new()
+	view.less_motion = settings.less_motion
+	view.visible = false
+	if i == 4: view.goal_override = -1                    # the last nest is empty
+	add_child(view)
+	var built := [false]
+	view.ready_to_play.connect(func() -> void: built[0] = true)
+	view.setup(sim, studio)
+	await _wait(1.8)
+	while e == _epoch and not built[0]: await get_tree().process_frame
+	if e != _epoch: return
+	await _fade_to(1.0)
+	if e != _epoch: return
+	globe.visible = false
+	studio.table.visible = true
+	view.visible = true
+	camera = LeadCamera.new()
+	add_child(camera)
+	camera.less_motion = settings.less_motion
+	camera.planet = planet
+	camera.setup(studio.rig.camera, view, sim, input)
+	camera.glimpse_over.connect(func() -> void: _glimpse = false)
+	hud = WildHud.new()
+	hud.less_motion = settings.less_motion
+	add_child(hud)
+	hud.setup(sim, studio.rig.camera, view, input)
+	sound = WildSound.new()
+	add_child(sound)
+	sound.setup(sim, view)
+	_clock = 0.0
+	_curled = false
+	_glimpse = false
+	_said_wits = line[line.size() - 1].generation
+	state = S.PLAY
+	_play_input(true)
+	_fade_to(0.0)
+
+
+func _look_at_globe() -> void:
+	var c := studio.rig.camera
+	c.fov = CameraRig.FOV
+	c.near = 0.1
+	c.global_position = globe.global_position + Vector3(0, 0.55, 1.0).normalized() * 5.6
+	c.look_at(globe.global_position)
+
+
+## After every second island something in the line has gone odd. Three words to choose from.
+func _change(e: int) -> void:
+	var k := line[line.size() - 1].copy()
+	_odd = OddWords.new()
+	add_child(_odd)
+	_odd.offer(Odd.offer(plan.seed_text + str(at), k.odd, plan.islands[at]).filter(func(o: int) -> bool: return o in OddWords.WILD))
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	var got: int = await _odd.picked
+	_odd.queue_free()
+	_odd = null
+	if e != _epoch or got < 0: return
+	k.odd |= 1 << got
+	k.grow()
+	line[line.size() - 1] = k
+
+
+# --------------------------------------------------------------------- playing
+
+func _process(dt: float) -> void:
+	dt = minf(dt, 0.05)
+	match state:
+		S.PLAY, S.WON, S.DEAD: _play(dt)
+		S.TABLE: pass
+
+
+func _play(dt: float) -> void:
+	if view == null or settings.is_open: return
+	if state == S.PLAY and not _glimpse:
+		var w: WildSim.Wish = brain.call(sim) if brain.is_valid() else input.read(camera.yaw)
+		if w.grab and sim.offers() == "breed":
+			w.grab = false
+			open_table()
+			if state != S.PLAY: return
+		_clock += dt
+		var n := 0
+		while _clock >= WildSim.DT and n < 4:
+			sim.tick(w)
+			_clock -= WildSim.DT
+			n += 1
+			if not brain.is_valid(): input.used()
+			w.act = false
+			w.jump = false
+			w.special = false
+			w.grab = false
+			w.call = false
+		if n == 4: _clock = 0.0
+	var ev := sim.events.duplicate()
+	sim.events.clear()
+	view.take(ev)
+	view.step(dt)
+	camera.step(dt)
+	hud.take(ev)
+	hud.step(dt)
+	sound.take(ev)
+	sound.step(dt)
+	if (planet.k > 0.0) != _curled:
+		_curled = planet.k > 0.0
+		hud.hide_all(_curled)
+	if _curled:
+		var nest := view.land.get_node_or_null("Goal") as GoalView
+		if nest: nest.show_line(false)                         # it comes back by itself with the next pose
+	_young()
+	if state == S.PLAY and sim.over == "won": _won()
+	elif state == S.PLAY and sim.over == "gone":
+		state = S.DEAD
+		_dead_t = 0.0
+	elif state == S.DEAD:
+		_dead_t += dt
+		if _dead_t > 2.6: _after_death()
+
+
+## A grown one of a newer generation waits: Tab makes you that one. So nobody loses its animal in the middle of a fight.
+func _young() -> void:
+	var b := heir()
+	if b and not _asked: hud.hint("%s  become the young one" % ("Tab" if input.device == "keys" else "Back"))
+	elif b == null and _asked: hud.hint("")
+	_asked = b != null
+
+
+func heir() -> WildSim.Beast:
+	if state != S.PLAY or sim.leader == null: return null
+	var best: WildSim.Beast = null
+	for b in sim.pack(true):
+		if b.gen > sim.leader.gen and (best == null or b.gen > best.gen): best = b
+	return best
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if state != S.PLAY or not input.enabled: return
+	var pressed: bool = (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_TAB) or (event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_BACK)
+	if pressed:
+		var b := heir()
+		if b: sim.lead_young(b)
+		get_viewport().set_input_as_handled()
+
+
+func _pause() -> void:
+	if state in [S.TITLE, S.TABLE]: return
+	_play_input(false)
+	settings.open()
+
+
+func _play_input(on: bool) -> void:
+	input.enabled = on and not brain.is_valid()
+	input.capture(input.enabled)
+
+
+# --------------------------------------------------------------------- the studio table
+
+func open_table() -> void:
+	if sim.hearts < sim.price_brood():
+		sim.events.append([WildSim.Ev.BLOCKED, "hearts"])
+		return
+	var e := _epoch
+	state = S.TABLE
+	_play_input(false)
+	if brain.is_valid(): return
+	await _fade_to(1.0)
+	if e != _epoch: return
+	view.visible = false
+	hud.hide_all(true)
+	sound.set_table(true)
+	view.studio_light(true)
+	shaper.device = input.device
+	var all := sim.meat_eaten + sim.plants_eaten
+	shaper.open(line[line.size() - 1], plan.islands[at].clay, sim.missing, sim.meat_eaten / all if all > 0.0 else 0.0, studio)
+	_fade_to(0.0)
+
+
+func _close_table() -> void:
+	var e := _epoch
+	await _fade_to(1.0)
+	if e != _epoch: return
+	shaper.close()
+	view.visible = true
+	hud.hide_all(false)
+	view.studio_light(false)
+	sound.set_table(false)
+	state = S.PLAY
+	_play_input(true)
+	camera.setup(studio.rig.camera, view)
+	_fade_to(0.0)
+
+
+func _no_eggs() -> void: _close_table()
+
+
+func _eggs(k: Kin) -> void:
+	await _close_table()
+	lay(k)
+
+
+## The eggs are laid, the others answer, and the run is written down.
+func lay(k: Kin) -> void:
+	state = S.PLAY
+	sim.breed(k, clampi(PACK_MAX - sim.pack().size(), 1, LIFE))
+	var r := Island.stream(plan.seed_text + str(k.generation), "answer")
+	var h := sim.answer(plan.hunter, true, r)
+	var g := sim.answer(plan.grazer, false, r)
+	save.keep(plan.seed_text, at, line, plan.hunter, plan.grazer, sim.hearts)
+	var hunts := h >= 0 and (g < 0 or k.generation % 2 == 0)
+	if h >= 0 or g >= 0: _show_rival(WildSim.Role.HUNTER if hunts else WildSim.Role.GRAZER, h if hunts else g, hunts)
+	for w: int in Kin.WITS:
+		if w == k.generation and w > _said_wits:
+			hud.say(Kin.WITS[w], 4.0)
+			_said_wits = w
+
+
+## Three seconds of somebody else, and one sentence.
+func _show_rival(role: int, family: int, hunts: bool) -> void:
+	var who := view.glimpse_target(role)
+	if who == null: return
+	_glimpse = true
+	camera.look_at_for(who, 3.0)
+	hud.answered(family, hunts)
+
+
+# --------------------------------------------------------------------- how it goes on
+
+func _won() -> void:
+	state = S.WON
+	_play_input(false)
+	var e := _epoch
+	var hearts := maxf(sim.hearts, 2.0)
+	var count := clampi(sim.pack().size(), 3, 8)
+	# first back far enough to see all of them round the egg, then up until the land is a ball
+	var tw := create_tween()
+	tw.tween_property(camera, "zoom", 0.22, 1.1).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_SINE)
+	if at < 4 and not settings.less_motion: tw.tween_property(camera, "zoom", 1.0, 3.2).set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_SINE).set_delay(2.3)
+	await _wait(6.8)
+	if e != _epoch: return
+	await _fade_to(1.0)
+	if e != _epoch: return
+	if at < 4: travel(at + 1, hearts, count)
+	else: finish()
+
+
+func _after_death() -> void:
+	if sim.again():
+		state = S.PLAY
+		_clock = 0.0
+		return
+	var e := _epoch
+	state = S.WON
+	hud.say(words.line("over"), 5.0)
+	save.finish(line[line.size() - 1], false)
+	await _wait(5.0)
+	if e != _epoch: return
+	await _fade_to(1.0)
+	if e == _epoch: to_title()
+
+
+## The last nest is empty. Everybody who got you here walks past.
+func finish() -> void:
+	_leave()
+	state = S.ENDING
+	save.finish(line[line.size() - 1], true)
+	ending = WildEnding.new()
+	add_child(ending)
+	ending.less_motion = settings.less_motion
+	ending.over.connect(func() -> void:
+		await _fade_to(1.0)
+		to_title())
+	ending.begin(line, plan, studio)
+	_fade_to(0.0)
+
+
+## Put away whatever is up. Everything that waits for something checks the number this returns before it goes on.
+func _leave() -> int:
+	_epoch += 1
+	_play_input(false)
+	for n: Node in [view, camera, hud, sound, ending, title, _odd]:
+		if is_instance_valid(n): n.queue_free()
+	view = null
+	camera = null
+	hud = null
+	sound = null
+	ending = null
+	title = null
+	_odd = null
+	sim = null
+	shaper.close()
+	planet.set_curl(0.0, Vector3.ZERO)
+	globe.visible = false
+	studio.table.visible = true
+	studio.rig.set_process(false)
+	return _epoch
+
+
+func _wait(t: float) -> void:
+	await get_tree().create_timer(t).timeout
+
+
+func _fade_to(a: float, t := 0.28) -> void:
+	if _fade_tween: _fade_tween.kill()
+	_fade_tween = create_tween()
+	_fade_tween.tween_property(_fade, "modulate:a", a, t)
+	await get_tree().create_timer(t).timeout
+
+
+## Three words in the air beside the planet: what has gone odd in the line. A click, 1 to 3, or left, right and A.
+class OddWords extends CanvasLayer:
+	signal picked(id: int)
+	const WILD: Array[int] = [Odd.BURST, Odd.STICKY, Odd.QUICK, Odd.HOLLOW, Odd.LOUD, Odd.DULL, Odd.FAT]      # the ones the leader version knows
+	const SAYS := {Odd.BURST: "It pops when it dies. The bird stays away for a while.", Odd.STICKY: "The wind lets go first.", Odd.QUICK: "Much faster, and always hungry.",
+		Odd.HOLLOW: "It hardly sinks. The wind likes it better.", Odd.LOUD: "Its call reaches a good deal further.", Odd.DULL: "The stare only half burns.", Odd.FAT: "It lasts much longer without food. Slower."}
+	var _ids: Array[int] = []
+	var _on := 0
+	var _rows: Array[Control] = []
+
+	func offer(ids: Array) -> void:
+		layer = 20
+		_ids.assign(ids)
+		if _ids.is_empty():
+			(func() -> void: picked.emit(-1)).call_deferred()
+			return
+		_text("Something in them has changed. Pick one.", "DMMono-Medium", 24, Vector2(0, 0.09), 1.0)
+		for i in _ids.size():
+			var x := (i + 0.5) / _ids.size() - 0.5
+			var c := _text(Odd.ALL[_ids[i]].name, "BagelFatOne-Regular", 44, Vector2(x, 0.77), 1.0 / _ids.size())
+			var l := _text(SAYS[_ids[i]], "DMMono-Medium", 19, Vector2(x, 0.84), 0.9 / _ids.size())
+			_rows.append(c)
+			for n: Label in [c, l]:
+				n.mouse_filter = Control.MOUSE_FILTER_STOP
+				n.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+				n.mouse_entered.connect(func() -> void: _to(i))
+				n.gui_input.connect(func(ev: InputEvent) -> void:
+					if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT: picked.emit(_ids[i]))
+		_to(0)
+
+	func _to(i: int) -> void:
+		_on = i
+		for k in _rows.size(): _rows[k].modulate.a = 1.0 if k == i else 0.4
+
+	func _text(t: String, font: String, px: int, where: Vector2, wide: float) -> Label:
+		var l := Label.new()
+		l.text = t
+		l.add_theme_font_override("font", load("res://assets/fonts/%s.ttf" % font))
+		l.add_theme_font_size_override("font_size", px)
+		l.add_theme_color_override("font_color", Color("#2b2622"))
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		l.anchor_left = 0.5 + where.x - wide * 0.5
+		l.anchor_right = 0.5 + where.x + wide * 0.5
+		l.anchor_top = where.y
+		l.anchor_bottom = where.y
+		add_child(l)
+		return l
+
+	func _unhandled_input(event: InputEvent) -> void:
+		if _ids.is_empty(): return
+		if event is InputEventKey and event.pressed and not event.echo and event.keycode >= KEY_1 and event.keycode < KEY_1 + _ids.size(): picked.emit(_ids[event.keycode - KEY_1])
+		elif event.is_action_pressed("ui_left"): _to(posmod(_on - 1, _ids.size()))
+		elif event.is_action_pressed("ui_right"): _to(posmod(_on + 1, _ids.size()))
+		elif event.is_action_pressed("ui_accept"): picked.emit(_ids[_on])

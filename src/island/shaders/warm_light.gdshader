@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled;
+#include "res://src/planet/planet.gdshaderinc"
 // Soft warm light with no lamp: a ring on the ground round a nest or a find (UV.x from the inner edge to the outer one),
 // or, with `disc`, a glow that faces the camera behind the part that comes out of the egg.
 uniform vec3 colour : source_color = vec3(1.0, 0.88, 0.52);
@@ -8,10 +9,10 @@ uniform bool disc = false;
 uniform float pull = 0.0;             // metres towards the camera (negative: away), so uneven ground does not cut a ring
 
 void vertex() {
-	vec4 v = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
+	vec4 v = VIEW_MATRIX * vec4(planet_point((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz), 1.0);
 	if (disc) {
 		float s = length(MODEL_MATRIX[0].xyz);
-		v = VIEW_MATRIX * MODEL_MATRIX[3] + vec4(VERTEX.xy * s, 0.0, 0.0);
+		v = VIEW_MATRIX * vec4(planet_point(MODEL_MATRIX[3].xyz), 1.0) + vec4(VERTEX.xy * s, 0.0, 0.0);
 	}
 	v.z += pull;
 	POSITION = PROJECTION_MATRIX * v;

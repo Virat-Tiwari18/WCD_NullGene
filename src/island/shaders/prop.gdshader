@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
+#include "res://src/planet/planet.gdshaderinc"
 // Rocks, plants, berries, the nest, the missing piece and the stalker. With pop on, a prop pushes up out of the
 // clay when the land under it is seen (a little overshoot) and follows the drawn ground. Plants lean in the wind.
 #include "res://src/island/clay.gdshaderinc"
@@ -58,6 +59,7 @@ void vertex() {
 	vec3 bio = textureLod(biome, (o.xz + (grid - 1.0) * 0.5 + 0.5) / grid, 0.0).rgb;
 	bio_tint = mix(mix(mix(vec3(1.0), tint_wind, bio.r), tint_bog, bio.g), tint_ash, bio.b);
 	VERTEX = (inverse(MODEL_MATRIX) * vec4(w, 1.0)).xyz;
+	planet(VERTEX, NORMAL, MODEL_MATRIX);
 }
 
 void fragment() {
@@ -66,7 +68,7 @@ void fragment() {
 	float lo = 0.5;
 	vec3 g = tri_grad(tex_clay, p, n, 0.35, 3.0);
 	vec3 nn = dent(n, g, dent_amt * 0.25);
-	NORMAL = normalize((VIEW_MATRIX * vec4(nn, 0.0)).xyz);
+	NORMAL = normalize((VIEW_MATRIX * vec4(planet_turn(nn, wpos), 0.0)).xyz);
 	vec3 base = base_c * bio_tint * mix(vec3(0.88), vec3(1.12), vary);
 	float m = clamp(COLOR.r, 0.0, 1.0);
 	vec3 c = mix(base, second_c, m);

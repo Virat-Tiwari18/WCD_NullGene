@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
+#include "res://src/planet/planet.gdshaderinc"
 // An egg of clay, in two halves: cream with warm speckles outside, deeper inside. COLOR.r: 1 inside, 0.5 the broken edge,
 // 0 outside. UV.x: round the egg (0.5 the front), UV.y: metres above the crack. `crack` draws the jagged line, from the
 // front round to the back; `glow` is the warm light that comes out of it.
@@ -21,6 +22,7 @@ varying vec3 rest_n;
 void vertex() {
 	rest = VERTEX;                        // both halves keep the whole egg's own coordinates, so they share the speckles
 	rest_n = NORMAL;
+	planet(VERTEX, NORMAL, MODEL_MATRIX);
 }
 
 vec4 hash43(vec3 p) {
@@ -32,7 +34,7 @@ vec4 hash43(vec3 p) {
 void fragment() {
 	vec3 n = normalize(rest_n);
 	vec3 nn = dent(n, tri_grad(tex_clay, rest, n, 0.6, 3.0), 0.010);
-	NORMAL = normalize((VIEW_MATRIX * (MODEL_MATRIX * vec4(nn, 0.0))).xyz);
+	NORMAL = normalize((VIEW_MATRIX * vec4(planet_turn((MODEL_MATRIX * vec4(nn, 0.0)).xyz, (MODEL_MATRIX * vec4(rest, 1.0)).xyz), 0.0)).xyz);
 	vec3 c = shell_c;
 	float inside = step(0.75, COLOR.r);
 	float edge = step(0.25, COLOR.r) * (1.0 - inside);

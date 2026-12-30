@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled, shadows_disabled, depth_draw_never, blend_mix;
+#include "res://src/planet/planet.gdshaderinc"
 // Thin pale ribbons of clay dust that run over the ground the way the wind blows, only where it is strong.
 // INSTANCE_CUSTOM: x = phase, y = speed, z = local strength (gale), w = height wobble.
 uniform sampler2D seen : filter_linear, repeat_disable, hint_default_black;
@@ -41,7 +42,7 @@ void vertex() {
 	along = UV.x;
 	fade = smoothstep(0.0, 0.2, t) * (1.0 - smoothstep(0.8, 1.0, t));
 	amt = INSTANCE_CUSTOM.z * smoothstep(0.55, 1.0, textureLod(seen, (c + (grid - 1.0) * 0.5 + 0.5) / grid, 0.0).r);
-	POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(p.x, y, p.y, 1.0);
+	POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(planet_point(vec3(p.x, y, p.y)), 1.0);
 }
 
 void fragment() {

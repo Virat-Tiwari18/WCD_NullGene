@@ -22,3 +22,18 @@ rendering_device/fallback_to_opengl3=true
 anti_aliasing/quality/msaa_3d=1
 anti_aliasing/quality/screen_space_aa=0
 textures/canvas_textures/default_texture_filter=2
+
+[shader_globals]
+
+planet_k={
+"type": "float",
+"value": 0.0
+}
+planet_c={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
+planet_r={
+"type": "float",
+"value": 15.0
+}

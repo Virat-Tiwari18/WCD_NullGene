@@ -1,11 +1,13 @@
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
+#include "res://src/planet/planet.gdshaderinc"
 // The stalker's eye. Looks along local +x. Whites, a dark iris and a pupil that shrinks when it locks on.
 uniform float pupil = 0.50;
 uniform float lock_amt = 0.0;
 varying vec3 lp;
 void vertex() {
 	lp = VERTEX;
+	planet(VERTEX, NORMAL, MODEL_MATRIX);
 }
 void fragment() {
 	vec3 d = normalize(lp);

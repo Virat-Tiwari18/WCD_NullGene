@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled, shadows_disabled, depth_draw_never, depth_test_disabled, blend_mix;
+#include "res://src/planet/planet.gdshaderinc"
 // The stalker's gaze: one soft warm pool laid over the drawn ground.
 // The mesh is a fan in local space (x forward). Vertices ride on the highest clay nearby in the vertex shader.
 uniform sampler2D seen : filter_linear, repeat_disable, hint_default_black;
@@ -34,7 +35,12 @@ void vertex() {
 	float gy = mix(blank_y, hmax(huv), smoothstep(0.0, 1.0, s));
 	pol = UV;
 	wxz = w.xz;
-	POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(w.x, gy + 0.16, w.z, 1.0);
+	vec3 on = vec3(w.x, gy + 0.16, w.z);
+	if (planet_k >= 0.0005) {          // VERTEX too: the depth test below compares against it
+		on = planet_point(on);
+		VERTEX = (inverse(MODEL_MATRIX) * vec4(on, 1.0)).xyz;
+	}
+	POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(on, 1.0);
 }
 
 void fragment() {

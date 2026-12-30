@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
+#include "res://src/planet/planet.gdshaderinc"
 // The bird's face in one mesh: two small eyes that look at the tip of the beak, and two cross clay brows.
 // UV.x = 1 on a brow, 0 on an eyeball. UV.y = the side (+1 right, -1 left). The eyeball's normal is its direction.
 #include "res://src/creature/shaders/clay_surface.gdshaderinc"
@@ -15,6 +16,7 @@ void vertex() {
 	if (UV.x > 0.5) {
 		VERTEX.y += brow_lift * (0.035 + 0.55 * max(0.22 - abs(VERTEX.x), 0.0));    // the inner ends go up most
 	}
+	planet(VERTEX, NORMAL, MODEL_MATRIX);
 }
 
 void fragment() {

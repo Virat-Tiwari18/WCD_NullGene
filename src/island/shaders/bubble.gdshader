@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
+#include "res://src/planet/planet.gdshaderinc"
 // Lazy amber bubbles: swell up out of the bog, hang, and pop away.
 uniform sampler2D seen : filter_linear, repeat_disable, hint_default_black;
 uniform vec2 grid = vec2(45.0, 33.0);
@@ -13,6 +14,7 @@ void vertex() {
 	float k = (grow + pop * 0.3) * smoothstep(0.85, 1.0, s);
 	VERTEX *= k;
 	VERTEX.y += 0.05 * k;
+	planet(VERTEX, NORMAL, MODEL_MATRIX);
 }
 void fragment() {
 	ALBEDO = c0;

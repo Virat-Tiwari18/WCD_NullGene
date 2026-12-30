@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
+#include "res://src/planet/planet.gdshaderinc"
 // The balls of the eyes. CUSTOM0 is the direction on the ball; the pupil is painted at -Z, and the bone turns the ball.
 uniform vec3 white : source_color = vec3(0.93, 0.90, 0.84);
 uniform vec3 iris : source_color = vec3(0.93, 0.90, 0.84);
@@ -13,7 +14,7 @@ instance uniform float dark = 0.0;
 instance uniform float wide = 0.0;         // -1 pinhole .. 1 huge
 varying vec3 dir;
 
-void vertex() { dir = CUSTOM0.xyz; }
+void vertex() { dir = CUSTOM0.xyz; planet(VERTEX, NORMAL, MODEL_MATRIX); }
 
 void fragment() {
 	vec3 d = normalize(dir);
