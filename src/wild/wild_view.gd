@@ -1093,6 +1093,7 @@ func _bird_step(dt: float) -> void:
 		shadow.set_shader_parameter("radius", cur[BirdView.SR] * 0.30)
 		shadow.set_shader_parameter("reach", 0.66)
 		shadow.set_shader_parameter("rim_w", 0.28)
+		shadow.set_shader_parameter("rim", cur[BirdView.RIM] * 0.6)
 		shadow.set_shader_parameter("soft", 0.06)
 
 
