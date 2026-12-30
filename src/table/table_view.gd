@@ -966,7 +966,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				else:
 					var left := Fossils.buried(fossils, h) if h >= 0 and h < done and h < 5 else 0
 					var more: String = ["", "Something is still buried there.", "Two things are still buried there."][left]
-				say(c, (best_line(h) + " " + more).strip_edges())
+					say(c, (best_line(h) + " " + more).strip_edges())
 	elif event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if _seed_open and mb.pressed:

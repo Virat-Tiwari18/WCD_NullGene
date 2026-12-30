@@ -58,6 +58,8 @@ var _food_left := PackedInt32Array()
 var _stalker: IslandStalker
 var _textures := {}
 var _view_yaw := 0.0                     # radians, see best_yaw()
+var goal_gene := -2                      # what lies in the egg of the goal nest: 0..5 a part, -1 no egg, -2 a pebble. Set before build()
+var goal_looks: Looks = null             # whose clay the part in the egg is; null: plain golden. Set before build()
 
 
 # ------------------------------------------------------------------ public
@@ -1018,46 +1020,16 @@ func _build_nest_goal() -> void:
 	nest.material_override = _prop_mat(Color(0.80, 0.60, 0.44), Color(0.92, 0.80, 0.66), 0.0, false, 0.76, 0.05)
 	add_child(nest)
 
-	# the missing piece: a chunky jigsaw plate leaning up towards the camera, with its outline dashed on the ground
-	var goal := MeshInstance3D.new()
-	goal.name = "Goal"
-	goal.mesh = _mesh("goal_piece", _stand_in(0.9, 1.0))
-	goal.position = Vector3(isl.goal.x, BLANK_Y + 0.74, isl.goal.y)
-	goal.basis = Basis(Vector3.UP, _view_yaw) * Basis(Vector3.RIGHT, 0.55) * Basis.from_scale(Vector3(1.3, 1.3, 1.3))
-	goal.material_override = _prop_mat(Color(0.92, 0.52, 0.24), Color(0.98, 0.76, 0.50), 0.0, false, 0.62, 0.05)
+	# the goal: a big woven nest, the missing part in it as an egg (it stands on the flat ground like the old piece did)
+	var goal := GoalView.make(goal_gene, goal_looks)
+	goal.position = Vector3(isl.goal.x, BLANK_Y, isl.goal.y)
+	goal.rotation.y = _view_yaw              # the drawing on the egg faces the camera
 	add_child(goal)
 
-	var dash := MeshInstance3D.new()
-	dash.name = "GoalOutline"
-	dash.mesh = _outline_mesh()
-	dash.position = Vector3(isl.goal.x, BLANK_Y + 0.05, isl.goal.y)
-	dash.rotation.y = _view_yaw
-	dash.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	dress_dashes(dash.mesh)
-	add_child(dash)
 
-
-## the plan of goal_piece.glb (a plate, tabs on +x and -z, bites on -x and +z), grown by a margin; < 0 inside
+## the goal nest from above, < 0 inside: the herd gathers round it
 static func _plan(p: Vector2) -> float:
-	var q := p / 1.3
-	var d := _sd_box(q, Vector2(1.5, 1.1), 0.32)
-	d = minf(d, (q - Vector2(1.95, 0.15)).length() - 0.46)
-	d = minf(d, _sd_box(q - Vector2(1.62, 0.15), Vector2(0.34, 0.30), 0.1))
-	d = minf(d, (q - Vector2(-0.3, -1.62)).length() - 0.46)
-	d = minf(d, _sd_box(q - Vector2(-0.3, -1.3), Vector2(0.30, 0.34), 0.1))
-	d = maxf(d, -((q - Vector2(-1.5, 0.1)).length() - 0.48))
-	d = maxf(d, -((q - Vector2(0.45, 1.1)).length() - 0.48))
-	return d * 1.3 - 0.50
-
-
-static func _sd_box(p: Vector2, b: Vector2, r: float) -> float:
-	var q := p.abs() - b + Vector2(r, r)
-	return Vector2(maxf(q.x, 0.0), maxf(q.y, 0.0)).length() + minf(maxf(q.x, q.y), 0.0) - r
-
-
-static func _plan_grad(p: Vector2) -> Vector2:
-	var e := 0.004
-	return Vector2(_plan(p + Vector2(e, 0)) - _plan(p - Vector2(e, 0)), _plan(p + Vector2(0, e)) - _plan(p - Vector2(0, e))) / (2.0 * e)
+	return p.length() - GoalView.ROUND
 
 
 ## The two surfaces of a dashed loop: pale underlay, dark ink. `fading`: both can be faded with alpha (the fossil's line goes away).
@@ -1083,28 +1055,6 @@ static func dress_dashes(mesh: ArrayMesh, fading := false) -> Array[StandardMate
 ## The real height of the clay at a point, whatever has been revealed (props stand on this and rise by the reveal).
 func real_ground(at: Vector2) -> float:
 	return _lerp_grid(_hf, at.x, at.y) if not _hf.is_empty() else BLANK_Y
-
-
-## One closed line round the piece's plan, cut into even dashes, as flat ribbons in the xz plane.
-func _outline_mesh() -> ArrayMesh:
-	# find the line on +x, then walk round it
-	var x := 0.0
-	while _plan(Vector2(x, 0.0)) < 0.0 and x < 6.0:
-		x += 0.02
-	var p := Vector2(x, 0.0)
-	var pts: Array[Vector2] = [p]
-	var h := 0.05
-	for _i in 1200:
-		var g := _plan_grad(p)
-		var t := Vector2(-g.y, g.x).normalized()
-		p += t * h
-		for _k in 3:
-			var g2 := _plan_grad(p)
-			p -= g2 * _plan(p) / maxf(g2.length_squared(), 0.0001)
-		if pts.size() > 30 and p.distance_to(pts[0]) < h * 0.8:
-			break
-		pts.append(p)
-	return dashed_loop(pts)
 
 
 ## A closed loop of points (about 5 cm apart) cut into even dashes, as flat ribbons in the xz plane. Surface 0 is a wide pale

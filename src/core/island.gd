@@ -54,6 +54,18 @@ var gust_power := PackedFloat32Array()
 var _centre: Array
 var _radius: Array
 
+# the wild islands of the leader version: one barrier across the land, coast to coast
+const BAND_X := 3.5
+## half width per family (see Kin) that gets you through: mist, hedge, cliff, rockfall, glaze, stare, lake, canyon, storm, snappers
+const BAND_HALF: Array[float] = [3.8, 0.9, 1.6, 1.0, 3.0, 4.2, 2.7, 1.25, 3.2, 3.8]
+var barrier := -1                    # the family (0..9) this island asks for, -1 = an island of the herd version
+var sites: Array[Vector2] = []       # where a nest can be built: two before the barrier, one behind it
+var pits := PackedVector2Array()     # what lies hidden in the mist or under the ground
+var wall := PackedVector2Array()     # the bushes of the hedge, the stones of the rockfall
+var things: Array[Vector3] = []      # x, z, kind: 0 a stone, 1 a stick
+var food_kind := PackedInt32Array()  # per food spot: 0 low berries, 1 high ones, 2 nuts
+var _bend := 0.0
+
 
 static func stream(p_seed: String, tag: String) -> RandomNumberGenerator:
 	var r := RandomNumberGenerator.new()
@@ -79,6 +91,44 @@ static func make(p_seed: String, p_wind: float, p_water: float, p_slope: float, 
 	return s
 
 
+## An island for the leader version. `p_barrier`: the family that gets a pack through.
+static func make_wild(p_seed: String, p_wind: float, p_water: float, p_slope: float, p_barrier: int, t: Tuning) -> Island:
+	var s := Island.new()
+	s.seed_text = p_seed
+	s.wind = p_wind
+	s.water = p_water
+	s.slope = p_slope
+	s.barrier = p_barrier
+	s.watcher = p_barrier == 5
+	s._layout_and_height()
+	s.windy = p_wind > 0.0 or p_barrier == 8 or s.guards.has(Guard.GALE)
+	s._gradients()
+	s._place_boulders()
+	s._shelter()
+	s._sight()
+	s._place_wild(t)
+	return s
+
+
+## Where the middle of the barrier runs at this z.
+func band_x(z: float) -> float:
+	return BAND_X + 1.3 * sin(z * 0.23 + _bend)
+
+
+## 0 outside the barrier, 1 in it.
+func band(x: float, z: float) -> float:
+	if barrier < 0: return 0.0
+	var w := BAND_HALF[barrier]
+	return 1.0 - smoothstep(w - 0.7, w + 0.5, absf(x - band_x(z)))
+
+
+## Before (-1), in (0) or behind (1) the barrier.
+func side_of(p: Vector2) -> int:
+	if barrier < 0: return -1
+	var u := p.x - band_x(p.y)
+	return 0 if absf(u) < BAND_HALF[barrier] else (-1 if u < 0.0 else 1)
+
+
 func _layout_and_height() -> void:
 	var r := stream(seed_text, "layout")
 	var n1 := FastNoiseLite.new()
@@ -97,6 +147,9 @@ func _layout_and_height() -> void:
 	var side := 1.0 if r.randf() < 0.5 else -1.0
 	var ang := side * PI * 0.5 + r.randf_range(-0.5, 0.5)
 	wind_dir = Vector2(cos(ang), sin(ang))
+	if barrier >= 0:
+		_bend = (seed_text + ":bend").hash() % 628 * 0.01
+		if barrier == 8: wind_dir = Vector2(-0.88, 0.47 * side)     # the storm throws you back where you came from
 
 	# where each pressure sits. Slots are staggered, so there is ground to go round.
 	var kinds: Array[int] = []
@@ -129,6 +182,9 @@ func _layout_and_height() -> void:
 		var ss := zs if absf(c.y) < 0.5 else signf(c.y)
 		stalker = Vector2(c.x, clampf(c.y + ss * 5.5, -10.5, 10.5))
 		stalker_face = atan2(-stalker.y, -stalker.x * 0.35)
+		if barrier >= 0:                                            # it stands behind the barrier and looks at it
+			stalker = Vector2(BAND_X + 6.4, clampf(c.y * 0.3, -3.0, 3.0))
+			stalker_face = PI
 
 	for a in [h, coast, bog, gale, lee, hide, steep, gx, gz, w_wind, w_bog, w_ash]:
 		a.resize(N)
@@ -222,6 +278,54 @@ func _layout_and_height() -> void:
 					Guard.LAP:
 						y = lerpf(y, 1.0, 1.0 - smoothstep(1.0, 3.0, fd))
 						depth *= smoothstep(1.0, 3.0, fd)
+			if barrier >= 0:
+				var b := band(x, z)
+				var u := x - band_x(z)
+				match barrier:
+					Kin.EYES:
+						y = lerpf(y, 1.0 + 0.35 * n1.get_noise_2d(x * 2.0, z * 2.0), b)
+						depth *= 1.0 - b
+						wb = maxf(wb, b * 0.7)
+						wa = maxf(wa, b * 0.35)
+					Kin.MOUTH, Kin.ARMS:
+						var flat := 1.0 - smoothstep(1.6, 3.4, absf(u))
+						y = lerpf(y, 0.95, flat)
+						depth *= 1.0 - flat
+					Kin.LEGS:
+						# a wall: steep where you come from, easy behind
+						var up := smoothstep(-1.2, 0.3, u) * (1.0 - smoothstep(0.9, 6.0, u))
+						y = maxf(y, lerpf(y, 3.9, up))
+						depth *= 1.0 - minf(1.0, up * 3.0)
+					Kin.TAIL:
+						# a glazed back of clay: you slide off it the way you came
+						var up := smoothstep(-3.2, 0.9, u) * (1.0 - smoothstep(1.2, 3.6, u))
+						y = lerpf(y, 0.9 + 2.0 * up, b)
+						depth *= 1.0 - b
+						wa = maxf(wa, b * 0.5)
+						ww = maxf(ww, b * 0.6)
+					Kin.SHELL:
+						y = lerpf(y, 0.95, b * 0.8)
+						depth *= 1.0 - b
+						wa = maxf(wa, b)
+					Kin.FINS:
+						depth = maxf(depth * (1.0 - b), b)
+						ww *= 1.0 - b
+						wb = maxf(wb, b)
+					Kin.WINGS:
+						# a crack through the whole island
+						var near := 1.0 - smoothstep(2.2, 4.0, absf(u))
+						depth *= 1.0 - near
+						y = lerpf(y, 1.35, near)
+						if absf(u) < 1.35: y = -1.3
+					Kin.SPIKES:
+						y = lerpf(y, 1.5 + 0.3 * n1.get_noise_2d(x * 2.0, z * 2.0), b)
+						depth *= 1.0 - b
+						blow = lerpf(blow, 1.9, b)
+						ww = maxf(ww, b)
+					Kin.FEELERS:
+						y = lerpf(y, 1.05 + 0.25 * n1.get_noise_2d(x * 2.0, z * 2.0), b)
+						depth *= 1.0 - b
+						wa = maxf(wa, b * 0.8)
 			if depth > 0.02:
 				y = BOG_Y - 0.15 - depth * 0.9
 			h[n] = y
@@ -267,6 +371,7 @@ func _hide_fossils(warp_noise: FastNoiseLite) -> void:
 				Guard.ISLET: s = 4.0 * w[1] - 4.0 * w[2]
 				Guard.LAP: s = -absf(p.distance_to(stalker) - 5.5)
 			if watcher and p.distance_to(stalker) < 4.5: continue
+			if barrier >= 0 and absf(p.x - BAND_X) < 7.5: continue
 			if g == Guard.RAMP:
 				var foot := p + (p - nest).normalized() * 9.0
 				var fe := pow(pow(absf(foot.x) / 21.0, 3.2) + pow(absf(foot.y) / 15.0, 3.2), 1.0 / 3.2)
@@ -315,6 +420,7 @@ func _place_boulders() -> void:
 		if coast[n] < 2.0 or bog[n] > 0.0: continue
 		if p.distance_to(nest) < 4.5 or p.distance_to(goal) < 4.5: continue
 		if watcher and p.distance_to(stalker) < 3.0: continue
+		if barrier >= 0 and band(p.x, p.y) > 0.0: continue
 		var ok := true
 		for q in fossils:
 			if q.distance_to(p) < 5.5: ok = false
@@ -389,6 +495,66 @@ func _place_food(t: Tuning) -> void:
 		for q in food:
 			if q.distance_to(p) < 4.2: ok = false
 		if ok: food.append(p)
+
+
+## Food, places for a nest, and what lies hidden, for the leader version.
+func _place_wild(t: Tuning) -> void:
+	var r := stream(seed_text, "wild")
+	for want: Vector3 in [Vector3(-7.5, 0, -1), Vector3(-3.0, 0, 1), Vector3(10.0, 0, 0)]:
+		var sgn := 1.0 if (seed_text + ":sites").hash() % 2 == 0 else -1.0
+		var best := Vector2.INF
+		var score := -1e9
+		for k in 160:
+			var p := Vector2(want.x + r.randf_range(-2.2, 2.2), r.randf_range(-9.5, 9.5))
+			var n := node_at(p.x, p.y)
+			if coast[n] < 2.4 or bog[n] > 0.0 or rock[n] == 1 or steep[n] > 0.45 or band(p.x, p.y) > 0.0: continue
+			if p.distance_to(nest) < 7.0 or p.distance_to(goal) < 5.0: continue
+			if watcher and p.distance_to(stalker) < 4.0: continue
+			var sc := -steep[n] * 4.0 + (p.y * want.z * sgn * 0.25 if want.z != 0.0 else 0.0) + r.randf()
+			for q in sites:
+				if q.distance_to(p) < 6.0: sc -= 5.0
+			for q in fossils:
+				if q.distance_to(p) < 3.0: sc -= 5.0
+			if sc > score:
+				score = sc
+				best = p
+		if best.is_finite(): sites.append(best)
+	for k in 900:
+		if food.size() >= 18: break
+		var far_side := food.size() % 4 == 3
+		var p := Vector2(r.randf_range(7.0, 19.0) if far_side else r.randf_range(-20.0, 0.5), r.randf_range(-13.5, 13.5))
+		var n := node_at(p.x, p.y)
+		if coast[n] < 1.4 or bog[n] > 0.0 or rock[n] or steep[n] > 0.8 or band(p.x, p.y) > 0.0: continue
+		if p.distance_to(nest) < 3.4 or p.distance_to(goal) < 3.5: continue
+		if watcher and p.distance_to(stalker) < 2.5: continue
+		var ok := true
+		for q in fossils + sites:
+			if q.distance_to(p) < 1.8: ok = false
+		for q in food:
+			if q.distance_to(p) < 3.0: ok = false
+		if ok: food.append(p)
+	for i in food.size(): food_kind.append([0, 0, 1, 0, 2, 0, 0, 1][i % 8])
+	for k in 400:
+		if things.size() >= 9: break
+		var p := Vector2(r.randf_range(-19.0, 1.0), r.randf_range(-12.5, 12.5))
+		var n := node_at(p.x, p.y)
+		if coast[n] < 1.6 or bog[n] > 0.0 or rock[n] or steep[n] > 0.7 or band(p.x, p.y) > 0.0 or p.distance_to(nest) < 2.6: continue
+		things.append(Vector3(p.x, p.y, things.size() % 2))
+	if barrier == Kin.MOUTH or barrier == Kin.ARMS:
+		var z := -16.0
+		while z < 16.2:
+			var p := Vector2(band_x(z), z)
+			if coast[node_at(p.x, p.y)] > -0.6: wall.append(p)
+			z += 0.8
+	if barrier == Kin.EYES or barrier == Kin.FEELERS:
+		for k in 2600:
+			var z := r.randf_range(-15.0, 15.0)
+			var p := Vector2(band_x(z) + r.randf_range(-3.0, 3.0), z)
+			if coast[node_at(p.x, p.y)] < 0.6: continue
+			var ok := true
+			for q in pits:
+				if q.distance_to(p) < 1.45: ok = false
+			if ok: pits.append(p)
 
 
 func _plan_gusts(t: Tuning) -> void:

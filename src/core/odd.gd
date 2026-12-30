@@ -3,22 +3,22 @@ extends RefCounted
 ## Oddities: what a line picks up on its way, one after each island. Each does something the player can see, and has a price.
 ## A line's oddities are a bit mask. Some change the numbers of the species (dress), the others are rules inside Sim.run.
 
-enum { BURST, STICKY, RUBBER, QUICK, HOLLOW, LOUD, DULL, SECOND, NOSE, FAT, BROOD, LIGHT }
+enum { BURST, STICKY, RUBBER, QUICK, HOLLOW, LOUD, DULL, SECOND, NOSE, FAT, BROOD, SLEEP }
 const COUNT := 12
 
 const ALL: Array[Dictionary] = [
-	{"id": BURST, "name": "Bursts", "line": "Pops when it dies and scares every hunter off. The pop hurts its neighbours."},
-	{"id": STICKY, "name": "Sticky", "line": "They cling together, and a clump is hard to blow over. A little slower."},
+	{"id": BURST, "name": "Bursts", "line": "Pops when it dies, and the bird stays away for a while. The pop hurts its neighbours."},
+	{"id": STICKY, "name": "Sticky", "line": "They cling to each other: hard to blow over, easy to hit."},
 	{"id": RUBBER, "name": "Rubber", "line": "Knocks hardly hurt. They bounce a good deal further."},
 	{"id": QUICK, "name": "Quick", "line": "Much faster, and always hungry."},
 	{"id": HOLLOW, "name": "Hollow bones", "line": "They hardly sink. The wind likes them better."},
-	{"id": LOUD, "name": "Loud", "line": "Every call sends a hunter running. The stalker hears it too."},
+	{"id": LOUD, "name": "Loud", "line": "They run when you call. The stalker hears it too."},
 	{"id": DULL, "name": "Dull skin", "line": "The stalker's look only half burns. They see less far."},
 	{"id": SECOND, "name": "Second wind", "line": "The first two to fall get up again. All set out hungrier."},
-	{"id": NOSE, "name": "Long nose", "line": "They pick up eggs and clay from three steps away. Hungrier."},
-	{"id": FAT, "name": "Fat", "line": "They can go much longer without food. Slower."},
-	{"id": BROOD, "name": "Big brood", "line": "Eight more eggs after every island. Smaller appetites, smaller strength."},
-	{"id": LIGHT, "name": "Light sleepers", "line": "Every second one lies still by itself when the island attacks. Slower."},
+	{"id": NOSE, "name": "Long nose", "line": "They pick up finds from three steps away. Hungrier."},
+	{"id": FAT, "name": "Fat", "line": "They last much longer without food. Slower."},
+	{"id": BROOD, "name": "Big brood", "line": "Six more eggs after every island. Thinner skins."},
+	{"id": SLEEP, "name": "Sleepwalkers", "line": "Lying still, they creep on towards the nest. They never rest."},
 ]
 
 
@@ -41,7 +41,6 @@ static func dress(sp: Species, mask: int) -> Species:
 		s.set(k, sp.get(k))
 	s.size = sp.size.duplicate()
 	s.part = sp.part.duplicate()
-	if has(mask, STICKY): s.speed *= 0.95
 	if has(mask, RUBBER): s.sail *= 1.10
 	if has(mask, QUICK):
 		s.speed *= 1.20
@@ -51,16 +50,11 @@ static func dress(sp: Species, mask: int) -> Species:
 		s.hold *= 0.90
 	if has(mask, DULL): s.sight = maxf(1.4, s.sight * 0.7)
 	if has(mask, SECOND): s.energy *= 0.88
-	if has(mask, NOSE):
-		s.sight *= 1.3
-		s.upkeep *= 1.08
+	if has(mask, NOSE): s.upkeep *= 1.08
 	if has(mask, FAT):
 		s.energy *= 1.35
 		s.speed *= 0.93
-	if has(mask, BROOD):
-		s.upkeep *= 0.95
-		s.vuln *= 1.12
-	if has(mask, LIGHT): s.speed *= 0.95
+	if has(mask, BROOD): s.vuln *= 1.12
 	return s
 
 
@@ -68,10 +62,10 @@ static func dress(sp: Species, mask: int) -> Species:
 static func offer(text: String, have: int, next: Dictionary) -> Array[int]:
 	var r := Island.stream(text, "odd")
 	var fits: Array[int] = []
-	if float(next.get("wind", 0.0)) > 0.15: fits.append_array([STICKY, RUBBER, LIGHT])
+	if float(next.get("wind", 0.0)) > 0.15: fits.append_array([STICKY, RUBBER, SLEEP])
 	if float(next.get("water", 0.0)) > 0.15: fits.append_array([HOLLOW, QUICK])
-	if bool(next.get("watcher", false)): fits.append_array([DULL, LIGHT])
-	if bool(next.get("hunter", false)): fits.append_array([BURST, LOUD, STICKY])
+	if bool(next.get("watcher", false)): fits.append_array([DULL, SLEEP])
+	if bool(next.get("bird", false)): fits.append_array([BURST, LOUD, QUICK])
 	var left: Array[int] = []
 	for i in COUNT:
 		if not has(have, i): left.append(i)

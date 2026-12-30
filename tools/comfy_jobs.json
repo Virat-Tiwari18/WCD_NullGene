@@ -1,67 +1,390 @@
 {
-  "image": {
-    "con_island": {
-      "size": [1280, 720], "seed": 21, "refs": ["ref_1.png"],
-      "neg": ", clouds, sky, floating rocks, people, hologram, neon, laboratory",
-      "prompt": "Use the pale studio backdrop, soft light and plasticine material of image 1. A single handmade clay diorama of a small wild island, photographed as a museum model on a pale warm-grey seamless studio table, seen from a high three-quarter angle so the whole island is visible. The island is a thick irregular slab of plasticine with coloured strata showing on its cut sides. One side is a pale turquoise windy ridge with a cliff edge, the middle is a glossy amber and ochre bog with rounded pools, the far side is dark crimson ashy ground. Tiny round clay creatures walk across it in a loose line. Thumbprints and tool marks in the clay, chunky simple shapes, soft contact shadow under the slab, lots of empty calm space around it."
-    },
-    "con_creature": {
-      "size": [1280, 720], "seed": 22, "refs": ["ref_1.png"],
-      "neg": ", hologram, neon, glow, laboratory, realistic animal, multiple creatures",
-      "prompt": "Use the pale studio backdrop, soft light and plasticine material of image 1. One charming round handmade clay creature standing alone in the centre of a pale warm-grey seamless studio backdrop, three-quarter view. Its body is a single fused lump of lumpy teal plasticine with thumbprints. It has two big white clay eyes with dark pupils on short stubs looking up at the viewer, four chunky detached clay legs with gaps between leg and body like a toy, small paddle fins at its sides, and two bent antennae with ball tips. A curious, slightly silly expression. One soft shadow on the floor, lots of empty space."
-    },
-    "con_reveal": {
-      "size": [1280, 720], "seed": 25, "refs": ["con_island.png"],
-      "neg": ", clouds, sky, floating rocks, people, hologram, neon, large creatures",
-      "prompt": "Same material, camera, backdrop and light as image 1. The clay island slab, but most of it is still blank unworked clay: smooth, pale, warm-white and featureless. Only a winding strip through the middle has been sculpted into land, with turquoise ridges, amber pools and crimson bumps rising out of the blank clay and small clay plants, its edges fading softly back into the smooth pale clay. A small group of very tiny round clay creatures walks at the end of the coloured strip. Thumbprints, soft contact shadow, lots of empty calm space around it."
-    },
-    "con_table": {
-      "size": [1280, 720], "seed": 26, "refs": ["con_island.png"],
-      "neg": ", clouds, sky, people, hologram, neon, cardboard, wood grain",
-      "prompt": "Same material, backdrop and light as image 1. Seen from a high angle, five differently coloured clay island pieces fitted together like a jigsaw into one round clay world lying on a pale warm-grey seamless studio table. In the exact centre, where the pieces meet, there is one empty perfectly round hole the size of a small ball. One tiny plain round clay ball creature with no legs stands at the edge of the hole looking in. Thumbprints in the clay, soft single key light, lots of empty calm space around it."
-    },
-    "con_stalker": {
-      "size": [1280, 720], "seed": 23, "refs": ["ref_1.png"],
-      "neg": ", laser, tower, machine, robot, neon, gore, blood, teeth",
-      "prompt": "Use the pale studio backdrop, soft light and plasticine material of image 1. A tall handmade clay creature: a single enormous heavy-lidded eye on top of a thick bent dark crimson plasticine stalk growing out of a mound of dark ashy clay. The eye is looking down and to the side, and casts one soft warm amber cone of light on the ground in front of it. Three tiny round clay creatures hide behind a small clay ridge outside the light. Slow, sleepy and quietly menacing, but toy-like. Thumbprints in the clay, pale warm-grey seamless studio backdrop, lots of empty space."
-    },
-    "con_shelf": {
-      "size": [1280, 720], "seed": 24, "refs": ["ref_1.png"],
-      "neg": ", laboratory, neon, hologram, realistic animal",
-      "prompt": "Use the pale studio backdrop, soft light, spacing and plasticine material of image 1. A line-up of six very different small handmade clay creatures standing in a row on a pale warm-grey seamless studio floor, evenly spaced, side by side, like specimens in a museum drawer. Each is one fused lump of clay in its own colour: a coral limbless ball, a mustard long-legged strider, a teal paddle-finned swimmer, a lavender spiky hopper, a sage domed shell creature, an ochre pear-shaped creature with antennae. Thumbprints, chunky shapes, soft single key light, soft contact shadows, lots of empty space above."
-    },
-    "tex_clay": {
-      "size": [1024, 1024], "seed": 31,
-      "neg": ", objects, shadows, vignette, perspective, strong colour",
-      "prompt": "Flat even close-up surface texture of light grey modelling clay, filling the whole image edge to edge, seen straight from above with flat even lighting. Subtle pressed fingerprints, shallow thumb dents, a few fine tool scratches and smoothed seams. Uniform density, no objects, no focal point, seamless repeating material texture."
-    },
-    "tex_wind": {
-      "size": [1024, 1024], "seed": 32,
-      "neg": ", objects, plants, vignette, perspective, horizon",
-      "prompt": "Flat even surface texture of pale turquoise and frost-white plasticine smeared together by hand, filling the whole image edge to edge, seen straight from above with flat even lighting. Long directional finger smears as if combed by wind, small dents. Uniform density, no objects, no focal point, seamless repeating material texture."
-    },
-    "tex_bog": {
-      "size": [1024, 1024], "seed": 33,
-      "neg": ", objects, plants, vignette, perspective, horizon",
-      "prompt": "Flat even surface texture of ochre, amber and olive-brown plasticine pressed together by hand like wet peat, filling the whole image edge to edge, seen straight from above with flat even lighting. Rounded thumb dents and soft swirls. Uniform density, no objects, no focal point, seamless repeating material texture."
-    },
-    "tex_ash": {
-      "size": [1024, 1024], "seed": 34,
-      "neg": ", objects, lava, fire, glow, vignette, perspective, horizon",
-      "prompt": "Flat even surface texture of dark crimson and charcoal plasticine kneaded together by hand, filling the whole image edge to edge, seen straight from above with flat even lighting. Crumbly pinched lumps, fine cracks, dry edges. Uniform density, no objects, no focal point, seamless repeating material texture."
-    }
+ "image": {
+  "con_island": {
+   "size": [
+    1280,
+    720
+   ],
+   "seed": 21,
+   "refs": [
+    "ref_1.png"
+   ],
+   "neg": ", clouds, sky, floating rocks, people, hologram, neon, laboratory",
+   "prompt": "Use the pale studio backdrop, soft light and plasticine material of image 1. A single handmade clay diorama of a small wild island, photographed as a museum model on a pale warm-grey seamless studio table, seen from a high three-quarter angle so the whole island is visible. The island is a thick irregular slab of plasticine with coloured strata showing on its cut sides. One side is a pale turquoise windy ridge with a cliff edge, the middle is a glossy amber and ochre bog with rounded pools, the far side is dark crimson ashy ground. Tiny round clay creatures walk across it in a loose line. Thumbprints and tool marks in the clay, chunky simple shapes, soft contact shadow under the slab, lots of empty calm space around it."
   },
-  "audio": {
-    "sfx_pull": {"kind": "sfx", "seconds": 1.5, "seed": 3, "prompt": "single short wet suction pop, a piece of soft clay pulled off with a cork-like pop, close, dry, no reverb"},
-    "sfx_press": {"kind": "sfx", "seconds": 1.5, "seed": 4, "prompt": "single soft squish and tap, a ball of clay pressed firmly into place by a thumb, close, dry, no reverb"},
-    "sfx_chirp": {"kind": "sfx", "seconds": 1.5, "seed": 5, "prompt": "single cute short curious chirp from a small round cartoon creature, warm vocal tone, dry, no reverb"},
-    "sfx_step": {"kind": "sfx", "seconds": 1.0, "seed": 6, "prompt": "single very short soft clay footstep thud on a wooden table, dry, close"},
-    "sfx_splat": {"kind": "sfx", "seconds": 1.5, "seed": 7, "prompt": "single lump of wet clay dropped and flattened on a table, soft splat, dry, no reverb"},
-    "sfx_glug": {"kind": "sfx", "seconds": 2.0, "seed": 8, "prompt": "thick mud bubble rising and one slow glug as something small sinks, close, dry"},
-    "sfx_gust": {"kind": "sfx", "seconds": 5.0, "seed": 9, "prompt": "one gust of wind rising and falling away over a small bare ridge, airy, no whistle, no birds"},
-    "sfx_lock": {"kind": "sfx", "seconds": 2.0, "seed": 10, "prompt": "low soft wooden creak then a warm rising hum as a huge sleepy eye turns and focuses, quiet menace, dry"},
-    "sfx_home": {"kind": "sfx", "seconds": 2.0, "seed": 11, "prompt": "two soft wooden marimba notes going up, small and warm, friendly arrival sound"},
-    "amb_table": {"kind": "sfx", "seconds": 20.0, "seed": 12, "prompt": "very quiet calm outdoor ambience, light breeze over grass, a distant soft bubbling pool, no birds, no voices, steady"},
-    "music_table": {"kind": "music", "seconds": 90, "seed": 13, "bpm": 84, "key": "F major", "prompt": "playful minimal instrumental, kalimba, soft marimba, plucked upright bass, felt piano, light hand percussion, curious and gentle, lots of space, stop-motion film score, no drums kit, no synth lead"}
+  "con_creature": {
+   "size": [
+    1280,
+    720
+   ],
+   "seed": 22,
+   "refs": [
+    "ref_1.png"
+   ],
+   "neg": ", hologram, neon, glow, laboratory, realistic animal, multiple creatures",
+   "prompt": "Use the pale studio backdrop, soft light and plasticine material of image 1. One charming round handmade clay creature standing alone in the centre of a pale warm-grey seamless studio backdrop, three-quarter view. Its body is a single fused lump of lumpy teal plasticine with thumbprints. It has two big white clay eyes with dark pupils on short stubs looking up at the viewer, four chunky detached clay legs with gaps between leg and body like a toy, small paddle fins at its sides, and two bent antennae with ball tips. A curious, slightly silly expression. One soft shadow on the floor, lots of empty space."
+  },
+  "con_reveal": {
+   "size": [
+    1280,
+    720
+   ],
+   "seed": 25,
+   "refs": [
+    "con_island.png"
+   ],
+   "neg": ", clouds, sky, floating rocks, people, hologram, neon, large creatures",
+   "prompt": "Same material, camera, backdrop and light as image 1. The clay island slab, but most of it is still blank unworked clay: smooth, pale, warm-white and featureless. Only a winding strip through the middle has been sculpted into land, with turquoise ridges, amber pools and crimson bumps rising out of the blank clay and small clay plants, its edges fading softly back into the smooth pale clay. A small group of very tiny round clay creatures walks at the end of the coloured strip. Thumbprints, soft contact shadow, lots of empty calm space around it."
+  },
+  "con_table": {
+   "size": [
+    1280,
+    720
+   ],
+   "seed": 26,
+   "refs": [
+    "con_island.png"
+   ],
+   "neg": ", clouds, sky, people, hologram, neon, cardboard, wood grain",
+   "prompt": "Same material, backdrop and light as image 1. Seen from a high angle, five differently coloured clay island pieces fitted together like a jigsaw into one round clay world lying on a pale warm-grey seamless studio table. In the exact centre, where the pieces meet, there is one empty perfectly round hole the size of a small ball. One tiny plain round clay ball creature with no legs stands at the edge of the hole looking in. Thumbprints in the clay, soft single key light, lots of empty calm space around it."
+  },
+  "con_stalker": {
+   "size": [
+    1280,
+    720
+   ],
+   "seed": 23,
+   "refs": [
+    "ref_1.png"
+   ],
+   "neg": ", laser, tower, machine, robot, neon, gore, blood, teeth",
+   "prompt": "Use the pale studio backdrop, soft light and plasticine material of image 1. A tall handmade clay creature: a single enormous heavy-lidded eye on top of a thick bent dark crimson plasticine stalk growing out of a mound of dark ashy clay. The eye is looking down and to the side, and casts one soft warm amber cone of light on the ground in front of it. Three tiny round clay creatures hide behind a small clay ridge outside the light. Slow, sleepy and quietly menacing, but toy-like. Thumbprints in the clay, pale warm-grey seamless studio backdrop, lots of empty space."
+  },
+  "con_shelf": {
+   "size": [
+    1280,
+    720
+   ],
+   "seed": 24,
+   "refs": [
+    "ref_1.png"
+   ],
+   "neg": ", laboratory, neon, hologram, realistic animal",
+   "prompt": "Use the pale studio backdrop, soft light, spacing and plasticine material of image 1. A line-up of six very different small handmade clay creatures standing in a row on a pale warm-grey seamless studio floor, evenly spaced, side by side, like specimens in a museum drawer. Each is one fused lump of clay in its own colour: a coral limbless ball, a mustard long-legged strider, a teal paddle-finned swimmer, a lavender spiky hopper, a sage domed shell creature, an ochre pear-shaped creature with antennae. Thumbprints, chunky shapes, soft single key light, soft contact shadows, lots of empty space above."
+  },
+  "tex_clay": {
+   "size": [
+    1024,
+    1024
+   ],
+   "seed": 31,
+   "neg": ", objects, shadows, vignette, perspective, strong colour",
+   "prompt": "Flat even close-up surface texture of light grey modelling clay, filling the whole image edge to edge, seen straight from above with flat even lighting. Subtle pressed fingerprints, shallow thumb dents, a few fine tool scratches and smoothed seams. Uniform density, no objects, no focal point, seamless repeating material texture."
+  },
+  "tex_wind": {
+   "size": [
+    1024,
+    1024
+   ],
+   "seed": 32,
+   "neg": ", objects, plants, vignette, perspective, horizon",
+   "prompt": "Flat even surface texture of pale turquoise and frost-white plasticine smeared together by hand, filling the whole image edge to edge, seen straight from above with flat even lighting. Long directional finger smears as if combed by wind, small dents. Uniform density, no objects, no focal point, seamless repeating material texture."
+  },
+  "tex_bog": {
+   "size": [
+    1024,
+    1024
+   ],
+   "seed": 33,
+   "neg": ", objects, plants, vignette, perspective, horizon",
+   "prompt": "Flat even surface texture of ochre, amber and olive-brown plasticine pressed together by hand like wet peat, filling the whole image edge to edge, seen straight from above with flat even lighting. Rounded thumb dents and soft swirls. Uniform density, no objects, no focal point, seamless repeating material texture."
+  },
+  "tex_ash": {
+   "size": [
+    1024,
+    1024
+   ],
+   "seed": 34,
+   "neg": ", objects, lava, fire, glow, vignette, perspective, horizon",
+   "prompt": "Flat even surface texture of dark crimson and charcoal plasticine kneaded together by hand, filling the whole image edge to edge, seen straight from above with flat even lighting. Crumbly pinched lumps, fine cracks, dry edges. Uniform density, no objects, no focal point, seamless repeating material texture."
+  },
+  "c2_climber": {
+   "size": [
+    1280,
+    720
+   ],
+   "seed": 31,
+   "refs": [
+    "our_clay.png",
+    "sp_climber.png"
+   ],
+   "neg": ", photorealistic animal, fur, feathers, glossy plastic, metal, blood, multiple creatures, island, plants, people",
+   "prompt": "Material, light and backdrop exactly like image 1: handmade matte plasticine clay with soft thumbprints and tiny tool marks, saturated flat colours, big white clay eyeballs with dark pupils and heavy clay eyelids, pale warm-grey seamless studio backdrop, soft daylight, one soft shadow. One new clay creature with the lanky pose and body plan of image 2: a lean teal four-legged climber with a bent spine, long jointed legs with clear knees and elbows, small clay hands with three round fingers and little claws, a long tail curling up to a round knob at the end, a wide flat head on a short neck with big round amber eyes, pointed ears, a row of small pale clay studs along the back. All parts melt smoothly into the body like one piece of clay, nothing is glued on or detached. Three-quarter view, whole body visible, full of character, cute but a little dangerous, empty calm space around it."
+  },
+  "c2_stack": {
+   "size": [
+    1280,
+    720
+   ],
+   "seed": 32,
+   "refs": [
+    "our_clay.png",
+    "sp_stack.png"
+   ],
+   "neg": ", photorealistic animal, fur, feathers, glossy plastic, metal, blood, multiple creatures, island, plants, people",
+   "prompt": "Material, light and backdrop exactly like image 1: handmade matte plasticine clay with soft thumbprints and tiny tool marks, saturated flat colours, big white clay eyeballs with dark pupils and heavy clay eyelids, pale warm-grey seamless studio backdrop, soft daylight, one soft shadow. One new clay creature with the body plan of image 2: a tall cobalt blue bottle-shaped body that tapers to a little crown on top, many round clay eyes on small bumps all over it looking in different directions, five long bent soft legs ending in round suction-cup feet, dark spots painted on the back, a small puzzled mouth. All parts melt smoothly into the body like one piece of clay, nothing is glued on or detached. Three-quarter view, whole body visible, full of character, cute but a little dangerous, empty calm space around it."
+  },
+  "c2_flyer": {
+   "size": [
+    1280,
+    720
+   ],
+   "seed": 33,
+   "refs": [
+    "our_clay.png",
+    "sp_flyer.png"
+   ],
+   "neg": ", photorealistic animal, fur, feathers, glossy plastic, metal, blood, multiple creatures, island, plants, people",
+   "prompt": "Material, light and backdrop exactly like image 1: handmade matte plasticine clay with soft thumbprints and tiny tool marks, saturated flat colours, big white clay eyeballs with dark pupils and heavy clay eyelids, pale warm-grey seamless studio backdrop, soft daylight, one soft shadow. One new clay creature with the body plan of image 2: a long curved neck and body with bold painted stripes in ultramarine and yellow, a small beaked head with huge round orange eyes, two folded arms with clay hands in front, two strong bent hind legs with splayed clawed feet, four short rounded wing-like fins on its back, a long striped tail. All parts melt smoothly into the body like one piece of clay, nothing is glued on or detached. Three-quarter view, whole body visible, full of character, cute but a little dangerous, empty calm space around it."
+  },
+  "c2_hunter": {
+   "size": [
+    1280,
+    720
+   ],
+   "seed": 34,
+   "refs": [
+    "our_clay.png",
+    "sp_hunter.png"
+   ],
+   "neg": ", photorealistic animal, fur, feathers, glossy plastic, metal, blood, multiple creatures, island, plants, people",
+   "prompt": "Material, light and backdrop exactly like image 1: handmade matte plasticine clay with soft thumbprints and tiny tool marks, saturated flat colours, big white clay eyeballs with dark pupils and heavy clay eyelids, pale warm-grey seamless studio backdrop, soft daylight, one soft shadow. One new clay creature with the body plan of image 2: a hunter that stands on four strong jointed legs with its long front body raised, two arms with thick clay hands and blunt claws, a big wide mouth full of chunky rounded clay teeth, small angry eyes under heavy lids, a collar of leaf-shaped clay fins round its head, a row of orange studs down a pale lime belly, a cluster of clay spikes on the back, a hooked tail. Deep blue-green with orange accents. All parts melt smoothly into the body like one piece of clay, nothing is glued on or detached. Three-quarter view, whole body visible, full of character, cute but a little dangerous, empty calm space around it."
+  },
+  "c2_brute": {
+   "size": [
+    1280,
+    720
+   ],
+   "seed": 35,
+   "refs": [
+    "our_clay.png",
+    "sp_brute.png"
+   ],
+   "neg": ", photorealistic animal, fur, feathers, glossy plastic, metal, blood, multiple creatures, island, plants, people",
+   "prompt": "Material, light and backdrop exactly like image 1: handmade matte plasticine clay with soft thumbprints and tiny tool marks, saturated flat colours, big white clay eyeballs with dark pupils and heavy clay eyelids, pale warm-grey seamless studio backdrop, soft daylight, one soft shadow. One new clay creature with the body plan of image 2: a heavy orange knuckle-walker with very long thick arms, short hind legs, huge blunt jaw like a shovel with a few fat rounded clay teeth, tiny eyes, two long curved clay horns, pale round scales on the shoulders, big hands and feet with thick pale claws. All parts melt smoothly into the body like one piece of clay, nothing is glued on or detached. Three-quarter view, whole body visible, full of character, cute but a little dangerous, empty calm space around it."
+  },
+  "c2_blob": {
+   "size": [
+    1280,
+    720
+   ],
+   "seed": 36,
+   "refs": [
+    "our_clay.png",
+    "sp_blob.png"
+   ],
+   "neg": ", photorealistic animal, fur, feathers, glossy plastic, metal, blood, multiple creatures, island, plants, people",
+   "prompt": "Material, light and backdrop exactly like image 1: handmade matte plasticine clay with soft thumbprints and tiny tool marks, saturated flat colours, big white clay eyeballs with dark pupils and heavy clay eyelids, pale warm-grey seamless studio backdrop, soft daylight, one soft shadow. One new clay creature with the body plan of image 2: a round pink-violet blob whose whole front is one enormous grin with small rounded teeth, two short striped horns, two short legs with clear knees and big flat feet, two tiny arms, painted darker patches on its back, mischievous half-closed eyes. All parts melt smoothly into the body like one piece of clay, nothing is glued on or detached. Three-quarter view, whole body visible, full of character, cute but a little dangerous, empty calm space around it."
+  },
+  "c2_parts": {
+   "size": [
+    1280,
+    720
+   ],
+   "seed": 37,
+   "refs": [
+    "our_clay.png",
+    "sp_hunter.png"
+   ],
+   "neg": ", text, labels, letters, blood, photorealistic, metal, feathers, fur, people, complete creature",
+   "prompt": "Material, light and backdrop exactly like image 1: handmade matte plasticine clay with soft thumbprints and tiny tool marks, saturated flat colours, big white clay eyeballs with dark pupils and heavy clay eyelids, pale warm-grey seamless studio backdrop, soft daylight, one soft shadow. A neat overview of separate clay body parts for building creatures, laid out in calm rows with much space between them, no creature: three legs with thigh, knee, shin and foot (a hoof, a webbed foot, a clawed foot), two arms with hands (three round fingers, a pincer), three mouths (a wide grin with rounded teeth, a beak, a shovel jaw), three eyes (ball, stalk, sleepy), two horns, two tails (one with a knob, one with a fin), a pair of fins, a domed shell, a row of spikes, two antennae. Every part in another bold colour. Seen from slightly above, everything in one picture, soft shadows."
+  },
+  "c2_growth": {
+   "size": [
+    1280,
+    720
+   ],
+   "seed": 38,
+   "refs": [
+    "our_clay.png",
+    "sp_climber.png"
+   ],
+   "neg": ", text, labels, letters, blood, photorealistic, metal, feathers, fur, people, island",
+   "prompt": "Material, light and backdrop exactly like image 1: handmade matte plasticine clay with soft thumbprints and tiny tool marks, saturated flat colours, big white clay eyeballs with dark pupils and heavy clay eyelids, pale warm-grey seamless studio backdrop, soft daylight, one soft shadow. Four generations of the same clay species standing in a row from left to right, each bigger and more complex than the last, all in the same teal colour with pale studs: first a small round ball with two eyes; second the same with four short stubby legs; third longer with jointed legs, a neck, a tail and small fins; fourth a proud adult with long jointed legs, clay hands, claws, horns, a studded back and a curling tail. It is clearly the same family. All parts melt smoothly into the body like one piece of clay, nothing is glued on or detached. Side view, all four complete, full of character, cute but a little dangerous, empty calm space around it."
+  },
+  "c3_hunter_suitcase": {
+   "size": [
+    1280,
+    720
+   ],
+   "seed": 51,
+   "refs": [
+    "our_blob.png",
+    "our_growth.png"
+   ],
+   "neg": ", photorealistic animal, realistic skin, realistic teeth, fur, feathers, glossy plastic, metal, blood, video game monster, dinosaur, dragon, multiple creatures, island, plants, people, text",
+   "prompt": "Exactly the same handmade world as images 1 and 2: smooth matte plasticine clay in flat saturated colours with soft thumbprints, big round white clay eyeballs with plain black pupils under thick clay caps for eyelids, stubby pebble teeth, very simple rounded shapes, pale warm-grey seamless studio backdrop, soft daylight, one soft shadow. One new clay hunter: a tall narrow plum-coloured animal on two very long thin stilt legs with round knees, its whole upper half is one huge mouth that opens like a suitcase, a single row of round pebble teeth all the way round the rim, two big white eyes sit on the end of its fat pink tongue and look out, tiny arms, a short stub tail. Everything melts together like one piece of clay. Three-quarter view, whole body visible, a lot of personality, funny and a little unsettling, empty calm space around it."
+  },
+  "c3_hunter_many": {
+   "size": [
+    1280,
+    720
+   ],
+   "seed": 52,
+   "refs": [
+    "our_blob.png",
+    "our_growth.png"
+   ],
+   "neg": ", photorealistic animal, realistic skin, realistic teeth, fur, feathers, glossy plastic, metal, blood, video game monster, dinosaur, dragon, multiple creatures, island, plants, people, text",
+   "prompt": "Exactly the same handmade world as images 1 and 2: smooth matte plasticine clay in flat saturated colours with soft thumbprints, big round white clay eyeballs with plain black pupils under thick clay caps for eyelids, stubby pebble teeth, very simple rounded shapes, pale warm-grey seamless studio backdrop, soft daylight, one soft shadow. One new clay hunter: a long low slate-blue sausage of an animal creeping on eight short bent legs, a dozen white eyes of different sizes in a neat row along its back, every one of them half closed at exactly the same moment, a wide flat grin at the front with six pebble teeth, two orange clay thorns on its elbows. Everything melts together like one piece of clay. Three-quarter view, whole body visible, a lot of personality, funny and a little unsettling, empty calm space around it."
+  },
+  "c3_hunter_folded": {
+   "size": [
+    1280,
+    720
+   ],
+   "seed": 53,
+   "refs": [
+    "our_blob.png",
+    "our_growth.png"
+   ],
+   "neg": ", photorealistic animal, realistic skin, realistic teeth, fur, feathers, glossy plastic, metal, blood, video game monster, dinosaur, dragon, multiple creatures, island, plants, people, text",
+   "prompt": "Exactly the same handmade world as images 1 and 2: smooth matte plasticine clay in flat saturated colours with soft thumbprints, big round white clay eyeballs with plain black pupils under thick clay caps for eyelids, stubby pebble teeth, very simple rounded shapes, pale warm-grey seamless studio backdrop, soft daylight, one soft shadow. One new clay hunter: a crouching orange-red animal shaped like a bent pipe, the body makes one big arch, a small head hangs upside down from the front end between its two strong front legs, two big calm white eyes, a very long thin lower jaw with three fat pebble teeth, the back legs far too short, dark blue stripes painted round the arch. Everything melts together like one piece of clay. Three-quarter view, whole body visible, a lot of personality, funny and a little unsettling, empty calm space around it."
+  },
+  "c3_ears": {
+   "size": [
+    1280,
+    720
+   ],
+   "seed": 54,
+   "refs": [
+    "our_blob.png",
+    "our_growth.png"
+   ],
+   "neg": ", photorealistic animal, realistic skin, realistic teeth, fur, feathers, glossy plastic, metal, blood, video game monster, dinosaur, dragon, multiple creatures, island, plants, people, text",
+   "prompt": "Exactly the same handmade world as images 1 and 2: smooth matte plasticine clay in flat saturated colours with soft thumbprints, big round white clay eyeballs with plain black pupils under thick clay caps for eyelids, stubby pebble teeth, very simple rounded shapes, pale warm-grey seamless studio backdrop, soft daylight, one soft shadow. One new clay animal that listens: a small round mustard-yellow body almost hidden between two enormous soft ears that are bigger than itself, one ear stands up, one flops onto the floor, each ear hollowed out with a thumb and lined in pale pink clay, two worried white eyes, a tiny straight mouth, four little stubs of legs. Everything melts together like one piece of clay. Three-quarter view, whole body visible, a lot of personality, funny and a little unsettling, empty calm space around it."
+  },
+  "c3_nose": {
+   "size": [
+    1280,
+    720
+   ],
+   "seed": 55,
+   "refs": [
+    "our_blob.png",
+    "our_growth.png"
+   ],
+   "neg": ", photorealistic animal, realistic skin, realistic teeth, fur, feathers, glossy plastic, metal, blood, video game monster, dinosaur, dragon, multiple creatures, island, plants, people, text",
+   "prompt": "Exactly the same handmade world as images 1 and 2: smooth matte plasticine clay in flat saturated colours with soft thumbprints, big round white clay eyeballs with plain black pupils under thick clay caps for eyelids, stubby pebble teeth, very simple rounded shapes, pale warm-grey seamless studio backdrop, soft daylight, one soft shadow. One new clay animal that smells: a pear-shaped lilac body on three legs, a long soft trunk of a nose that bends down, along the ground and up again with two round nostrils at its end sniffing the air, small sleepy white eyes, two thin whiskers, a leaf-shaped green tail. Everything melts together like one piece of clay. Three-quarter view, whole body visible, a lot of personality, funny and a little unsettling, empty calm space around it."
+  },
+  "c3_poison": {
+   "size": [
+    1280,
+    720
+   ],
+   "seed": 56,
+   "refs": [
+    "our_blob.png",
+    "our_growth.png"
+   ],
+   "neg": ", photorealistic animal, realistic skin, realistic teeth, fur, feathers, glossy plastic, metal, blood, video game monster, dinosaur, dragon, multiple creatures, island, plants, people, text",
+   "prompt": "Exactly the same handmade world as images 1 and 2: smooth matte plasticine clay in flat saturated colours with soft thumbprints, big round white clay eyeballs with plain black pupils under thick clay caps for eyelids, stubby pebble teeth, very simple rounded shapes, pale warm-grey seamless studio backdrop, soft daylight, one soft shadow. One new clay animal with glands: a squat lime-green lump on two bow legs, covered in round glossy-looking magenta bubbles of clay pressed onto its back and cheeks, three short clay chimneys on its back, a smug sideways smile, heavy eyelids, its feet stained magenta as if it had stepped in its own paint. Everything melts together like one piece of clay. Three-quarter view, whole body visible, a lot of personality, funny and a little unsettling, empty calm space around it."
+  },
+  "c3_shock": {
+   "size": [
+    1280,
+    720
+   ],
+   "seed": 57,
+   "refs": [
+    "our_blob.png",
+    "our_growth.png"
+   ],
+   "neg": ", photorealistic animal, realistic skin, realistic teeth, fur, feathers, glossy plastic, metal, blood, video game monster, dinosaur, dragon, multiple creatures, island, plants, people, text",
+   "prompt": "Exactly the same handmade world as images 1 and 2: smooth matte plasticine clay in flat saturated colours with soft thumbprints, big round white clay eyeballs with plain black pupils under thick clay caps for eyelids, stubby pebble teeth, very simple rounded shapes, pale warm-grey seamless studio backdrop, soft daylight, one soft shadow. One new clay animal that gives electric shocks: a cobalt-blue egg-shaped body on four springy legs, two clay prongs on its head bent towards each other with a small yellow ball on each tip, a yellow zigzag painted round its belly, wide staring white eyes with tiny pupils, its mouth a small wavy line. Everything melts together like one piece of clay. Three-quarter view, whole body visible, a lot of personality, funny and a little unsettling, empty calm space around it."
+  },
+  "c3_family": {
+   "size": [
+    1280,
+    720
+   ],
+   "seed": 58,
+   "refs": [
+    "our_blob.png",
+    "our_growth.png"
+   ],
+   "neg": ", photorealistic animal, realistic skin, realistic teeth, fur, feathers, glossy plastic, metal, blood, video game monster, dinosaur, dragon, island, plants, people, text",
+   "prompt": "Exactly the same handmade world as images 1 and 2: smooth matte plasticine clay in flat saturated colours with soft thumbprints, big round white clay eyeballs with plain black pupils under thick clay caps for eyelids, stubby pebble teeth, very simple rounded shapes, pale warm-grey seamless studio backdrop, soft daylight, one soft shadow. A family portrait of one clay species standing in a row: one proud adult with a long neck, jointed legs, a knob tail and painted spots, beside it three tiny round younglings, plain balls with big white eyes and two stub legs, one of them hides under the adult, one looks the wrong way, one has far too large ears. All in the same coral colour with cream bellies. Everything melts together like one piece of clay. Three-quarter view, whole body visible, a lot of personality, funny and a little unsettling, empty calm space around it."
   }
+ },
+ "audio": {
+  "sfx_pull": {
+   "kind": "sfx",
+   "seconds": 1.5,
+   "seed": 3,
+   "prompt": "single short wet suction pop, a piece of soft clay pulled off with a cork-like pop, close, dry, no reverb"
+  },
+  "sfx_press": {
+   "kind": "sfx",
+   "seconds": 1.5,
+   "seed": 4,
+   "prompt": "single soft squish and tap, a ball of clay pressed firmly into place by a thumb, close, dry, no reverb"
+  },
+  "sfx_chirp": {
+   "kind": "sfx",
+   "seconds": 1.5,
+   "seed": 5,
+   "prompt": "single cute short curious chirp from a small round cartoon creature, warm vocal tone, dry, no reverb"
+  },
+  "sfx_step": {
+   "kind": "sfx",
+   "seconds": 1.0,
+   "seed": 6,
+   "prompt": "single very short soft clay footstep thud on a wooden table, dry, close"
+  },
+  "sfx_splat": {
+   "kind": "sfx",
+   "seconds": 1.5,
+   "seed": 7,
+   "prompt": "single lump of wet clay dropped and flattened on a table, soft splat, dry, no reverb"
+  },
+  "sfx_glug": {
+   "kind": "sfx",
+   "seconds": 2.0,
+   "seed": 8,
+   "prompt": "thick mud bubble rising and one slow glug as something small sinks, close, dry"
+  },
+  "sfx_gust": {
+   "kind": "sfx",
+   "seconds": 5.0,
+   "seed": 9,
+   "prompt": "one gust of wind rising and falling away over a small bare ridge, airy, no whistle, no birds"
+  },
+  "sfx_lock": {
+   "kind": "sfx",
+   "seconds": 2.0,
+   "seed": 10,
+   "prompt": "low soft wooden creak then a warm rising hum as a huge sleepy eye turns and focuses, quiet menace, dry"
+  },
+  "sfx_home": {
+   "kind": "sfx",
+   "seconds": 2.0,
+   "seed": 11,
+   "prompt": "two soft wooden marimba notes going up, small and warm, friendly arrival sound"
+  },
+  "amb_table": {
+   "kind": "sfx",
+   "seconds": 20.0,
+   "seed": 12,
+   "prompt": "very quiet calm outdoor ambience, light breeze over grass, a distant soft bubbling pool, no birds, no voices, steady"
+  },
+  "music_table": {
+   "kind": "music",
+   "seconds": 90,
+   "seed": 13,
+   "bpm": 84,
+   "key": "F major",
+   "prompt": "playful minimal instrumental, kalimba, soft marimba, plucked upright bass, felt piano, light hand percussion, curious and gentle, lots of space, stop-motion film score, no drums kit, no synth lead"
+  }
+ }
 }

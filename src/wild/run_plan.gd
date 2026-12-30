@@ -1,0 +1,70 @@
+class_name RunPlan
+extends RefCounted
+## A whole run from one seed: which five barriers in which order, the islands, who starts with what, and who else lives there.
+
+const CLAY: Array[int] = [6, 8, 9, 11, 12]       # how much a body carries on island 1..5
+
+var seed_text := ""
+var you: Kin
+var hunter: Kin
+var grazer: Kin
+var order: Array[int] = []       # the family each island asks for
+var islands: Array[Dictionary] = []
+
+
+## past: species played before ({seed, key, ...}, see Kin.to_dict): one of them may come back as a rival.
+static func make(text: String, past: Array = []) -> RunPlan:
+	var p := RunPlan.new()
+	p.seed_text = text
+	var r := Island.stream(text, "run")
+	p.you = Kin.roll(text + ":you")
+	for g in Kin.COUNT:
+		if g != p.you.null_gene: p.order.append(g)
+	_shuffle(p.order, r)
+	# the harshest never come first, and the two that hide things not one after the other
+	while p.order[0] in [Kin.SHELL, Kin.FEELERS, Kin.SPIKES, Kin.EYES] or absi(p.order.find(Kin.EYES) - p.order.find(Kin.FEELERS)) == 1: _shuffle(p.order, r)
+	p.order.resize(5)
+	# it starts with the first step of two families, neither of them the one the first island asks for
+	var start: Array[int] = []
+	for g: int in [Kin.EYES, Kin.LEGS, Kin.MOUTH, Kin.TAIL]:
+		if start.size() < 2 and g != p.you.null_gene: start.append(g)
+	for g in start: p.you.set_step(g, 1)
+	p.hunter = _rival(text + ":hunter", past, r, [Kin.EYES, Kin.LEGS, Kin.LEGS, Kin.MOUTH, Kin.MOUTH, Kin.TAIL])
+	p.grazer = _rival(text + ":grazer", past, r, [Kin.EYES, Kin.LEGS, Kin.MOUTH])
+	for i in 5:
+		var b := p.order[i]
+		var kinds := r.randi_range(0, 2)              # 0 wind, 1 wet, 2 both
+		p.islands.append({
+			"seed": "%s:%d" % [text, i], "barrier": b, "clay": CLAY[i], "slope": r.randf_range(0.3, 0.75),
+			"wind": 0.85 if (kinds != 1 or b == Kin.SPIKES) else 0.0, "water": r.randf_range(0.4, 0.7) if (kinds != 0 or b == Kin.FINS) else 0.0,
+			"bird": i >= 1, "hunters": [1, 1, 2, 2, 3][i], "grazers": [5, 6, 6, 7, 7][i]})
+	for k: Kin in [p.you, p.hunter, p.grazer]: k.grow()
+	return p
+
+
+static func _shuffle(a: Array[int], r: RandomNumberGenerator) -> void:
+	for i in range(a.size() - 1, 0, -1):
+		var j := r.randi_range(0, i)
+		var q := a[i]
+		a[i] = a[j]
+		a[j] = q
+
+
+static func _rival(text: String, past: Array, r: RandomNumberGenerator, start: Array[int]) -> Kin:
+	var k: Kin
+	if not past.is_empty() and r.randf() < 0.45:
+		k = Kin.from_dict(past[r.randi_range(0, past.size() - 1)])
+		k.odd = 0
+		k.generation = 1
+	else:
+		k = Kin.roll(text)
+	k.steps = PackedInt32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+	k.null_gene = -1 if k.null_gene in start else k.null_gene
+	for g in start: k.set_step(g, k.step(g) + 1)
+	k.design.grow_up(0.7)
+	return k
+
+
+func island(i: int, t: Tuning) -> Island:
+	var d := islands[i]
+	return Island.make_wild(d.seed, d.wind, d.water, d.slope, d.barrier, t)
