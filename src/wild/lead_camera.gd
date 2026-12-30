@@ -1,0 +1,219 @@
+class_name LeadCamera
+extends Node
+## The camera behind the leader. Close and low by default, pulled out with `zoom`, never under the ground.
+## setup() once, step(dt) once a frame after the view has stepped.
+
+signal glimpse_over
+
+const BACK := 1.55                           # behind the leader, metres at the world's scale
+const UP := 0.85
+const LOOK_UP := 0.35                        # the point it looks at, above and ahead of the leader
+const LOOK_AHEAD := 0.8
+const FOV := 52.0
+const NEAR := 0.03
+const PITCH_LOW := deg_to_rad(-10.0)
+const PITCH_HIGH := deg_to_rad(55.0)
+const FAR_PITCH := deg_to_rad(68.0)
+const FAR_DIST := 45.0
+const FLOOR := 0.18                          # never closer to the ground than this
+const LOOK_NEAR := 0.15                      # pushed right in, it looks at the animal itself
+const LIFT := 0.5                            # up this much when something pushes it right in
+const CLOSE := 0.8                           # a hill never pulls it nearer to the head than this
+const FOLLOW := 10.0                         # how fast it follows, a second
+const FLY := 0.6                             # seconds to fly over to the next leader
+const GLIDE := 0.8                           # seconds to glide to a glimpse and back
+const PACK_BACK := 0.05                      # metres back for every animal
+
+var yaw := 0.0                               # 0 looks along -z
+var pitch := atan2(UP - LOOK_UP, BACK + LOOK_AHEAD)       # positive looks down
+var zoom: float:                             # 0 behind the leader, 1 far above; past 0.75 the planet curls
+	get: return _zoom
+	set(v):
+		_zoom = clampf(v, 0.0, 1.0)
+		_zoom_to = _zoom
+var less_motion := false
+var planet: Node3D = null                    # if set, has set_curl(k, centre)
+
+var cam: Camera3D
+var view: WildView
+var sim: WildSim = null
+var input: WildInput = null
+
+var _zoom := 0.0
+var _zoom_to := 0.0
+var _focus := Vector3.ZERO                   # the leader's place, followed softly
+var _fly := 1.0
+var _fly_from := Vector3.ZERO
+var _body_id := 0
+var _still := 9.0                            # seconds since the player turned the camera
+var _reach := 1.0                            # part of the arm left when something is in the way
+var _fov := FOV
+var _shake := 0.0
+var _clock := 0.0
+var _look_at: Node3D = null
+var _glimpse_t := -1.0                       # below 0: none
+var _glimpse_hold := 3.0
+var _glimpse_pos := Vector3.ZERO
+
+
+## `p_sim` gives pack size, night and running; `p_input` the mouse and the right stick. Left out, the ones set before are kept.
+## Calling it again (after the table) snaps straight behind the leader.
+func setup(p_cam: Camera3D, p_view: WildView, p_sim: WildSim = null, p_input: WildInput = null) -> void:
+	cam = p_cam
+	view = p_view
+	if p_sim: sim = p_sim
+	if p_input: input = p_input
+	if sim == null: sim = view.sim
+	cam.near = NEAR
+	cam.fov = FOV
+	_reach = 1.0
+	_fly = 1.0
+	var body: FleshBody = view.leader_body()
+	if body:
+		yaw = body.yaw
+		_body_id = body.get_instance_id()
+		_focus = body.at + Vector3(0, body.air, 0)
+	step(0.0)
+
+
+## Glide over to an animal, hold on it, glide back; glimpse_over when done.
+func look_at_for(node: Node3D, seconds: float) -> void:
+	if node == null:
+		glimpse_over.emit()
+		return
+	_look_at = node
+	_glimpse_t = 0.0
+	_glimpse_hold = seconds
+	_glimpse_pos = node.global_position
+
+
+## A knock. 1 is a hard one. Nothing with less motion.
+func shake(amount: float) -> void:
+	if not less_motion: _shake = maxf(_shake, amount)
+
+
+func step(dt: float) -> void:
+	if cam == null: return
+	_clock += dt
+	if input:
+		var turn := input.take_look(dt)
+		if turn.length() > 0.0005: _still = 0.0
+		yaw = wrapf(yaw + turn.x, -PI, PI)
+		pitch = clampf(pitch + turn.y, PITCH_LOW, PITCH_HIGH)
+		_zoom_to = clampf(_zoom_to + input.take_zoom(dt), 0.0, 1.0)
+	_still += dt
+	_zoom = lerpf(_zoom, _zoom_to, 1.0 - exp(-7.0 * dt))
+
+	var body: FleshBody = view.leader_body()
+	if body:
+		_follow(body, dt)
+		_swing(body.vel, dt)
+	var fwd := Vector3(-sin(yaw), 0.0, -cos(yaw))
+
+	var far := smoothstep(0.0, 0.75, _zoom)
+	var arm := Vector2(BACK + LOOK_AHEAD, UP - LOOK_UP).length()
+	arm += PACK_BACK * _pack_size()
+	arm *= 1.0 - 0.10 * (sim.dark if sim else 0.0)
+	arm = lerpf(arm, FAR_DIST, _zoom * _zoom)
+	var tip := lerpf(pitch, FAR_PITCH, far)
+	var ahead := lerpf(LOOK_AHEAD, 0.2, smoothstep(deg_to_rad(12.0), PITCH_HIGH, pitch)) * (1.0 - smoothstep(0.0, 0.5, _zoom))
+	var pivot := _focus + Vector3.UP * (LOOK_UP - 9.0 * smoothstep(0.75, 1.0, _zoom)) + fwd * ahead
+	var at := pivot - fwd * cos(tip) * arm + Vector3.UP * sin(tip) * arm
+
+	# the way to the leader's own head, not to the point ahead: pulled in, it must stay behind the animal
+	var head := _focus + Vector3.UP * LOOK_UP
+	var reach := _clear(head, at) if _zoom < 0.5 else 1.0
+	_reach = reach if dt <= 0.0 else lerpf(_reach, reach, 1.0 - exp(-(18.0 if reach < _reach else 3.0) * dt))
+	at = head.lerp(at, _reach)
+	at.y += (1.0 - _reach) * LIFT                  # close up it looks over the animal, not into its back
+	at.y = maxf(at.y, _ground(at) + FLOOR)
+
+	_shake = _shake * exp(-6.0 * dt) if _shake > 0.002 else 0.0
+	var knock := Vector3(sin(_clock * 71.0), sin(_clock * 53.0 + 1.0), 0.0) * _shake * 0.05
+
+	var running := false
+	if body:
+		var fast := sim.leader.kin.speed * 1.2 if sim and sim.leader else 2.0
+		running = body.vel.length() > fast
+	_fov = lerpf(_fov, FOV + ((2.0 if less_motion else 4.0) if running else 0.0), 1.0 - exp(-6.0 * dt))
+	cam.fov = _fov
+	cam.near = NEAR if _zoom < 0.5 else 0.5
+
+	# pulled in, it looks nearer too, or the leader would drop out of the picture
+	var t := Transform3D(Basis(), at + knock).looking_at((_focus + Vector3.UP * LOOK_NEAR).lerp(pivot, _reach) + knock, Vector3.UP)
+	if _glimpse_t >= 0.0: t = _glimpse(t, dt)
+	cam.global_transform = t
+	if planet: planet.call("set_curl", smoothstep(0.75, 1.0, _zoom), _focus)
+
+
+func _follow(body: FleshBody, dt: float) -> void:
+	var to := body.at + Vector3(0, body.air, 0)
+	if body.get_instance_id() != _body_id:
+		_body_id = body.get_instance_id()
+		_fly_from = _focus
+		_fly = 0.0
+	if _fly < 1.0:
+		_fly = minf(_fly + dt / FLY, 1.0)
+		_focus = _fly_from.lerp(to, smoothstep(0.0, 1.0, _fly))
+	else:
+		_focus = to if dt <= 0.0 else _focus.lerp(to, 1.0 - exp(-FOLLOW * dt))
+
+
+## Walking with the mouse left alone brings the camera slowly round behind. Walking towards it does not spin it.
+func _swing(vel: Vector2, dt: float) -> void:
+	if _still < 2.0 or vel.length() < 0.3: return
+	var diff := wrapf(atan2(-vel.x, -vel.y) - yaw, -PI, PI)
+	var rate := 1.1 * clampf(cos(diff) + 0.35, 0.0, 1.0) * (0.5 if less_motion else 1.0)
+	yaw = wrapf(yaw + diff * (1.0 - exp(-rate * dt)), -PI, PI)
+
+
+func _pack_size() -> int:
+	if sim == null: return 0
+	var n := 0
+	for b in sim.beasts:
+		if b.role == WildSim.Role.PACK and b.do != WildSim.Do.DEAD and b.do != WildSim.Do.OLD: n += 1
+	return n
+
+
+func _ground(p: Vector3) -> float:
+	var h: float = view.ground_at(Vector2(p.x, p.z))
+	return h
+
+
+## How much of the way from the leader's head to the camera is free of hill and boulder. Five samples. Never closer than CLOSE.
+func _clear(from: Vector3, to: Vector3) -> float:
+	for i in range(1, 6):
+		var p := from.lerp(to, i / 5.0)
+		var floor_y := _ground(p) + (FLOOR if i == 5 else 0.06)
+		var hit := p.y < floor_y
+		if sim and not hit:
+			for q in sim.isl.boulders:
+				if Vector2(p.x - q.x, p.z - q.y).length_squared() < q.z * q.z and p.y < _ground(Vector3(q.x, 0, q.y)) + q.z:
+					hit = true
+					break
+		if hit: return clampf(maxf((i - 1) / 5.0, CLOSE / maxf(from.distance_to(to), 0.1)), 0.0, 1.0)
+	return 1.0
+
+
+func _glimpse(follow: Transform3D, dt: float) -> Transform3D:
+	_glimpse_t += dt
+	if is_instance_valid(_look_at): _glimpse_pos = _look_at.global_position
+	elif _glimpse_t < GLIDE + _glimpse_hold:
+		_glimpse_hold = maxf(_glimpse_t - GLIDE, 0.0)      # it is gone: turn back now
+	var total := GLIDE * 2.0 + _glimpse_hold
+	if _glimpse_t >= total:
+		_glimpse_t = -1.0
+		_look_at = null
+		glimpse_over.emit()
+		return follow
+	var k := smoothstep(0.0, 1.0, clampf(minf(_glimpse_t, total - _glimpse_t) / GLIDE, 0.0, 1.0))
+	var aim := _glimpse_pos + Vector3.UP * 0.22
+	var side := follow.origin - aim
+	side.y = 0.0
+	side = side.normalized() if side.length() > 0.1 else Vector3.BACK
+	var spot := aim + side * 1.5 + Vector3.UP * 0.55
+	spot.y = maxf(spot.y, _ground(spot) + FLOOR)
+	var close := Transform3D(Basis(), spot).looking_at(aim, Vector3.UP)
+	var out := follow.interpolate_with(close, k)
+	out.origin.y += sin(PI * k) * (0.3 if less_motion else 0.6)   # over the hills on the way
+	return out
