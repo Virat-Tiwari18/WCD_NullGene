@@ -1471,9 +1471,10 @@ func _follow_think(b: Beast) -> void:
 		b.sink = minf(b.sink, 0.6)
 		return
 	# who cannot get through waits in front of it
-	var shy := not can_pass(b.kin) and not (by_sea and _finned(b.kin)) and isl.side_of(b.pos) < 0 and isl.side_of(leader.pos) >= 0
-	if shy and b.pos.x > isl.band_x(b.pos.y) - Island.BAND_HALF[isl.barrier] - 0.8:
-		b.want = Vector2.ZERO
+	var shy := not can_pass(b.kin) and not (by_sea and _finned(b.kin)) and isl.side_of(b.pos) < 1 and isl.side_of(leader.pos) >= 0
+	var in_front := isl.band_x(b.pos.y) - Island.BAND_HALF[isl.barrier]
+	if shy and b.pos.x > in_front - 0.8:
+		b.want = Vector2(-b.kin.speed, 0.0) if b.pos.x > in_front - 0.3 else Vector2.ZERO
 		return
 	var canyon := isl.barrier == Kin.WINGS
 	if canyon and isl.side_of(b.pos) < 1 and leader.pos.x > isl.band_x(leader.pos.y) + Island.BAND_HALF[Kin.WINGS] and _can_cross(b.kin):
