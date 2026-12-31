@@ -1560,6 +1560,10 @@ func _next_leader() -> void:
 
 
 func _make_leader(b: Beast, why: String) -> void:
+	# a stone stays where the one that stops leading was dragging it
+	if leader and leader != b and leader.stone >= 0:
+		leader.stone = -1
+		_wall_rows = _rows(wall_at)
 	leader = b
 	b.fear = 0.0
 	b.prey = -1
