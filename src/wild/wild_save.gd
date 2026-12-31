@@ -21,10 +21,11 @@ func has_run() -> bool: return not run.is_empty()
 
 
 ## Remember where the run stands. It goes on from the start of this island with the newest generation.
-func keep(seed_text: String, at: int, kins: Array[Kin], hunter: Kin, grazer: Kin, hearts: float, lost := 0) -> void:
+func keep(seed_text: String, at: int, kins: Array[Kin], hunter: Kin, grazer: Kin, hearts: float, lost := 0, islands := 0) -> void:
 	var list: Array = []
 	for k in kins.slice(maxi(kins.size() - LINE_MAX, 0)): list.append(k.to_dict())
 	run = {"seed": seed_text, "at": at, "kins": list, "hunter": hunter.to_dict(), "grazer": grazer.to_dict(), "hearts": hearts, "lost": lost}
+	if islands > 0: run["islands"] = islands
 	write()
 
 

@@ -45,6 +45,8 @@ var knows := {}                        # lessons learnt and first times seen: th
 var lost := 0                          # how many of the pack this run has cost
 var flights := true                    # tests: false goes straight to the pack
 var _word := ""                        # the word of the run that the title is about to start
+var save_files: Array[String] = ["user://wild_run.json", WildSave.FRESH]      # the two ways to play, one file each; tests name their own
+var _started := false                  # the file has been chosen once since the game started
 var _card: Chapter
 var lesson: Lesson                     # the practice island
 var guide: Guide                       # for somebody who has never played, on every other island
@@ -95,7 +97,7 @@ func _ready() -> void:
 		if title: title.input_enabled = true)
 	settings.changed.connect(func(k: String, v: Variant) -> void:
 		if k == "fresh":
-			settings.set_value("gentle", bool(v))
+			if bool(v): settings.set_value("gentle", true)      # switching the help off leaves easy mode as it was chosen
 			if state == S.TITLE and title: to_title()             # another save, another button
 		if k == "picture" and int(v) < 0: studio.look.quality(Look.Q.FULL)     # by itself starts at full again
 		_settings())
@@ -119,6 +121,7 @@ func _ready() -> void:
 			add_child(q)
 			await o.over
 			settings.set_value("fresh", await q.answered)
+			settings.set_value("gentle", settings.fresh)          # the first question sets both
 			to_title()
 			return
 		to_title()
@@ -240,11 +243,19 @@ func to_title() -> void:
 	_fade_to(0.0)
 
 
-## Each of the two ways to play has its own file.
+## Each of the two ways to play has its own file. A run that is under way is never swapped away: the file changes only while it
+## holds none. At the start of the game an empty file also gives way to the other one, so a run is always found again.
 func _own_save() -> void:
-	if save.path == "" or not save.path.begins_with("user://wild"): return
-	var want := WildSave.FRESH if fresh() else "user://wild_run.json"
-	if save.path != want: save = WildSave.new(want)
+	if not save.path in save_files: return
+	var first := not _started
+	_started = true
+	if not first and save.has_run(): return
+	var want: String = save_files[1 if fresh() else 0]
+	var got := save if save.path == want else WildSave.new(want)
+	if first and not got.has_run():
+		var other := WildSave.new(save_files[0 if fresh() else 1])
+		if other.has_run(): got = other
+	save = got
 
 
 ## The letters fall, the paper closes over them, and only then the heavy work begins.
@@ -326,7 +337,9 @@ func begin(word: String, from := 0) -> void:
 ## The run in the save file, from the start of its island.
 func resume() -> void:
 	var r := save.run
-	plan = RunPlan.make(r.seed, save.past, fresh())
+	# how long this run is was decided when it began, whatever the help says now
+	var islands := int(r.get("islands", 3 if save.path == save_files[1] else 5))
+	plan = RunPlan.make(r.seed, save.past, islands < 5)
 	line.clear()
 	for k: Dictionary in r.kins: line.append(Kin.from_dict(k))
 	if not line.is_empty(): plan.fit(line[0])
@@ -342,7 +355,7 @@ func travel(i: int, hearts: float, count := 4) -> void:
 	var e := _leave()
 	state = S.TRAVEL
 	at = i
-	if not practising(): save.keep(plan.seed_text, at, line, plan.hunter, plan.grazer, hearts, lost)      # whoever stops while the planet turns has won the last island all the same
+	if not practising(): save.keep(plan.seed_text, at, line, plan.hunter, plan.grazer, hearts, lost, plan.length)      # whoever stops while the planet turns has won the last island all the same
 	settings.show_title = true
 	Sfx.level("music_table", -17.0)
 	Sfx.level("amb_table", -60.0)
@@ -409,7 +422,7 @@ func _build(e: int, i: int, hearts: float, count: int) -> void:
 	d["next"] = plan.order[i + 1] if i < plan.length - 1 else -1
 	sim = WildSim.make(plan.island(i, Tuning.new()), d, line, plan.hunter, plan.grazer, count, hearts)
 	sim.gentle = _gentle()
-	if not practising(): save.keep(plan.seed_text, at, line, plan.hunter, plan.grazer, hearts, lost)
+	if not practising(): save.keep(plan.seed_text, at, line, plan.hunter, plan.grazer, hearts, lost, plan.length)
 	view = WildView.new()
 	view.less_motion = settings.less_motion
 	view.visible = false
@@ -746,7 +759,7 @@ func lay(k: Kin, how: Array = WildSim.STRONG) -> void:
 	var r := Island.stream(plan.seed_text + str(k.generation), "answer")
 	var h := sim.answer(plan.hunter, true, r) if not practising() else -1
 	var g := sim.answer(plan.grazer, false, r) if not practising() else -1
-	if not practising(): save.keep(plan.seed_text, at, line, plan.hunter, plan.grazer, sim.hearts, lost)
+	if not practising(): save.keep(plan.seed_text, at, line, plan.hunter, plan.grazer, sim.hearts, lost, plan.length)
 	var hunts := h >= 0 and (g < 0 or k.generation % 2 == 0)
 	if h >= 0 or g >= 0: _show_rival(WildSim.Role.HUNTER if hunts else WildSim.Role.GRAZER, h if hunts else g, hunts)
 	for w: int in Kin.WITS if not (fresh() or practising()) else {}:
