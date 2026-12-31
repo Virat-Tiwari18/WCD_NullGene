@@ -21,10 +21,11 @@ func has_run() -> bool: return not run.is_empty()
 
 
 ## Remember where the run stands. It goes on from the start of this island with the newest generation.
-func keep(seed_text: String, at: int, kins: Array[Kin], hunter: Kin, grazer: Kin, hearts: float, lost := 0) -> void:
+func keep(seed_text: String, at: int, kins: Array[Kin], hunter: Kin, grazer: Kin, hearts: float, lost := 0, order: Array[int] = []) -> void:
 	var list: Array = []
 	for k in kins.slice(maxi(kins.size() - LINE_MAX, 0)): list.append(k.to_dict())
 	run = {"seed": seed_text, "at": at, "kins": list, "hunter": hunter.to_dict(), "grazer": grazer.to_dict(), "hearts": hearts, "lost": lost}
+	if order.size() == 5: run["order"] = order.duplicate()
 	write()
 
 
@@ -64,6 +65,17 @@ func _read() -> void:
 	practised = d.get("practised", false) == true or not past.is_empty()
 	var r: Variant = d.get("run", {})
 	if r is Dictionary and _usable(r): run = r
+
+
+## The order of the barriers in a saved run, or nothing: five different whole numbers that are barriers.
+static func order_of(r: Dictionary) -> Array[int]:
+	var out: Array[int] = []
+	var v: Variant = r.get("order", null)
+	if not (v is Array) or (v as Array).size() != 5: return []
+	for x: Variant in v:
+		if not (x is float or x is int) or float(x) != floorf(float(x)) or int(x) < 0 or int(x) >= Kin.GATES or out.has(int(x)): return []
+		out.append(int(x))
+	return out
 
 
 static func _usable(r: Dictionary) -> bool:

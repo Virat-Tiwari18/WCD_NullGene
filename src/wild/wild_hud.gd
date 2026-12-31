@@ -24,8 +24,8 @@ const IDLE := 0
 const SILENT := ["leader:grew", "nest", "eggs", "born", "grew", "gap", "find", "first_berry", "first_nut", "first_meat", "first_mussel", "first_heart", "first_hunter", "first_swim", "first_home", "first_snap", "first_jump",
 	"first_wade", "old", "at_nest", "day", "rain"]
 ## The key that takes you across once you have the part, [by barrier] for the part of that name and for the other one. "" is just walking.
-const ACROSS := {"keys": [["", "[Click]", "", "[E]", "", "", "", "[Space]", "", ""], ["[Q]", "", "", "[Click]", "", "[F]", "", "[Space]", "[C]", "[F]"]],
-	"pad": [["", "[X]", "", "[B]", "", "", "", "[A]", "", ""], ["[LB]", "", "", "[X]", "", "[Y]", "", "[A]", "[RB]", "[Y]"]]}
+const ACROSS := {"keys": [["", "[Click]", "", "[E]", "", "", "", "[Space]", "", ""], ["[Q]", "", "", "[Click]", "", "[F]", "", "[Space]", "[C]", ""]],
+	"pad": [["", "[X]", "", "[B]", "", "", "", "[A]", "", ""], ["[LB]", "", "", "[X]", "", "[Y]", "", "[A]", "[RB]", ""]]}
 
 var less_motion := false
 var icons := ShaperIcons.new()                # the little pictures of the parts, for thoughts
@@ -199,6 +199,27 @@ func answered(family: int, hunts: bool) -> void:
 	say(words.answer(family, hunts), 5.0, IMPORTANT)
 
 
+## The first time there is a chance to use what two parts do together, one sentence says so.
+func _pair_hints() -> void:
+	var l := sim.leader
+	if l == null or not l.alive() or quiet or guided or lesson: return
+	for p in Kin.PAIRS.size():
+		if _once.has("pair:%d" % p) or not l.kin.pair(p): continue
+		var near := 99.0
+		for q in sim.beasts: if q.role == WildSim.Role.HUNTER and q.alive(): near = minf(near, q.pos.distance_to(l.pos))
+		var now := false
+		match p:
+			Kin.Pair.SKIM, Kin.Pair.EEL: now = l.swims
+			Kin.Pair.BALL: now = near < 8.0 and not l.swims
+			Kin.Pair.DIG: now = sim.larders.any(func(q: Dictionary) -> bool: return not q.used and l.pos.distance_to(q.p) < 5.0)
+			Kin.Pair.THORN: now = near > 2.9 and near < 6.0 and l.hold < 0
+			Kin.Pair.CALL: now = near < 12.0
+		if not now: continue
+		_once["pair:%d" % p] = true
+		say(str(WildWords.PAIR_HINTS[p][input.device if input else "keys"]), 6.0, IMPORTANT)
+		return
+
+
 func _say_key(key: String, priority := NORMAL, vars := {}, gap := 0.0) -> void:
 	if gap > 0.0 and _clock - float(_last_said.get(key, -1e9)) < gap: return
 	if lesson and not (key.begins_with("died:") or key.begins_with("leader:") or key.begins_with("blocked:") or key in ["short_hearts", "at_nest"]): return
@@ -215,7 +236,7 @@ func _first(key: String, priority := IDLE) -> bool:
 
 
 func _next_special() -> void:
-	if sim: sim.power += 1
+	if sim: sim.next_power()
 
 
 # --------------------------------------------------------------------- what happened
@@ -486,6 +507,7 @@ func _step_hint(dt: float) -> void:
 		if sim.crossed: _taught["cross"] = true
 	_hint = ""
 	_hint_dim = false
+	_pair_hints()
 	var device := input.device if input else "keys"
 	if l:
 		var offer := sim.offers()
@@ -600,6 +622,7 @@ func _paint() -> void:
 	_paint_target(size, k)
 	_paint_dangers(size, k)
 	_paint_rising(k)
+	_paint_heard(k)
 	_paint_breath(k)
 	_paint_heart(k)
 	_paint_pack(k)
@@ -709,7 +732,7 @@ func _key_across(device: String) -> String:
 	var how := l.kin.passes(bar)
 	var u := l.pos.x - sim.isl.band_x(l.pos.y)
 	if how == 0 or u < -Island.BAND_HALF[bar] - 2.6 or u > Island.BAND_HALF[bar]: return ""
-	if bar == Kin.EYES and sim.echo > 1.0 or bar in [Kin.SHELL, Kin.FEELERS] and l.hidden > 1.2: return ""
+	if bar == Kin.EYES and sim.echo > 1.0 or bar == Kin.SHELL and l.hidden > 1.2: return ""
 	if bar == Kin.SPIKES and l.crouch > 0.5 or bar == Kin.ARMS and l.stone >= 0: return ""
 	if bar in [Kin.MOUTH, Kin.ARMS] and sim._wall_near(1.4) < 0: return ""
 	return ACROSS[device][how - 1][bar]
@@ -891,9 +914,19 @@ func _paint_rising(k: float) -> void:
 		_shape(p, 9.0 * k, Color(CORAL, a))
 
 
+## Over everybody the ears have picked out: two short rings, fading as the mark does.
+func _paint_heard(k: float) -> void:
+	for b in sim.beasts:
+		if b.tag <= 0.0 or not b.alive(): continue
+		var p := _on_screen(Vector3(b.pos.x, view.ground_at(b.pos) + 0.75, b.pos.y))
+		if not p.is_finite(): continue
+		var a := clampf(b.tag, 0.0, 1.0)
+		for r: float in [8.0, 14.0]: _page.draw_arc(p, r * k, -2.4, -0.74, 12, Color(PAPER, 0.9 * a), 3.0 * k, true)
+
+
 func _paint_specials(size: Vector2, k: float) -> void:
 	if _specials.is_empty() or sim.leader == null or quiet or guided: return
-	var chosen := sim.power % _specials.size()
+	var chosen := _specials.find(sim.current_power(sim.leader))
 	var key: String = WildWords.KEYS[input.device if input else "keys"].special
 	for i in _specials.size():
 		var at := Vector2(size.x - 44.0 * k, size.y - 40.0 * k - 46.0 * k * (_specials.size() - 1 - i))

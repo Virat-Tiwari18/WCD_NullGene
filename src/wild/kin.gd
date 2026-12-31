@@ -33,9 +33,9 @@ const DOES: Array = [
 	["You bite and eat a little faster.", "You can chew through thorns and crack nuts.", "Your bite does twice the damage.", "Plants fill you twice as much."],
 	["You run a bit faster.", "You run faster and can climb.", "You pounce much further.", "You jump much higher and further."],
 	["You can reach high berries.", "You can drag stones away.", "Animals you bite can't run away.", "You throw stones twice as far, and they hurt more."],
-	["You turn faster.", "You keep your balance on wet slopes.", "F: a tail lash that throws attackers back.", "You can store almost twice as much food."],
+	["You turn faster.", "You keep your balance on wet slopes.", "F: a tail lash that throws attackers back.", "You get hungry much more slowly."],
 	["Bites hurt less.", "The stare hardly burns you.", "F: a charge that also breaks stones.", "F: nobody can bite your pack for a few seconds."],
-	["You sink more slowly.", "You can swim.", "F: a burst of speed.", "Hunters can hardly see you in water."],
+	["You sink more slowly.", "You can swim.", "F: a burst of speed.", "Crouch while you swim to dive. Then nothing finds you."],
 	["You jump further.", "Hold jump in the air to glide.", "A pounce from the air does twice the damage.", "Strong wind lifts you up."],
 	["You hold on better in the wind.", "A storm can't push you back.", "Your pounce knocks others over.", "Whoever bites you gets hurt."],
 	["Warnings come earlier.", "You notice snappers under the ground.", "F: grazers come to you.", "Your pack makes hearts faster."],
@@ -45,9 +45,9 @@ const DOES: Array = [
 ]
 ## The second answer to every barrier: [family, the step it takes, which third step: 1 the hunter's, 0 the grazer's]. It gets you there in another way,
 ## and has another price. Ears: call, and the echo shows the holes for a while. Shell: straight through the thorns, but only for those who wear one.
-## Arms: up the cliff hand over hand, slowly. Jaws: crack the stones, bite by bite. Claws hold on the glaze. A cloud of stink hides you from the stare and
-## keeps the snappers shut. Long legs wade. Springs jump the canyon. Under a shell the storm goes over you, as long as you crouch.
-const OTHER: Array = [[EARS, 2, 0], [SHELL, 2, 0], [ARMS, 2, 0], [MOUTH, 2, 0], [LEGS, 3, 1], [GLANDS, 2, 0], [LEGS, 2, 0], [LEGS, 3, 0], [SHELL, 2, 0], [GLANDS, 2, 0]]
+## Nose: smell where the snappers lie and go round them.
+## Arms: up the cliff hand over hand, slowly. Jaws: crack the stones, bite by bite. Claws hold on the glaze. A cloud of stink hides you from the stare. Long legs wade. Springs jump the canyon. Under a shell the storm goes over you, as long as you crouch.
+const OTHER: Array = [[EARS, 2, 0], [SHELL, 2, 0], [ARMS, 2, 0], [MOUTH, 2, 0], [LEGS, 3, 1], [GLANDS, 2, 0], [LEGS, 2, 0], [LEGS, 3, 0], [SHELL, 2, 0], [NOSE, 2, 0]]
 const COST: Array[int] = [1, 1, 1, 2, 1, 2, 1, 2, 2, 1, 1, 1, 2]        # clay for the first step; every further step is one more
 
 var seed_text := ""
@@ -134,6 +134,30 @@ func clay() -> int:
 	var n := 0
 	for g in COUNT: n += clay_of(g, steps[g])
 	return n
+
+
+## What it has been living on, -2..2: third steps of the hunter's kind less those of the grazer's. Meat fills it more or less by that, and
+## plants the other way round; a mixed body stays at 0.
+func diet() -> int:
+	var d := 0
+	for g in COUNT:
+		if steps[g] == 3: d += 1 if hunter_branch(g) else -1
+	return clampi(d, -2, 2)
+
+
+## How much a mouthful of meat or of plants is worth to it.
+func worth(meat: bool) -> float: return 1.0 + 0.2 * diet() * (1.0 if meat else -1.0)
+
+
+# ---- two parts at the second step make a third thing. It costs no clay, and it never opens a barrier.
+enum Pair { SKIM, BALL, DIG, THORN, EEL, CALL }
+const PAIRS: Array = [[WINGS, FINS], [SHELL, TAIL], [NOSE, ARMS], [ARMS, SPIKES], [FINS, GLANDS], [EARS, MOUTH]]
+
+
+func pair(p: int) -> bool:
+	for g: int in PAIRS[p]:
+		if steps[g] < 2: return false
+	return p != Pair.EEL or has(GLANDS, false)           # the eel needs the jolt
 
 
 func copy() -> Kin:
@@ -252,7 +276,8 @@ func grow() -> void:
 	hop = 2.1 + [0.0, 0.7, 1.1, 1.3][s[WINGS]]
 	lungs = [0.8, 1.0, 1.25, 1.5][s[LEGS]] * pow(bulk, -0.15)
 	burn = [1.0, 0.7, 0.15, 0.08][s[SHELL]]
-	store = pow(bulk, 0.6) * (1.8 if has(TAIL, false) else 1.0)
+	store = pow(bulk, 0.6)
+	if has(TAIL, false): hunger /= 1.8                  # the larder in the tail: it lasts longer, and filling up takes no more
 	if Odd.has(odd, Odd.QUICK):
 		speed *= 1.2
 		run *= 1.2

@@ -133,7 +133,7 @@ const WAYS: Array = [
 	["Swims across, and out into the sea.", "Wades through slowly."],
 	["Glides across the canyon.", "Jumps across the canyon in one leap."],
 	["Walks straight through the storm.", "Crouch under your shell, and the storm goes over you."],
-	["You notice the snappers and walk around them.", "A stink cloud keeps the snappers shut for a few seconds."],
+	["You notice the snappers and walk around them.", "You smell where the snappers are buried and walk around them."],
 ]
 const BROODS: Array[String] = ["Two strong ones. They grow up fast, bite harder and cost one heart less.", "Five small ones. More lives, but weaker, and more mouths to feed."]
 
@@ -146,6 +146,16 @@ const NUMBER: Array[String] = ["One", "Two", "Three", "Four", "Five"]
 const PLACE: Array[String] = ["The mist", "The hedge", "The cliff", "The rockfall", "The wet slope", "The stare", "The lake", "The canyon", "The storm", "The snappers"]
 ## what comes out of the egg
 const PART: Array[String] = ["eyes", "jaws", "legs", "arms", "tail", "shell", "fins", "wings", "spikes", "feelers"]
+
+## what two parts do together, in the order of Kin.Pair: said once, when the chance is there
+const PAIR_HINTS: Array = [
+	{"keys": "Wings and fins together: press [Space] while you swim to jump out of the water and glide.", "pad": "Wings and fins together: press [A] while you swim to jump out of the water and glide."},
+	{"keys": "Shell and tail together: hold [C] and [Shift] and move to roll. Nothing bites you while you roll.", "pad": "Shell and tail together: hold [RB] and run to roll. Nothing bites you while you roll."},
+	{"keys": "Nose and arms together: press [E] on a dark mound to dig up food.", "pad": "Nose and arms together: press [B] on a dark mound to dig up food."},
+	{"keys": "Arms and spikes together: [Click] with nobody close to throw a spike.", "pad": "Arms and spikes together: press [X] with nobody close to throw a spike."},
+	{"keys": "Fins and jolt together: a jolt in the water reaches far and sends the big fish away.", "pad": "Fins and jolt together: a jolt in the water reaches far and sends the big fish away."},
+	{"keys": "Ears and jaws together: crouch and press [Q]. The hunters go and look somewhere else.", "pad": "Ears and jaws together: crouch and press [LB]. The hunters go and look somewhere else."},
+]
 
 const POWERS := {
 	"heat": "heat sight", "roar": "roar", "lash": "lash", "charge": "charge", "dome": "huddle", "dash": "dash", "lure": "lure", "echo": "shriek", "blow": "blow", "stink": "stink", "shock": "jolt",
@@ -163,7 +173,7 @@ const HINTS := {
 }
 
 const PROMPTS := {
-	"breed": "lay eggs, {n} hearts", "nest": "build a nest, {n} hearts", "find": "dig it up", "grab": "pick it up", "drag": "drag the stone", "drop": "let go",
+	"breed": "lay eggs, {n} hearts", "nest": "build a nest, {n} hearts", "find": "dig it up", "grab": "pick it up", "drag": "drag the stone", "drop": "let go", "kick": "kick the bush", "carry": "carry the meat",
 }
 const KEYS := {"keys": {"hand": "E", "special": "F"}, "pad": {"hand": "B", "special": "Y"}}
 const NUMBERS: Array[String] = ["none", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"]

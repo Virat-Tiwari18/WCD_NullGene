@@ -12,7 +12,8 @@ const PULSE_FROM := 0.08           # less danger than this and the heart is not 
 const DAY: Array[int] = [-12, -10, -8, -5, -3, 0, 2, 4, 7, 9]
 const NIGHT: Array[int] = [-12, -9, -7, -5, -2, 0, 3, 5, 7, 10]
 const SPECIAL: Dictionary = {WildSim.Ev.LASH: "whoosh", WildSim.Ev.CHARGE: "whoosh", WildSim.Ev.DASH: "whoosh", WildSim.Ev.DOME: "thud",
-	WildSim.Ev.BLOW: "puff", WildSim.Ev.STINK: "puff", WildSim.Ev.SHOCK: "zap", WildSim.Ev.ECHO: "echo", WildSim.Ev.HEAT: "sizzle"}
+	WildSim.Ev.BLOW: "puff", WildSim.Ev.STINK: "puff", WildSim.Ev.SHOCK: "zap", WildSim.Ev.ECHO: "echo", WildSim.Ev.HEAT: "sizzle",
+	WildSim.Ev.ROLL: "whoosh", WildSim.Ev.SKIM: "splash", WildSim.Ev.DUG: "pop", WildSim.Ev.PLUCK: "whoosh", WildSim.Ev.FOOL: "echo", WildSim.Ev.DIG: "stone"}
 
 var sim: WildSim
 var view: Node3D

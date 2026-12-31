@@ -81,6 +81,16 @@ const SWIPE := 0.24                         # seconds the crescent of a bite is 
 var _swipes: Array[Dictionary] = []        # {node, id, t}
 var _crumb_list: Array[Dictionary] = []
 var _puffs: MultiMesh
+var _home: MultiMesh
+var _glint: MultiMesh                        # what sharp eyes and feelers pick out from far off
+const GLINTS := 24
+const RINGS := 9
+const LARDERS := 5
+const SPIKED := 4
+var _pulses: MultiMesh
+var _ring_list: Array[Dictionary] = []
+var _mounds: MultiMesh
+var _spikes: MultiMesh
 var _echo: MeshInstance3D
 var _echo_mat: ShaderMaterial
 var _echo_t := 99.0
@@ -132,6 +142,8 @@ class Rec:
 	var flash := 0.0                        # seconds of the red double flash left
 	var eating := false
 	var glee := 0.0                         # full: seconds until its happy hop
+	var skim := 0.0                         # seconds of drops still trailing off it after a jump out of the water
+	var perk := 0.0                         # seconds the ears stay turned forward
 
 
 # ------------------------------------------------------------------ setting up
@@ -321,13 +333,36 @@ func take(events: Array) -> void:
 					if r.role == WildSim.Role.PACK and r.id != int(e[1]): r.speak_in = randf_range(0.15, 0.6)
 				_speak(int(e[1]), 0.4)
 			WildSim.Ev.ROAR: _speak(int(e[1]), 0.8)
+			WildSim.Ev.ROLL:
+				var q := sim.get_beast(int(e[1]))
+				if q: _burst(q, -q.aim, 14)
+			WildSim.Ev.SKIM:
+				var r := _rec_of(int(e[1]))
+				if r:
+					r.skim = 0.7
+					if r.body: r.body.poke(5.0)
+				_ring(e[2], Sea.LEVEL + 0.02, 0.15, 1.1, 0.7)
+			WildSim.Ev.DUG:
+				var q := sim.get_beast(int(e[1]))
+				if q:
+					for k in 14: _earth(e[2])
+			WildSim.Ev.PLUCK:
+				var body := body_of(int(e[1]))
+				if body: body.pluck()
+			WildSim.Ev.EEL:
+				for k in 3: _ring(e[2], Sea.LEVEL + 0.03, 0.2 - 0.35 * k, 3.1, 0.9)
+			WildSim.Ev.FOOL:
+				var r := _rec_of(int(e[1]))
+				if r: r.perk = 1.6
+				for k in 3: _ring(e[2], ground_at(e[2]) + 0.35, 0.1 - 0.25 * k, 1.3, 1.1)
 			WildSim.Ev.BORN:
 				var r := _rec_of(int(e[1]))
 				if r: r.hop = 0.0
 			WildSim.Ev.ATE:
 				var r := _rec_of(int(e[1]))
 				if r and r.body: r.body.munch()
-				_crumbs_from(e[2], int(e[3]), int(e[1]))
+				var eater := sim.get_beast(int(e[1]))
+				_crumbs_from(e[2], int(e[3]), int(e[1]), 1.0 if eater == null or int(e[3]) == 4 else eater.kin.worth(int(e[3]) == 3))
 			WildSim.Ev.POUNCE:
 				var r := _rec_of(int(e[1]))
 				if r and r.body and r.scale > 0.0:
@@ -595,6 +630,17 @@ func _animate(r: Rec, b: WildSim.Beast, dt: float, cam: Camera3D) -> void:
 	body.angry = (1.0 if b.mind == WildSim.Mind.RUSH else (0.6 if b.mind == WildSim.Mind.GUARD else 0.0)) if b.role == WildSim.Role.HUNTER else 0.0
 	body.pant = clampf(1.0 - b.breath, 0.0, 1.0) if b.breath < 0.45 or b.winded else 0.0
 	body.hold = 1.0 if b.hold >= 0 else 0.0
+	body.roll = 1.0 if b.do == WildSim.Do.ROLL else 0.0
+	body.dig = 1.0 if b.do == WildSim.Do.DIG else (0.3 if leader and sim.isl.barrier == Kin.FEELERS and b.kin.step(Kin.NOSE) >= 2 and Array(sim.isl.pits).any(func(q: Vector2) -> bool: return q.distance_to(b.pos) < 1.6) else 0.0)
+	r.skim = maxf(r.skim - step_dt, 0.0)
+	r.perk = maxf(r.perk - step_dt, 0.0)
+	body.skim = 1.0 if r.skim > 0.0 and b.up else 0.0
+	body.perk = 1.0 if r.perk > 0.0 or (b.crouch > 0.5 and b.kin.pair(Kin.Pair.CALL)) else 0.0
+	if r.skim > 0.0 and not still:
+		# a line of drops behind it
+		_crumb({"from": body.at + Vector3(randf_range(-0.08, 0.08), body.air + body.size * 0.4, randf_range(-0.08, 0.08)), "t": 0.0, "life": 0.55, "size": 0.035, "vel": Vector3(0, -0.2, 0), "colour": Color(0.62, 0.82, 0.90).srgb_to_linear()})
+	if b.do == WildSim.Do.ROLL and randf() < 0.35: _burst(b, -b.aim, 2)
+	if b.do == WildSim.Do.DIG and randf() < 0.5: _earth(b.pos + Vector2(-sin(b.yaw), -cos(b.yaw)) * 0.3)
 	body.look = Vector3.INF if old else _look(r, b, cam)
 	if b.hurt > r.hurt_was + 0.25:
 		var from := (r.hit_from if r.hit_from.is_finite() else _blow_from(b)) - b.pos
@@ -897,7 +943,67 @@ func _bushes(dt: float) -> void:
 			_berry_mm[sim.isl.food_kind[i]].set_instance_transform(_berry_slot[i] * BERRIES + k, t)
 
 
-func _crumbs_from(from: Vector2, kind: int, id: int) -> void:
+## rich: how much this mouthful is worth to whoever eats it, which shows as larger or smaller bits.
+## A bit of earth thrown up by digging hands.
+func _earth(p: Vector2) -> void:
+	_crumb({"from": Vector3(p.x, ground_at(p) + 0.05, p.y), "t": 0.0, "life": randf_range(0.35, 0.6), "size": randf_range(0.03, 0.055),
+		"vel": Vector3(randf_range(-0.7, 0.7), randf_range(1.0, 2.0), randf_range(-0.7, 0.7)), "colour": Color(0.36, 0.25, 0.17).srgb_to_linear()})
+
+
+## A ring of pale clay that spreads and fades. A negative delay makes it come later than the others.
+func _ring(p: Vector2, y: float, delay: float, reach: float, life: float) -> void:
+	_ring_list.append({"p": p, "y": y, "t": delay, "reach": reach, "life": life})
+	if _ring_list.size() > RINGS: _ring_list.pop_front()
+
+
+## The rings, the larders a nose and arms can find, and the spikes in the air.
+func _pair_things(dt: float) -> void:
+	for i in RINGS:
+		var colour := Color(1, 1, 1, 0)
+		var at := Transform3D(Basis().scaled(Vector3.ZERO), Vector3.ZERO)
+		if i < _ring_list.size():
+			var q := _ring_list[i]
+			q.t = float(q.t) + dt
+			var u := clampf(float(q.t) / float(q.life), 0.0, 1.0)
+			if float(q.t) > 0.0 and u < 1.0:
+				var rad := float(q.reach) * (1.0 - (1.0 - u) * (1.0 - u))
+				var p: Vector2 = q.p
+				at = Transform3D(Basis().scaled(Vector3(rad, 0.5, rad)), Vector3(p.x, float(q.y), p.y))
+				colour = Color(0.97, 0.94, 0.86, 0.85 * (1.0 - u))
+		_pulses.set_instance_transform(i, at)
+		_pulses.set_instance_color(i, colour)
+	for i in range(_ring_list.size() - 1, -1, -1):
+		if float(_ring_list[i].t) >= float(_ring_list[i].life): _ring_list.remove_at(i)
+	# a dark swell over a larder, only for who can find it and only close by; dug out it lies flat
+	var digs := sim.leader != null and sim.leader.kin.pair(Kin.Pair.DIG)
+	for i in LARDERS:
+		var at := Transform3D(Basis().scaled(Vector3.ZERO), Vector3.ZERO)
+		var colour := Color(1, 1, 1, 0)
+		if digs and i < sim.larders.size():
+			var p: Vector2 = sim.larders[i].p
+			var far := sim.leader.pos.distance_to(p)
+			if far < 6.0:
+				var used: bool = sim.larders[i].used
+				var swell := 0.0 if used or less_motion else 0.006 * sin(_time * 3.0 + i)
+				at = Transform3D(Basis().scaled(Vector3(0.22, 0.02 if used else 0.065 + swell, 0.22)), Vector3(p.x, ground_at(p), p.y))
+				colour = Color(0.66, 0.52, 0.37).srgb_to_linear() if used else Color(0.55, 0.40, 0.28).srgb_to_linear()
+		_mounds.set_instance_transform(i, at)
+		_mounds.set_instance_color(i, colour)
+	for i in SPIKED:
+		var at := Transform3D(Basis().scaled(Vector3.ZERO), Vector3.ZERO)
+		var colour := Color(1, 1, 1, 0)
+		if i < sim.spikes.size():
+			var q := sim.spikes[i]
+			var p: Vector2 = q.p
+			var way := Vector3((q.v as Vector2).x, float(q.vz), (q.v as Vector2).y).normalized()
+			var side := way.cross(Vector3.UP).normalized()
+			at = Transform3D(Basis(side * 0.045, way * 0.15, side.cross(way) * 0.045), Vector3(p.x, ground_at(p) + float(q.z), p.y))
+			colour = FleshBody.vivid(sim.leader.kin.looks.second if sim.leader else Color.WHITE).srgb_to_linear()
+		_spikes.set_instance_transform(i, at)
+		_spikes.set_instance_color(i, colour)
+
+
+func _crumbs_from(from: Vector2, kind: int, id: int, rich := 1.0) -> void:
 	# low berries, high ones, nuts, meat, mussels
 	var colour: Color = [Color(0.90, 0.24, 0.32), Color(0.58, 0.20, 0.62), Color(0.63, 0.40, 0.21), Color(0.92, 0.62, 0.58), Color(0.93, 0.66, 0.42)][clampi(kind, 0, 4)]
 	var high: float = [0.3, 0.6, 0.08, 0.1, 0.14][clampi(kind, 0, 4)]
@@ -907,10 +1013,10 @@ func _crumbs_from(from: Vector2, kind: int, id: int) -> void:
 			break
 	# one big berry or bite into the mouth, and when the jaws have shut a few bits fall out of it
 	var at := Vector3(from.x, ground_at(from) + high + 0.06, from.y)
-	_crumb({"from": at, "id": id, "t": -0.04, "life": 0.30, "size": 0.075, "up": 0.30, "colour": colour.srgb_to_linear()})
+	_crumb({"from": at, "id": id, "t": -0.04, "life": 0.30, "size": 0.075 * rich * rich, "up": 0.30, "colour": colour.srgb_to_linear()})
 	for k in 3:
 		var a := randf() * TAU
-		_crumb({"from": Vector3.INF, "id": id, "t": -0.30 - 0.04 * k, "life": 0.4, "size": 0.042, "vel": Vector3(cos(a) * 0.9, randf_range(1.3, 1.8), sin(a) * 0.9), "colour": colour.srgb_to_linear()})
+		_crumb({"from": Vector3.INF, "id": id, "t": -0.30 - 0.04 * k, "life": 0.4, "size": 0.042 * rich * rich, "vel": Vector3(cos(a) * 0.9, randf_range(1.3, 1.8), sin(a) * 0.9), "colour": colour.srgb_to_linear()})
 
 
 ## Clay knocked out of whoever was hit, in its own colour, away from the blow.
@@ -1070,7 +1176,7 @@ func _stuff(dt: float) -> void:
 	var keep := {}
 	for m in sim.meats:
 		var p: Vector2 = m.p
-		var key := str(p)
+		var key := str(m.get("id", p))
 		keep[key] = true
 		if not _meats.has(key):
 			var mi := _part(_meat_mesh, _meat_mat)
@@ -1078,7 +1184,9 @@ func _stuff(dt: float) -> void:
 			mi.rotation.y = p.x * 9.0
 			_meats[key] = mi
 		var node: Node3D = _meats[key]
-		node.position.y = ground_at(p)
+		node.position = Vector3(p.x, ground_at(p), p.y)
+		var carrier := body_of(int(m.by)) if m.has("by") else null
+		if carrier and carrier.flesh: node.position = carrier.mouth_at() + Vector3(0, -0.08, 0)
 		node.scale = Vector3.ONE * lerpf(0.45, 1.0, clampf(float(m.left) / 4.0, 0.0, 1.0))
 	for key: String in _meats.keys():
 		if keep.has(key): continue
@@ -1375,7 +1483,47 @@ func _eggs_step(dt: float) -> void:
 			_shells.remove_at(i)
 
 
+## The way back to the nest, as a trail of pale puffs that drifts towards it.
+func _homing() -> void:
+	var to := sim.way_home()
+	for i in PUFFS:
+		if not to.is_finite():
+			_home.set_instance_color(i, Color(1, 1, 1, 0))
+			continue
+		var from := sim.leader.pos
+		var way := (to - from).normalized()
+		var f := fposmod(float(i) / PUFFS + _time * 0.14, 1.0)
+		var d := 0.5 + f * minf(from.distance_to(to) - 0.5, 4.5)
+		var p := from + way * d + way.orthogonal() * sin(d * 4.0 + _time * 2.0) * 0.10 * (0.4 if less_motion else 1.0)
+		var s := 0.024 + 0.016 * sin(PI * f)
+		_home.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(s, s * 0.6, s)), Vector3(p.x, ground_at(p) + 0.05, p.y)))
+		_home.set_instance_color(i, Color(0.95, 0.80, 0.62, 0.8 * sin(PI * f)))
+
+
+## A small twinkle of two flat crosses that comes and goes over everything the leader picks out from far off.
+func _glinting() -> void:
+	var at := sim.glints()
+	for i in GLINTS:
+		var shine := 0.0
+		var p := Vector2.ZERO
+		if i < at.size():
+			p = at[i]
+			shine = pow(maxf(sin(_time * 2.6 + p.x * 3.1 + p.y * 2.3), 0.0), 3.0) if not less_motion else 0.6
+		var high := ground_at(p) + 0.55
+		for k in 2:
+			var size := Vector3(0.085, 0.014, 0.014) * shine if k == 0 else Vector3(0.014, 0.085, 0.014) * shine
+			_glint.set_instance_transform(i * 2 + k, Transform3D(Basis().scaled(size), Vector3(p.x, high, p.y)))
+			_glint.set_instance_color(i * 2 + k, Color(1.0, 0.96, 0.70, 0.9 * shine))
+
+
 # ------------------------------------------------------------------ crumbs, smell, echo
+
+## A round ball of clay, fine enough to lie on the ground as a swell.
+func _dome_mesh() -> Mesh:
+	var dome := BirdView.Clay.new()
+	dome.ball(Vector3.ZERO, 1.0, Color(1, 1, 1), Vector2.ZERO, 3)
+	return dome.mesh()
+
 
 func _build_small() -> void:
 	var ball := BirdView.Clay.new()
@@ -1383,6 +1531,21 @@ func _build_small() -> void:
 	var mesh := ball.mesh()
 	_crumbs = _mm(mesh, CRUMBS, _shader_mat("splat"), true, false)
 	_puffs = _mm(mesh, PUFFS, _shader_mat("ring"), true, false)
+	_home = _mm(mesh, PUFFS, _shader_mat("ring"), true, false)
+	_glint = _mm(mesh, GLINTS * 2, _shader_mat("ring"), true, false)
+	var band := TorusMesh.new()
+	band.inner_radius = 0.88
+	band.outer_radius = 1.0
+	band.rings = 40
+	band.ring_segments = 6
+	_pulses = _mm(band, RINGS, _shader_mat("ring"), true, false)
+	_mounds = _mm(_dome_mesh(), LARDERS, _shader_mat("splat"), true, false)
+	var thorn := CylinderMesh.new()
+	thorn.top_radius = 0.0
+	thorn.bottom_radius = 1.0
+	thorn.height = 2.0
+	thorn.radial_segments = 8
+	_spikes = _mm(thorn, SPIKED, _shader_mat("splat"), true, true)
 	var sheet := PlaneMesh.new()
 	sheet.size = Vector2(28.0, 28.0)
 	sheet.subdivide_width = 90
@@ -1488,6 +1651,9 @@ func _small(dt: float) -> void:
 	for i in range(_crumb_list.size() - 1, -1, -1):
 		if float(_crumb_list[i].t) >= float(_crumb_list[i].life): _crumb_list.remove_at(i)
 
+	_glinting()
+	_pair_things(dt)
+	_homing()
 	var to := sim.scent()
 	for i in PUFFS:
 		if not to.is_finite():
@@ -1519,7 +1685,8 @@ func _weather(dt: float) -> void:
 	land.set_wind(maxf(maxf(sim.gust, warn * 0.35), storm * 0.6))
 	var l := sim.leader
 	var centre := Vector3(l.pos.x, 0, l.pos.y) if l else Vector3.ZERO
-	barrier.step(dt, centre, l.kin.step(Kin.EYES) if l else 0, l.kin.step(Kin.FEELERS) if l else 0, sim.gust, warn)
+	barrier.step(dt, centre, l.kin.step(Kin.EYES) if l else 0, l.kin.step(Kin.FEELERS) if l else 0, sim.gust, warn,
+		FleshBody.vivid(l.kin.looks.base) if l and l.kin.step(Kin.NOSE) >= 2 else Color(0, 0, 0, 0))
 	land.set_gaze(sim.gaze, sim.gaze_on >= 0)
 	_bird_step(dt)
 

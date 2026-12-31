@@ -124,6 +124,7 @@ func _draw() -> void:
 	var s := unit()
 	_draw_paints(s)
 	_draw_slots(s)
+	_draw_ties(s)
 	_draw_mark(s)
 	_draw_trades(s)
 	var centre := span().x * 0.5
@@ -279,6 +280,28 @@ func _arrow(at: Vector2, s: float) -> void:
 	draw_polyline(PackedVector2Array([at + Vector2(-10.0, -5.0) * s, at + Vector2(0.0, 7.0) * s, at + Vector2(10.0, -5.0) * s]), PAPER, 5.0 * s, true)
 
 
+## Two pictures that belong together: a clay rope over them when both are on, a thin dashed thread while one half is still to be had.
+func _draw_ties(s: float) -> void:
+	for tie: Dictionary in shaper.ties():
+		var a := slot_rect(int(tie.a))
+		var b := slot_rect(int(tie.b))
+		var from := Vector2(a.get_center().x, a.position.y + 8.0 * s)
+		var to := Vector2(b.get_center().x, b.position.y + 8.0 * s)
+		var up := (22.0 + absf(to.x - from.x) * 0.07) * s
+		if not shaper.less_motion: up += sin(shaper.clock * 1.8 + from.x) * 1.5 * s
+		var pts := PackedVector2Array()
+		for k in 33:
+			var t := k / 32.0
+			pts.append(from.lerp(to, t) - Vector2(0.0, sin(PI * t) * up))
+		if bool(tie.done):
+			draw_polyline(pts, Color(INK, 0.8), 11.0 * s, true)
+			draw_polyline(pts, Color("#c99a68"), 7.0 * s, true)
+			for k in range(2, 31, 3): draw_line(pts[k] + Vector2(-2.5, -3.0) * s, pts[k] + Vector2(2.5, 3.0) * s, Color(INK, 0.45), 1.6 * s, true)
+			for p: Vector2 in [from, to]: draw_circle(p, 6.0 * s, INK, true, -1.0, true)
+		else:
+			for k in range(0, 32, 2): draw_line(pts[k], pts[k + 1], Color(INK, 0.45), 1.8 * s, true)
+
+
 func _draw_slots(s: float) -> void:
 	var icons := shaper.icons
 	var t := shaper.clock
@@ -318,6 +341,7 @@ func _draw_slots(s: float) -> void:
 			for k in 48: ring.append(mid + Vector2.from_angle(TAU * k / 48.0) * (47.0 + breathe) * s)
 			_dashed_loop(ring, 1.5 * s, 6.0 * s, Color(CORAL, 0.8))
 		var y := rect.end.y - 1.0 * s
+		if step == 3: _draw_diet(Vector2(rect.get_center().x + 24.0 * s, y), shaper.kin.hunter_branch(f), shaper.kin.diet(), s)
 		for k in step:
 			var x := rect.get_center().x + (k - (step - 1) * 0.5) * 13.0 * s
 			var added := picked and k == step - 1
@@ -330,6 +354,16 @@ func _draw_slots(s: float) -> void:
 			var on := hunter == (k == 0)
 			Ink.write(self, lines, Kin.STEPS[c][2 + k], r[k].position + Vector2(0, 21.0 * s), roundi(21 * s), INK if on else Ink.SOFT)
 			if on: draw_line(r[k].position + Vector2(0, 27.0 * s), r[k].position + Vector2(r[k].size.x, 27.0 * s), CORAL, 3.0 * s, true)
+
+
+## Beside the third dot: a bone for a hunter's third step, a bush for a grazer's, as large as the body leans that way.
+func _draw_diet(at: Vector2, hunter: bool, diet: int, s: float) -> void:
+	var size := (1.0 + 0.3 * maxf((diet if hunter else -diet) - 1, 0.0)) * s
+	if hunter:
+		draw_line(at + Vector2(-4.0, 2.0) * size, at + Vector2(4.0, -2.0) * size, INK, 2.6 * size, true)
+		for q: Vector2 in [Vector2(-5.0, 0.6), Vector2(-4.0, 3.6), Vector2(4.0, -3.6), Vector2(5.0, -0.6)]: draw_circle(at + q * size, 1.8 * size, INK, true, -1.0, true)
+	else:
+		for q: Vector3 in [Vector3(-3.4, 1.2, 3.4), Vector3(3.4, 1.2, 3.4), Vector3(0.0, -2.6, 4.0)]: draw_circle(at + Vector2(q.x, q.y) * size, q.z * size, Color("#5f7a3a"), true, -1.0, true)
 
 
 func _draw_mark(s: float) -> void:
