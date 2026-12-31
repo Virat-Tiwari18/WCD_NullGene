@@ -67,7 +67,7 @@ Gamepads work too. The game saves at the start of every island.
 | [docs/DESIGN.md](docs/DESIGN.md) | The same in more detail, with all numbers |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | What was decided, when and why |
 | [docs/CODE.md](docs/CODE.md) | Which script does what, and how to run the tests |
-| [docs/DESIGN_HERD.md](docs/DESIGN_HERD.md) | The first version of the game, from 29 December (branch `main`) |
+| [docs/DESIGN_HERD.md](docs/DESIGN_HERD.md) | The first version of the game, from 29 December (branch `first-version`) |
 
 ## Open and export
 

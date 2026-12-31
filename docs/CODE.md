@@ -1,8 +1,8 @@
 # Null Gene: code guide
 
-Which script does what, how a frame runs, and how to test it. Branch `pack-leader`, Godot 4.8, GDScript, Forward+. The main scene is `scenes/wild.tscn` (`src/wild/wild_game.gd`).
+Which script does what, how a frame runs, and how to test it. Godot 4.8, GDScript, Forward+. The main scene is `scenes/wild.tscn` (`src/wild/wild_game.gd`).
 
-For the design see [DESIGN.md](DESIGN.md), for the reasons [DECISIONS.md](DECISIONS.md). The first version of the game (29 December) is on branch `main` and described in [DESIGN_HERD.md](DESIGN_HERD.md). Its files are also here, because the new game grew out of them.
+For the design see [DESIGN.md](DESIGN.md), for the reasons [DECISIONS.md](DECISIONS.md). The first version of the game (29 December) is on branch `first-version` and described in [DESIGN_HERD.md](DESIGN_HERD.md). Its files are also here, because the new game grew out of them.
 
 ## 1. Directory and file map
 
@@ -195,4 +195,4 @@ The first command takes the pictures the scenes above have saved, the second pri
 
 ### First version
 
-`balance`, `body`, `motion`, `shaders`, `creature`, `flow`, `run_core`, `save`, `stage2`, `table`, `loose`, `fossils` and `play_through` test the game of 29 December. Run them on branch `main`. On this branch its rules were changed by an experiment with live herding, so `flow`, `play_through` and `run_core` fail here. The game that is handed in does not use those rules.
+`balance`, `body`, `motion`, `shaders`, `creature`, `flow`, `run_core`, `save`, `stage2`, `table`, `loose`, `fossils` and `play_through` test the game of 29 December. Run them on branch `first-version`. On `main` its rules were changed by an experiment with live herding, so `flow`, `play_through` and `run_core` fail there. The game that is handed in does not use those rules.

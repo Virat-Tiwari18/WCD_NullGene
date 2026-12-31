@@ -100,3 +100,4 @@ Shown first as pictures and a clip from a look study made of the real game (`tes
 | Ending | "You were the missing piece", then the credits. No count of islands, generations and losses. |
 | Credits | Virat Tiwari, Winter Capstone Project, Digis and IITGN. Godot and Blender first, then the AI models, then "Code written with AI", then Spore as inspiration. |
 | What the parts promise | The one line per part at the table is written plainly and checked against the rules. The throwing arm promised longer throws and did not have them. Now it throws twice as far. |
+| Which version is the main one on GitHub | The one that is handed in. `main` was moved forward to it on 31 December. The first version stays on branch `first-version`. |
