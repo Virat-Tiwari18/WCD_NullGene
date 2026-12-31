@@ -1056,7 +1056,7 @@ func _eat(b: Beast) -> bool:
 		var i := b.spot - 1000
 		if i >= meats.size() or meats[i].p.distance_to(b.pos) > 1.1: return false
 		meats[i].left -= 1
-		_fill(b, 0.34)
+		_fill(b, 0.34 * b.kin.worth(true))
 		if b.role == Role.PACK: meat_eaten += 1.0
 		elif b.role == Role.HUNTER: _hunter_food += 1.0
 		events.append([Ev.ATE, b.id, meats[i].p, 3])
@@ -1066,6 +1066,7 @@ func _eat(b: Beast) -> bool:
 	food_grow[b.spot] = 0.0
 	var worth: float = [0.24, 0.30, 0.42, 0.34][isl.food_kind[b.spot]]
 	if b.kin.has(Kin.MOUTH, false): worth *= 1.9
+	if isl.food_kind[b.spot] != 3: worth *= b.kin.worth(false)        # mussels are neither
 	_fill(b, worth)
 	# the leader shares: crumbs for everybody close by
 	if b == leader:
@@ -1634,6 +1635,8 @@ func _see(b: Beast, q: Beast) -> bool:
 	if b.role == Role.HUNTER: r *= 1.0 - 0.3 * rain
 	if q.crouch > 0.5: r *= 0.55
 	if q.hidden > 0.0: r *= 0.3
+	if b.role == Role.HUNTER and q.role == Role.PACK and q.kin.diet() < 0 and _grazers.any(func(g: Beast) -> bool: return g.alive() and g.pos.distance_to(q.pos) < 2.0):
+		r *= 0.8                                                    # one more in the herd
 	if q.kin.has(Kin.FINS, false) and depth(q.pos) > 0.2 or diving(q): r *= 0.2
 	return b.pos.distance_to(q.pos) < r
 
@@ -1893,6 +1896,11 @@ func _scare(b: Beast) -> bool:
 			var near := 3.6 if q.role == Role.HUNTER else mine
 			if q.role == Role.PACK and q.vel.length_squared() < 1.0: near *= 0.5
 			if q.crouch > 0.5: near *= 0.55
+			if q.role == Role.PACK:
+				# who lives on meat is run from earlier; who lives on plants is let walk among them
+				var diet := q.kin.diet()
+				if diet <= -1: continue
+				if diet >= 1: near *= 1.2
 			near *= keen
 			if absf(b.pos.x - q.pos.x) > near or absf(b.pos.y - q.pos.y) > near: continue
 			if b.pos.distance_to(q.pos) < near and (q.role == Role.PACK or q.mind != Mind.REST):

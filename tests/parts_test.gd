@@ -19,6 +19,7 @@ func check(ok: bool, what: String) -> void:
 func _run() -> void:
 	d1()
 	d3()
+	d4()
 	print("%d fails" % _fails)
 	quit(_fails)
 
@@ -241,3 +242,50 @@ func d3() -> void:
 	for bad: Variant in [[0, 1, 2, 3], [0, 0, 1, 2, 3], [0, 1, 2, 3, 12], [0, 1, 2, 3, 2.5], "x"]:
 		if not WildSave.order_of({"order": bad}).is_empty(): check(false, "a bad order in the file is left out: %s" % str(bad))
 	DirAccess.remove_absolute(path)
+
+
+# ------------------------------------------------------------------ D4: a price for the third steps
+
+func _bite_of(k: Kin, meat: bool) -> float:
+	var s := sim_of(k)
+	var b := s.leader
+	b.food = 0.1
+	if meat:
+		s.meats.append({"p": b.pos, "left": 4, "t": 0.0})
+		b.spot = 1000
+	else:
+		for i in s.isl.food.size():
+			if s.isl.food_kind[i] == 0:
+				b.spot = i
+				break
+		s.food_left[b.spot] = 4
+	b.t = 9.0
+	s._eat(b)
+	return (b.food - 0.1) * k.store
+
+
+func d4() -> void:
+	var mixed := kin({Kin.LEGS: 1, Kin.MOUTH: 2})
+	var grazers := kin({Kin.LEGS: 1, Kin.MOUTH: 2, Kin.TAIL: 3, Kin.SHELL: 3})
+	var hunts := kin({Kin.LEGS: 1, Kin.MOUTH: 2, Kin.TAIL: 3, Kin.SHELL: 3}, true)
+	var one := kin({Kin.LEGS: 1, Kin.MOUTH: 2, Kin.TAIL: 3})
+	check(mixed.diet() == 0 and grazers.diet() == -2 and hunts.diet() == 2 and one.diet() == -1, "diet: %d, %d, %d, %d" % [mixed.diet(), grazers.diet(), hunts.diet(), one.diet()])
+	var pl := _bite_of(mixed, false)
+	var mt := _bite_of(mixed, true)
+	check(absf(pl - 0.24) < 0.001 and absf(mt - 0.34) < 0.001, "no third step: the same as before (%.3f from a bush, %.3f from meat)" % [pl, mt])
+	var gp := _bite_of(grazers, false) / pl
+	var gm := _bite_of(grazers, true) / mt
+	check(absf(gp - 1.4) < 0.01 and absf(gm - 0.6) < 0.01, "two grazer thirds: %.2f x from bushes, %.2f x from meat" % [gp, gm])
+	check(absf(_bite_of(hunts, true) / mt - 1.4) < 0.01 and absf(_bite_of(hunts, false) / pl - 0.6) < 0.01, "two hunter thirds: the other way round")
+	# the grazers: from a hunter sooner, from a grazer not at all
+	for c: Array in [[mixed, 3.0, true], [mixed, 3.8, false], [hunts, 3.8, true], [grazers, 1.0, false]]:
+		var s := sim_of(c[0])
+		s.marks[Kin.LEGS] = 1
+		var g := grazer_at(s, s.leader.pos + Vector2(c[1], 0))
+		s.leader.vel = Vector2(2, 0)
+		check(s._scare(g) == c[2], "diet %d at %.1f m: the grazer %s" % [(c[0] as Kin).diet(), c[1], "runs" if c[2] else "stays"])
+	var s := sim_of(grazers)
+	var h := hunter_at(s, s.leader.pos + Vector2(5.5, 0))
+	var alone := s._see(h, s.leader)
+	grazer_at(s, s.leader.pos + Vector2(0, 1.0))
+	check(alone and not s._see(h, s.leader), "a grazer in a herd is seen less far")

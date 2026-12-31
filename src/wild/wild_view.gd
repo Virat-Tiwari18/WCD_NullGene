@@ -327,7 +327,8 @@ func take(events: Array) -> void:
 			WildSim.Ev.ATE:
 				var r := _rec_of(int(e[1]))
 				if r and r.body: r.body.munch()
-				_crumbs_from(e[2], int(e[3]), int(e[1]))
+				var eater := sim.get_beast(int(e[1]))
+				_crumbs_from(e[2], int(e[3]), int(e[1]), 1.0 if eater == null or int(e[3]) == 4 else eater.kin.worth(int(e[3]) == 3))
 			WildSim.Ev.POUNCE:
 				var r := _rec_of(int(e[1]))
 				if r and r.body and r.scale > 0.0:
@@ -897,7 +898,8 @@ func _bushes(dt: float) -> void:
 			_berry_mm[sim.isl.food_kind[i]].set_instance_transform(_berry_slot[i] * BERRIES + k, t)
 
 
-func _crumbs_from(from: Vector2, kind: int, id: int) -> void:
+## rich: how much this mouthful is worth to whoever eats it, which shows as larger or smaller bits.
+func _crumbs_from(from: Vector2, kind: int, id: int, rich := 1.0) -> void:
 	# low berries, high ones, nuts, meat, mussels
 	var colour: Color = [Color(0.90, 0.24, 0.32), Color(0.58, 0.20, 0.62), Color(0.63, 0.40, 0.21), Color(0.92, 0.62, 0.58), Color(0.93, 0.66, 0.42)][clampi(kind, 0, 4)]
 	var high: float = [0.3, 0.6, 0.08, 0.1, 0.14][clampi(kind, 0, 4)]
@@ -907,10 +909,10 @@ func _crumbs_from(from: Vector2, kind: int, id: int) -> void:
 			break
 	# one big berry or bite into the mouth, and when the jaws have shut a few bits fall out of it
 	var at := Vector3(from.x, ground_at(from) + high + 0.06, from.y)
-	_crumb({"from": at, "id": id, "t": -0.04, "life": 0.30, "size": 0.075, "up": 0.30, "colour": colour.srgb_to_linear()})
+	_crumb({"from": at, "id": id, "t": -0.04, "life": 0.30, "size": 0.075 * rich * rich, "up": 0.30, "colour": colour.srgb_to_linear()})
 	for k in 3:
 		var a := randf() * TAU
-		_crumb({"from": Vector3.INF, "id": id, "t": -0.30 - 0.04 * k, "life": 0.4, "size": 0.042, "vel": Vector3(cos(a) * 0.9, randf_range(1.3, 1.8), sin(a) * 0.9), "colour": colour.srgb_to_linear()})
+		_crumb({"from": Vector3.INF, "id": id, "t": -0.30 - 0.04 * k, "life": 0.4, "size": 0.042 * rich * rich, "vel": Vector3(cos(a) * 0.9, randf_range(1.3, 1.8), sin(a) * 0.9), "colour": colour.srgb_to_linear()})
 
 
 ## Clay knocked out of whoever was hit, in its own colour, away from the blow.

@@ -136,6 +136,19 @@ func clay() -> int:
 	return n
 
 
+## What it has been living on, -2..2: third steps of the hunter's kind less those of the grazer's. Meat fills it more or less by that, and
+## plants the other way round; a mixed body stays at 0.
+func diet() -> int:
+	var d := 0
+	for g in COUNT:
+		if steps[g] == 3: d += 1 if hunter_branch(g) else -1
+	return clampi(d, -2, 2)
+
+
+## How much a mouthful of meat or of plants is worth to it.
+func worth(meat: bool) -> float: return 1.0 + 0.2 * diet() * (1.0 if meat else -1.0)
+
+
 func copy() -> Kin:
 	var k := Kin.new()
 	for f in ["seed_text", "name", "looks", "null_gene", "branch", "odd", "generation", "dyed"]: k.set(f, get(f))

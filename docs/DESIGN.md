@@ -103,6 +103,8 @@ The numbers are in `src/wild/kin.gd`. Each family has three steps. The third one
 | Nose | Nostrils | Nose | Bloodhound / Trunk | 1 / 2 / 3 | Smell berries. Step 2 smells buried things. Step 3 follows animals, or reaches high and blows others over (`F`) | None |
 | Glands | Warts | Stink | Poison / Shock | 2 / 3 / 4 | Taste awful. Step 2 makes a stink cloud (`F`). Step 3 has a poisonous bite, or an electric jolt (`F`) | None |
 
+**What the third steps cost.** Count the hunter's third steps less the grazer's, from -2 to 2. Meat fills 20 % more for each step towards the hunter and plants 20 % less, and the other way round for the grazer. A hunter is run from 20 % earlier by the grazers. A grazer is let walk among them, and hunters see it inside a herd only 0.8 as far. A mixed body stays at 0. At the table a bone or a bush beside the third dot grows with it, and the bits that fall while it eats are larger or smaller.
+
 With more than one special the key for it (`F`) picks what fits: against a hunter close by the one that keeps it off, in water the dash or the jolt, near grazers in peace the lure, at the mist the shriek. `R` goes to the next one, and that choice then stands for 20 seconds.
 
 ### Clay, hunters and grazers per island

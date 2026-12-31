@@ -318,6 +318,7 @@ func _draw_slots(s: float) -> void:
 			for k in 48: ring.append(mid + Vector2.from_angle(TAU * k / 48.0) * (47.0 + breathe) * s)
 			_dashed_loop(ring, 1.5 * s, 6.0 * s, Color(CORAL, 0.8))
 		var y := rect.end.y - 1.0 * s
+		if step == 3: _draw_diet(Vector2(rect.get_center().x + 24.0 * s, y), shaper.kin.hunter_branch(f), shaper.kin.diet(), s)
 		for k in step:
 			var x := rect.get_center().x + (k - (step - 1) * 0.5) * 13.0 * s
 			var added := picked and k == step - 1
@@ -330,6 +331,16 @@ func _draw_slots(s: float) -> void:
 			var on := hunter == (k == 0)
 			Ink.write(self, lines, Kin.STEPS[c][2 + k], r[k].position + Vector2(0, 21.0 * s), roundi(21 * s), INK if on else Ink.SOFT)
 			if on: draw_line(r[k].position + Vector2(0, 27.0 * s), r[k].position + Vector2(r[k].size.x, 27.0 * s), CORAL, 3.0 * s, true)
+
+
+## Beside the third dot: a bone for a hunter's third step, a bush for a grazer's, as large as the body leans that way.
+func _draw_diet(at: Vector2, hunter: bool, diet: int, s: float) -> void:
+	var size := (1.0 + 0.3 * maxf((diet if hunter else -diet) - 1, 0.0)) * s
+	if hunter:
+		draw_line(at + Vector2(-4.0, 2.0) * size, at + Vector2(4.0, -2.0) * size, INK, 2.6 * size, true)
+		for q: Vector2 in [Vector2(-5.0, 0.6), Vector2(-4.0, 3.6), Vector2(4.0, -3.6), Vector2(5.0, -0.6)]: draw_circle(at + q * size, 1.8 * size, INK, true, -1.0, true)
+	else:
+		for q: Vector3 in [Vector3(-3.4, 1.2, 3.4), Vector3(3.4, 1.2, 3.4), Vector3(0.0, -2.6, 4.0)]: draw_circle(at + Vector2(q.x, q.y) * size, q.z * size, Color("#5f7a3a"), true, -1.0, true)
 
 
 func _draw_mark(s: float) -> void:
