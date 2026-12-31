@@ -20,6 +20,7 @@ func _run() -> void:
 	d1()
 	d3()
 	d4()
+	d5()
 	print("%d fails" % _fails)
 	quit(_fails)
 
@@ -289,3 +290,19 @@ func d4() -> void:
 	var alone := s._see(h, s.leader)
 	grazer_at(s, s.leader.pos + Vector2(0, 1.0))
 	check(alone and not s._see(h, s.leader), "a grazer in a herd is seen less far")
+
+
+# ------------------------------------------------------------------ D5: a use in every situation
+
+func d5() -> void:
+	d5_nose()
+
+
+func d5_nose() -> void:
+	var nose := kin({Kin.LEGS: 1, Kin.NOSE: 2})
+	var stink := kin({Kin.LEGS: 1, Kin.GLANDS: 2})
+	var feel := kin({Kin.LEGS: 1, Kin.FEELERS: 2})
+	check(nose.passes(Kin.FEELERS) == 2 and stink.passes(Kin.FEELERS) == 0 and feel.passes(Kin.FEELERS) == 1, "snappers: a nose is the second way, stink glands are not")
+	check(stink.passes(Kin.SHELL) == 2 and nose.passes(Kin.SHELL) == 0, "the stink cloud is still the second way past the stare")
+	var s := sim_of(nose, Kin.FEELERS)
+	check(s.notices(nose) and not s.notices(stink), "snappers: a nose knows where they lie")

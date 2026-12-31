@@ -1521,7 +1521,8 @@ func _weather(dt: float) -> void:
 	land.set_wind(maxf(maxf(sim.gust, warn * 0.35), storm * 0.6))
 	var l := sim.leader
 	var centre := Vector3(l.pos.x, 0, l.pos.y) if l else Vector3.ZERO
-	barrier.step(dt, centre, l.kin.step(Kin.EYES) if l else 0, l.kin.step(Kin.FEELERS) if l else 0, sim.gust, warn)
+	barrier.step(dt, centre, l.kin.step(Kin.EYES) if l else 0, l.kin.step(Kin.FEELERS) if l else 0, sim.gust, warn,
+		FleshBody.vivid(l.kin.looks.base) if l and l.kin.step(Kin.NOSE) >= 2 else Color(0, 0, 0, 0))
 	land.set_gaze(sim.gaze, sim.gaze_on >= 0)
 	_bird_step(dt)
 

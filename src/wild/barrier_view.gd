@@ -40,6 +40,7 @@ var _next_crumb := 0.5
 var _grass: ShaderMaterial
 # snappers
 var _snappers: Array[Dictionary] = []   # {node, jaws, t}
+var _steam: MultiMesh                    # what a nose smells rising from the buried ones
 # streaks of the wind
 var _streaks: MultiMesh
 var _streak_p := PackedVector3Array()
@@ -72,8 +73,51 @@ func take(events: Array) -> void:
 			_snappers[int(e[1])].t = 0.0
 
 
+const SMELL_R := 4.0
+const STEAM := 48
+
+
+## Thin steam in the colour of the pack over every buried mound a nose can reach.
+func _step_steam(centre: Vector3, nose: Color) -> void:
+	if _steam == null:
+		if nose.a <= 0.0: return
+		var ball := SphereMesh.new()
+		ball.radius = 1.0
+		ball.height = 2.0
+		ball.radial_segments = 8
+		ball.rings = 4
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.vertex_color_use_as_albedo = true
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		ball.material = mat
+		_steam = MultiMesh.new()
+		_steam.transform_format = MultiMesh.TRANSFORM_3D
+		_steam.use_colors = true
+		_steam.mesh = ball
+		_steam.instance_count = STEAM
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = _steam
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mi)
+	var n := 0
+	for s in _snappers:
+		var at: Vector3 = (s.node as Node3D).position
+		var near := Vector2(at.x - centre.x, at.z - centre.z).length()
+		if nose.a <= 0.0 or near > SMELL_R: continue
+		for k in 4:
+			if n >= STEAM: break
+			var f := fposmod(_time * (0.25 if less_motion else 0.5) + k * 0.25 + at.x, 1.0)
+			var size := 0.035 + 0.045 * f
+			var drift := Vector3(sin(f * 6.0 + k + at.z) * 0.07, 0.08 + 0.55 * f, cos(f * 5.0 + k) * 0.05)
+			_steam.set_instance_transform(n, Transform3D(Basis().scaled(Vector3.ONE * size), at + drift))
+			_steam.set_instance_color(n, Color(nose.r, nose.g, nose.b, 0.55 * sin(PI * f)))
+			n += 1
+	for i in range(n, STEAM): _steam.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ZERO), Vector3.ZERO))
+
+
 ## `eyes` and `feel`: the steps of the leader in those families. `gust`: 0..1 of the weather, `warn`: 0..1 before it.
-func step(dt: float, centre: Vector3, eyes: int, feel: int, gust: float, warn: float) -> void:
+func step(dt: float, centre: Vector3, eyes: int, feel: int, gust: float, warn: float, nose := Color(0, 0, 0, 0)) -> void:
 	_time += dt
 	var see := 1.0 if eyes >= 2 or sim.echo > 0.0 else 0.0
 	_seen = move_toward(_seen, see, dt * 1.2)
@@ -86,7 +130,7 @@ func step(dt: float, centre: Vector3, eyes: int, feel: int, gust: float, warn: f
 		Kin.WINGS: _step_crumbs(dt)
 		Kin.SPIKES:
 			_grass.set_shader_parameter("gust", 0.7 + 0.3 * sin(_time * 3.1) * (0.4 if less_motion else 1.0))
-		Kin.FEELERS: _step_snappers(dt, feel)
+		Kin.FEELERS: _step_snappers(dt, feel, centre, nose)
 	_step_streaks(dt, centre, gust, warn)
 
 
@@ -733,14 +777,15 @@ func _build_snappers() -> void:
 		_snappers.append({"node": node, "jaws": jaws, "t": 9.0})
 
 
-func _step_snappers(dt: float, feel: int) -> void:
+func _step_snappers(dt: float, feel: int, centre: Vector3, nose: Color) -> void:
 	var know := feel >= 2 or sim.echo > 0.0
+	_step_steam(centre, nose)
 	for s in _snappers:
 		var t := float(s.t) + dt
 		s.t = t
 		var node: Node3D = s.node
 		var up := t < 1.3
-		node.visible = know or up
+		node.visible = know or up or (nose.a > 0.0 and Vector2(node.position.x - centre.x, node.position.z - centre.z).length() < SMELL_R)
 		var jaws: Array[Node3D] = s.jaws
 		for k in 2:
 			jaws[k].visible = up

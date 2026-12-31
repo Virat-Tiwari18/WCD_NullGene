@@ -100,7 +100,7 @@ The numbers are in `src/wild/kin.gd`. Each family has three steps. The third one
 | Spikes | Bristles | Spikes | Horns / Burrs | 2 / 3 / 4 | Hold on in gusts. Step 2 stands a storm. Step 3 knocks others over, or hurts whoever bites | The storm |
 | Feelers | Whiskers | Feelers | Lure / Song | 1 / 2 / 3 | Earlier warnings. Step 2 notices snappers. Step 3 draws grazers near (`F`), or makes hearts faster | The snappers |
 | Ears | Ear holes | Ears | Bat ears / Fan ears | 1 / 2 / 3 | Hear danger sooner. Step 2 hears hunters sneaking. Step 3 shows what is hidden (`F`), or calls across the island | None |
-| Nose | Nostrils | Nose | Bloodhound / Trunk | 1 / 2 / 3 | Smell berries. Step 2 smells buried things. Step 3 follows animals, or reaches high and blows others over (`F`) | None |
+| Nose | Nostrils | Nose | Bloodhound / Trunk | 1 / 2 / 3 | Smell berries. Step 2 smells buried things, and the snappers. Step 3 follows animals, or reaches high and blows others over (`F`) | The snappers (second answer) |
 | Glands | Warts | Stink | Poison / Shock | 2 / 3 / 4 | Taste awful. Step 2 makes a stink cloud (`F`). Step 3 has a poisonous bite, or an electric jolt (`F`) | None |
 
 **What the third steps cost.** Count the hunter's third steps less the grazer's, from -2 to 2. Meat fills 20 % more for each step towards the hunter and plants 20 % less, and the other way round for the grazer. A hunter is run from 20 % earlier by the grazers. A grazer is let walk among them, and hunters see it inside a herd only 0.8 as far. A mixed body stays at 0. At the table a bone or a bush beside the third dot grows with it, and the bits that fall while it eats are larger or smaller.
@@ -154,7 +154,7 @@ Without either of them nobody gets through, from any angle, running or jumping. 
 | The lake | Clay sinks in deep water | **Fins** swim across, and out into the sea | **Long legs** wade through slowly |
 | The canyon | Too wide to jump | **Wings** glide over it | **Spring legs** (step 3) leap it |
 | The storm | Wind from the front throws you back | **Spikes** hold on and walk through | **A shell:** crouch, and each gust goes over you |
-| The snappers | Mouths hidden under the grass | **Feelers** notice them, and you walk around | **Stink glands:** a cloud keeps the mouths shut for a few seconds |
+| The snappers | Mouths hidden under the grass | **Feelers** notice them, and you walk around | **Nose:** you smell where they are buried and walk around them |
 
 Fins open a second way past every barrier: through the sea. It costs breath, and the young cannot follow.
 

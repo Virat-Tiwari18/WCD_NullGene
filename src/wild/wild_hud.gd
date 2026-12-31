@@ -24,8 +24,8 @@ const IDLE := 0
 const SILENT := ["leader:grew", "nest", "eggs", "born", "grew", "gap", "find", "first_berry", "first_nut", "first_meat", "first_mussel", "first_heart", "first_hunter", "first_swim", "first_home", "first_snap", "first_jump",
 	"first_wade", "old", "at_nest", "day", "rain"]
 ## The key that takes you across once you have the part, [by barrier] for the part of that name and for the other one. "" is just walking.
-const ACROSS := {"keys": [["", "[Click]", "", "[E]", "", "", "", "[Space]", "", ""], ["[Q]", "", "", "[Click]", "", "[F]", "", "[Space]", "[C]", "[F]"]],
-	"pad": [["", "[X]", "", "[B]", "", "", "", "[A]", "", ""], ["[LB]", "", "", "[X]", "", "[Y]", "", "[A]", "[RB]", "[Y]"]]}
+const ACROSS := {"keys": [["", "[Click]", "", "[E]", "", "", "", "[Space]", "", ""], ["[Q]", "", "", "[Click]", "", "[F]", "", "[Space]", "[C]", ""]],
+	"pad": [["", "[X]", "", "[B]", "", "", "", "[A]", "", ""], ["[LB]", "", "", "[X]", "", "[Y]", "", "[A]", "[RB]", ""]]}
 
 var less_motion := false
 var icons := ShaperIcons.new()                # the little pictures of the parts, for thoughts
@@ -709,7 +709,7 @@ func _key_across(device: String) -> String:
 	var how := l.kin.passes(bar)
 	var u := l.pos.x - sim.isl.band_x(l.pos.y)
 	if how == 0 or u < -Island.BAND_HALF[bar] - 2.6 or u > Island.BAND_HALF[bar]: return ""
-	if bar == Kin.EYES and sim.echo > 1.0 or bar in [Kin.SHELL, Kin.FEELERS] and l.hidden > 1.2: return ""
+	if bar == Kin.EYES and sim.echo > 1.0 or bar == Kin.SHELL and l.hidden > 1.2: return ""
 	if bar == Kin.SPIKES and l.crouch > 0.5 or bar == Kin.ARMS and l.stone >= 0: return ""
 	if bar in [Kin.MOUTH, Kin.ARMS] and sim._wall_near(1.4) < 0: return ""
 	return ACROSS[device][how - 1][bar]

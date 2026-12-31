@@ -133,7 +133,7 @@ const WAYS: Array = [
 	["Swims across, and out into the sea.", "Wades through slowly."],
 	["Glides across the canyon.", "Jumps across the canyon in one leap."],
 	["Walks straight through the storm.", "Crouch under your shell, and the storm goes over you."],
-	["You notice the snappers and walk around them.", "A stink cloud keeps the snappers shut for a few seconds."],
+	["You notice the snappers and walk around them.", "You smell where the snappers are buried and walk around them."],
 ]
 const BROODS: Array[String] = ["Two strong ones. They grow up fast, bite harder and cost one heart less.", "Five small ones. More lives, but weaker, and more mouths to feed."]
 

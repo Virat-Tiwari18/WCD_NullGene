@@ -28,7 +28,7 @@ const CROSS_OTHER: Array = [
 	["Walk through the water to the arrow.\nYou can stand in it now.", "", ["W"]],
 	["Run to the edge with [Shift] and [W].\nThen press [Space] to leap across.", "Run to the edge. Then press [A] to leap across.", ["Shift", "W", "Space"]],
 	["Hold down [C] to crouch under your shell,\nand walk with [W].", "Hold down [RB] to crouch under your shell, and walk.", ["C", "W"]],
-	["Press [F]. While the cloud is around you,\nthe snappers stay shut. Then walk to the arrow.", "Press [Y]. While the cloud is around you,\nthe snappers stay shut. Then walk to the arrow.", ["F", "W"]],
+	["Walk to the arrow. Your nose smells the snappers,\nso walk around them.", "", ["W", "Mouse"]],
 ]
 const HOLD := 1.4                             # seconds a task stays at least, so that nothing flickers
 ## how long somebody may be at a task without getting anywhere before its card comes

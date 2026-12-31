@@ -921,7 +921,7 @@ func _special(b: Beast) -> void:
 		return
 	var what := current_power(b)
 	# in front of what only the cloud helps against, the key is for the cloud
-	if isl.barrier in [Kin.SHELL, Kin.FEELERS] and list.has("stink") and isl.side_of(b.pos) >= 0: what = "stink"
+	if isl.barrier == Kin.SHELL and list.has("stink") and isl.side_of(b.pos) >= 0: what = "stink"
 	match what:
 		"heat":
 			heat = 7.0
@@ -1584,12 +1584,17 @@ func _follow_think(b: Beast) -> void:
 	if v > 0.0 and not b.up:
 		var ahead := b.pos + dir.normalized() * 0.55
 		if depth(ahead) > 0.35 and not _wades(b.kin) and depth(b.pos) <= 0.35: dir = Vector2.ZERO
-	if (isl.barrier == Kin.FEELERS or isl.barrier == Kin.EYES) and in_band(b.pos) and (b.kin.step(isl.barrier) >= 2 or echo > 0.0 or b.kin.knows(Kin.HOLES) or not known.is_empty()):
+	if (isl.barrier == Kin.FEELERS or isl.barrier == Kin.EYES) and in_band(b.pos) and (notices(b.kin) or echo > 0.0 or b.kin.knows(Kin.HOLES) or not known.is_empty()):
 		for i in _pit_rows[clampi(int(b.pos.y + Island.HZ), 0, Island.NZ - 1)]:
-			if b.kin.step(isl.barrier) < 2 and echo <= 0.0 and not known.has(i) and not b.kin.knows(Kin.HOLES): continue
+			if not notices(b.kin) and echo <= 0.0 and not known.has(i) and not b.kin.knows(Kin.HOLES): continue
 			var away := b.pos - isl.pits[i]
 			if away.length() < 0.8: dir += away.normalized() * (0.8 - away.length()) * 4.0
 	b.want = dir
+
+
+## Whether this kind knows by itself where the holes or the snappers of this island are: with the part of that name, or a nose for snappers.
+func notices(k: Kin) -> bool:
+	return k.step(isl.barrier) >= 2 or (isl.barrier == Kin.FEELERS and k.step(Kin.NOSE) >= 2)
 
 
 ## The way to a place that moves itself: go along with it, and make up what is missing. Who has arrived beside a leader that

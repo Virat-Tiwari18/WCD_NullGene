@@ -454,12 +454,12 @@ class Bot:
 					w.crouch = true
 				Kin.EYES:
 					if u > -1.6 and s.echo < 0.6: w.call = true
-				Kin.SHELL, Kin.FEELERS:
+				Kin.SHELL:
 					if u > -0.9 and l.hidden < 0.4:
 						w.special = s._tick % 6 == 0
 						if l.breath < 0.3: w.move = Vector2.ZERO
 					w.run = false
-		match bar if how != 2 or bar in [Kin.EYES, Kin.WINGS] else -1:
+		match bar if how != 2 or bar in [Kin.EYES, Kin.WINGS, Kin.FEELERS] else -1:
 			Kin.MOUTH:
 				var k := s._wall_near(0.9)
 				if k >= 0 and absf(s.wall_at[k].y - l.pos.y) < 0.55: w.act = l.cool <= 0.0
@@ -477,7 +477,7 @@ class Bot:
 				w.run = false
 				# it only steps round what it can know about
 				for i in s.isl.pits.size():
-					if l.kin.step(bar) < 2 and s.echo <= 0.0 and not s.known.has(i): continue
+					if not s.notices(l.kin) and s.echo <= 0.0 and not s.known.has(i): continue
 					var d := l.pos - s.isl.pits[i]
 					if d.length() < 0.95: w.move += d.normalized() * (0.95 - d.length()) * 3.5 + Vector2(0.15, 0.0)
 				w.move = w.move.limit_length(1.0)

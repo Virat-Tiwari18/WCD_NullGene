@@ -45,9 +45,9 @@ const DOES: Array = [
 ]
 ## The second answer to every barrier: [family, the step it takes, which third step: 1 the hunter's, 0 the grazer's]. It gets you there in another way,
 ## and has another price. Ears: call, and the echo shows the holes for a while. Shell: straight through the thorns, but only for those who wear one.
-## Arms: up the cliff hand over hand, slowly. Jaws: crack the stones, bite by bite. Claws hold on the glaze. A cloud of stink hides you from the stare and
-## keeps the snappers shut. Long legs wade. Springs jump the canyon. Under a shell the storm goes over you, as long as you crouch.
-const OTHER: Array = [[EARS, 2, 0], [SHELL, 2, 0], [ARMS, 2, 0], [MOUTH, 2, 0], [LEGS, 3, 1], [GLANDS, 2, 0], [LEGS, 2, 0], [LEGS, 3, 0], [SHELL, 2, 0], [GLANDS, 2, 0]]
+## Nose: smell where the snappers lie and go round them.
+## Arms: up the cliff hand over hand, slowly. Jaws: crack the stones, bite by bite. Claws hold on the glaze. A cloud of stink hides you from the stare. Long legs wade. Springs jump the canyon. Under a shell the storm goes over you, as long as you crouch.
+const OTHER: Array = [[EARS, 2, 0], [SHELL, 2, 0], [ARMS, 2, 0], [MOUTH, 2, 0], [LEGS, 3, 1], [GLANDS, 2, 0], [LEGS, 2, 0], [LEGS, 3, 0], [SHELL, 2, 0], [NOSE, 2, 0]]
 const COST: Array[int] = [1, 1, 1, 2, 1, 2, 1, 2, 2, 1, 1, 1, 2]        # clay for the first step; every further step is one more
 
 var seed_text := ""
