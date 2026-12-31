@@ -333,6 +333,10 @@ func take(events: Array) -> void:
 					if r.role == WildSim.Role.PACK and r.id != int(e[1]): r.speak_in = randf_range(0.15, 0.6)
 				_speak(int(e[1]), 0.4)
 			WildSim.Ev.ROAR: _speak(int(e[1]), 0.8)
+			WildSim.Ev.TEETER:
+				var q := sim.get_beast(int(e[1]))
+				if q:
+					for k in 7: _rim_crumb(q.pos, q, e[2])
 			WildSim.Ev.ROLL:
 				var q := sim.get_beast(int(e[1]))
 				if q: _burst(q, -q.aim, 14)
@@ -622,6 +626,9 @@ func _animate(r: Rec, b: WildSim.Beast, dt: float, cam: Camera3D) -> void:
 	if place.is_finite() and r.pos.distance_to(place) > 0.06: body.vel = (place - r.pos).normalized() * 1.7
 	body.air = air
 	body.crouch = b.crouch
+	body.teeter = 1.0 if b.rim > 0.0 else 0.0
+	# small clay crumbs fall from the rim into the hole
+	if b.rim > 0.0 and not still and randf() < 0.45: _rim_crumb(r.pos, b)
 	body.glide = 1.0 if b.glide and not still else 0.0
 	body.chew = 1.0 if b.do == WildSim.Do.EAT else 0.0
 	var old := b.do == WildSim.Do.OLD
@@ -948,6 +955,14 @@ func _bushes(dt: float) -> void:
 func _earth(p: Vector2) -> void:
 	_crumb({"from": Vector3(p.x, ground_at(p) + 0.05, p.y), "t": 0.0, "life": randf_range(0.35, 0.6), "size": randf_range(0.03, 0.055),
 		"vel": Vector3(randf_range(-0.7, 0.7), randf_range(1.0, 2.0), randf_range(-0.7, 0.7)), "colour": Color(0.36, 0.25, 0.17).srgb_to_linear()})
+
+
+## A crumb of ground breaks off under its front and drops into the hole.
+func _rim_crumb(at: Vector2, b: WildSim.Beast, hole := Vector2.INF) -> void:
+	var way := (hole - at).normalized() if hole.is_finite() else Vector2(-sin(b.yaw), -cos(b.yaw))
+	var from := at + way * 0.2 + Vector2(randf_range(-0.12, 0.12), randf_range(-0.12, 0.12))
+	_crumb({"from": Vector3(from.x, ground_at(from) + 0.07, from.y), "t": 0.0, "life": randf_range(0.4, 0.7), "size": randf_range(0.025, 0.05),
+		"vel": Vector3(way.x * randf_range(0.1, 0.5), randf_range(-0.2, 0.5), way.y * randf_range(0.1, 0.5)), "colour": Color(0.55, 0.40, 0.27).srgb_to_linear()})
 
 
 ## A ring of pale clay that spreads and fades. A negative delay makes it come later than the others.

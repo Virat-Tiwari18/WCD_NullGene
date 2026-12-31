@@ -312,6 +312,11 @@ func take(events: Array) -> void:
 				_fx("sfx_glug", _on(e[1]), -8.0, 1.0, 3, 0.5)
 			WildSim.Ev.SNAP:
 				_fx("snap", _on(e[2]), 0.0, 1.0, 4)
+			WildSim.Ev.TEETER:
+				# pebbles going over the edge
+				_fx("stone", _on(e[2]), -13.0, 1.9, 2)
+				_fx("sfx_step", at, -9.0, 0.7, 2)
+				_voice(b, "gasp", -12.0, 1)
 			WildSim.Ev.FELL:
 				_fx("whoosh", at, -6.0, 0.7, 3)
 				_fx("thud", _on(e[2]), -6.0, 0.7, 3)

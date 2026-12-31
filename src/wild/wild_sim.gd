@@ -14,7 +14,7 @@ enum Do { GO, EAT, STAY, POUNCE, TUMBLE, HELD, DEAD, OLD, ROLL, DIG }
 enum Mind { ROAM, STALK, RUSH, FEED, FLEE, REST, GUARD }
 enum Ev { BITE, DIED, ATE, HEART, JUMP, LAND, POUNCE, CALL, ROAR, HEAT, LASH, CHARGE, DOME, DASH, LURE, WARN, GUST, BIRD, TOOK, MISSING, FAILED, NEST, EGGS, BORN, GREW,
 	LEADER, CHEW, GAP, FIND, WIN, OVER, SPLASH, SNAP, FELL, TIRED, BRED, NIGHT, GONE, GRAB, DROP, THROW, HIT, BLOCKED, OLD, MEAT, BURN, GASP, ECHO, BLOW, STINK, SHOCK, POISON,
-	WADE, SWIM, ASHORE, FISH, EATEN, GROWL, RAIN, DEEP, SKIM, ROLL, DIG, DUG, PLUCK, EEL, FOOL }
+	WADE, SWIM, ASHORE, FISH, EATEN, GROWL, RAIN, DEEP, SKIM, ROLL, DIG, DUG, PLUCK, EEL, FOOL, TEETER }
 
 class Beast:
 	var id := 0
@@ -67,6 +67,8 @@ class Beast:
 	var wade := 0.0                    # 0 dry .. 1 as deep as it can stand
 	var swims := false                 # in the sea, too deep to stand
 	var sea_t := 0.0                   # seconds of swimming, runs back twice as fast
+	var teeter := 0.0                  # seconds spent on the rim of a hole, given back slowly
+	var rim := 0.0                     # above 0 while it sways on one: for the picture
 	var landed := Vector2.ZERO         # the last dry place it stood on
 	var leash := false                 # a hunter that only clears its home
 	var brisk := false                 # it wants to swim fast
@@ -2249,6 +2251,7 @@ func _steer(b: Beast, want: Vector2) -> void:
 
 func _body(b: Beast) -> void:
 	b.hurt = maxf(b.hurt - DT * 1.6, 0.0)
+	b.rim = maxf(b.rim - DT, 0.0)
 	b.hidden = maxf(b.hidden - DT, 0.0)
 	b.tag = maxf(b.tag - DT, 0.0)
 	if b.poison > 0.0:
@@ -2292,6 +2295,7 @@ func _body(b: Beast) -> void:
 	else:
 		b.sea_t = maxf(b.sea_t - DT * 2.0, 0.0)
 		if b.out < -0.2 and not b.up and isl.bog[n] < 0.12: b.landed = b.pos
+		if b.rim <= 0.0: b.teeter = maxf(b.teeter - DT * 0.3, 0.0)
 	# breath
 	var rest := 0.30 if moving < 0.2 else (0.17 if moving < b.kin.speed * 1.1 else 0.0)
 	if not b.swims: b.breath = minf(b.breath + rest * DT, 1.0)
@@ -2571,6 +2575,11 @@ func _walls(b: Beast, to: Vector2) -> Vector2:
 			if ground(to) < -0.35:
 				to = b.pos
 				b.vel = Vector2.ZERO
+	# whoever has the part for the holes or the snappers keeps off their rim; only the one you steer can be steered into them
+	if b != leader and b.role == Role.PACK and not b.up and not isl.pits.is_empty() and in_band(to) and b.kin.passes(isl.barrier) > 0:
+		for i in _pit_rows[clampi(int(to.y + Island.HZ), 0, Island.NZ - 1)]:
+			var d := to - isl.pits[i]
+			if d.length() < 0.5: to = isl.pits[i] + (d.normalized() if d.length() > 0.01 else Vector2(1, 0)) * 0.5
 	# nor into water it would drown in
 	if b != leader and not b.up and b.out < -0.2 and isl.bog[isl.node_at(to.x, to.y)] > 0.35 and isl.bog[isl.node_at(b.pos.x, b.pos.y)] <= 0.35 and not _wades(b.kin) and not Odd.has(b.kin.odd, Odd.HOLLOW):
 		to = b.pos
@@ -2588,17 +2597,26 @@ func _hazards(b: Beast, _n: int) -> void:
 	if b.up or isl.pits.is_empty() or not in_band(b.pos) or b.role != Role.PACK: return
 	for i in _pit_rows[clampi(int(b.pos.y + Island.HZ), 0, Island.NZ - 1)]:
 		var dd := isl.pits[i].distance_to(b.pos)
+		# with the part it sways on the rim first: a third of a second to steer away
+		if b == leader and dd < 0.42 and b.kin.passes(isl.barrier) > 0:
+			if b.rim <= 0.0: events.append([Ev.TEETER, b.id, isl.pits[i]])
+			b.rim = 0.15
+			if b.teeter < 0.35:
+				b.teeter += DT
+				b.pos = isl.pits[i] + ((b.pos - isl.pits[i]).normalized() if dd > 0.01 else Vector2(-1, 0)) * 0.42
+				b.vel *= 0.5
+				return
 		if isl.barrier == Kin.EYES:
 			if dd < 0.36:
 				known[i] = true
 				events.append([Ev.FELL, b.id, isl.pits[i]])
-				if b == leader:
-					b.hp -= 0.34
-					_fail(b)
-					b.pos = Vector2(isl.band_x(b.pos.y) - 4.8, b.pos.y)
-					b.vel = Vector2.ZERO
-					if b.hp <= 0.0: _die(b, "fell")
-				else: _die(b, "fell")
+				# leader and follower alike: it loses a third and climbs out on the near side
+				b.hp -= 0.34
+				b.teeter = 0.0
+				if b == leader: _fail(b)
+				b.pos = Vector2(isl.band_x(b.pos.y) - 4.8, b.pos.y)
+				b.vel = Vector2.ZERO
+				if b.hp <= 0.0: _die(b, "fell")
 				return
 		elif dd < 0.42 and b.cool <= 0.0 and b.hidden <= 0.0:
 			events.append([Ev.SNAP, i, isl.pits[i]])
