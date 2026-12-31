@@ -600,6 +600,7 @@ func _paint() -> void:
 	_paint_target(size, k)
 	_paint_dangers(size, k)
 	_paint_rising(k)
+	_paint_heard(k)
 	_paint_breath(k)
 	_paint_heart(k)
 	_paint_pack(k)
@@ -889,6 +890,16 @@ func _paint_rising(k: float) -> void:
 		var a := clampf(minf(t / 0.12, (1.0 - t) / 0.35), 0.0, 1.0)
 		_shape(p, 11.5 * k, Color(PAPER, a * 0.8))
 		_shape(p, 9.0 * k, Color(CORAL, a))
+
+
+## Over everybody the ears have picked out: two short rings, fading as the mark does.
+func _paint_heard(k: float) -> void:
+	for b in sim.beasts:
+		if b.tag <= 0.0 or not b.alive(): continue
+		var p := _on_screen(Vector3(b.pos.x, view.ground_at(b.pos) + 0.75, b.pos.y))
+		if not p.is_finite(): continue
+		var a := clampf(b.tag, 0.0, 1.0)
+		for r: float in [8.0, 14.0]: _page.draw_arc(p, r * k, -2.4, -0.74, 12, Color(PAPER, 0.9 * a), 3.0 * k, true)
 
 
 func _paint_specials(size: Vector2, k: float) -> void:

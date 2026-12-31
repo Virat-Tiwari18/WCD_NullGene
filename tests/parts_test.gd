@@ -297,6 +297,7 @@ func d4() -> void:
 func d5() -> void:
 	d5_nose()
 	d5_uses()
+	d5_more()
 
 
 func d5_nose() -> void:
@@ -370,3 +371,71 @@ func d5_uses() -> void:
 		var offer := s.offers()
 		if offer == "kick": s._hand(s.leader)
 		check((offer == "kick" and s.food_left[i] == 3 and s.leader.food > 0.3) == (legs == 2), "legs %d: at a high bush E does %s" % [legs, offer if offer != "" else "nothing"])
+
+
+func d5_more() -> void:
+	# ears: crouching still marks everybody near, hunters and grazers
+	for ears: int in [1, 2]:
+		var s := sim_of(kin({Kin.LEGS: 1, Kin.EARS: ears}))
+		var h := hunter_at(s, s.leader.pos + Vector2(6, 0))
+		var g := grazer_at(s, s.leader.pos + Vector2(0, 7))
+		h.mind_t = 100.0
+		h.food = 1.0
+		var w := WildSim.Wish.new()
+		w.crouch = true
+		run_for(s, 1.5, w)
+		check((h.tag > 0.0 and g.tag > 0.0 and s.shown(h) == "echo") == (ears == 2), "ears %d: crouching still %s a hunter and a grazer" % [ears, "marks" if ears == 2 else "does not mark"])
+	# nose: the way home
+	for nose: int in [1, 2]:
+		var s := sim_of(kin({Kin.LEGS: 1, Kin.NOSE: nose}))
+		s.leader.pos = s.isl.nest + Vector2(9, 0)
+		check(s.way_home().is_finite() == (nose == 2), "nose %d: the way back to the nest is %s" % [nose, "drawn" if nose == 2 else "not drawn"])
+	# feelers: ripe food at night
+	for feel: int in [1, 2]:
+		var s := sim_of(kin({Kin.LEGS: 1, Kin.MOUTH: 1, Kin.FEELERS: feel}))
+		var i := _food_of(s, 0)
+		s.food_left[i] = 3
+		s.leader.pos = s.isl.food[i] + Vector2(6, 0)
+		s.dark = 1.0
+		check(s.glints().has(s.isl.food[i]) == (feel == 2), "feelers %d: food 6 m off is %s at night" % [feel, "felt" if feel == 2 else "not felt"])
+	# arms: the edge of the canyon
+	for arms: int in [1, 2]:
+		var s := sim_of(kin({Kin.LEGS: 1, Kin.ARMS: arms}), Kin.WINGS)
+		var at := s.isl.band_x(0.0)
+		s.leader.pos = Vector2(at, 0.0)
+		var hp := s.leader.hp
+		s._body(s.leader)
+		var kept := s.leader.alive() and absf(s.leader.hp - hp) < 0.001 and s.leader.pos.x < at - 1.0
+		check(kept == (arms == 2), "arms %d: at the bottom of the canyon it %s" % [arms, "has caught the edge" if kept else "fell"])
+	# shell: hunters leave a meal alone
+	for shell: int in [1, 2]:
+		var s := sim_of(kin({Kin.LEGS: 1, Kin.MOUTH: 1, Kin.SHELL: shell}))
+		var h := hunter_at(s, s.leader.pos + Vector2(3, 0))
+		s.leader.do = WildSim.Do.EAT
+		s.leader.crouch = 1.0
+		check((s._pick_prey(h) != s.leader) == (shell == 2), "shell %d: a crouched meal is %s" % [shell, "left alone" if shell == 2 else "fair game"])
+	# spikes: a grazer that bumps in leaves a portion
+	for spikes: int in [1, 2]:
+		var s := sim_of(kin({Kin.LEGS: 1, Kin.SPIKES: spikes}))
+		var g := grazer_at(s, s.leader.pos + Vector2(0.45, 0))
+		s._graze_think(g)
+		check(s.meats.size() == (1 if spikes == 2 else 0), "spikes %d: a grazer bumping in leaves %d portions" % [spikes, s.meats.size()])
+	# mouth: meat carried to the nest
+	for mouth: int in [1, 2]:
+		var s := sim_of(kin({Kin.LEGS: 1, Kin.MOUTH: mouth}))
+		s.leader.pos = s.isl.nest + Vector2(6, 0)
+		s.leader.food = 1.0
+		s.meats.append({"p": s.leader.pos, "left": 3, "t": 0.0})
+		var offer := s.offers()
+		if offer != "carry":
+			check(mouth == 1, "mouth %d: nothing to carry it with (E does %s)" % [mouth, offer])
+			continue
+		s._hand(s.leader)
+		s.leader.pos = s.isl.nest + Vector2(0.4, 0)
+		s._larder()
+		check(s.offers() == "drop", "mouth 2: E lets go of what it carries")
+		s._hand(s.leader)
+		var m: Dictionary = s.meats[0]
+		check(mouth == 2 and (m.p as Vector2).distance_to(s.isl.nest) < 0.6 and m.has("kept") and not m.has("by"), "mouth 2: the piece is put by at the nest")
+		for i in 90 * 60: s._larder()
+		check(s.meats.size() == 1, "mouth 2: it does not spoil there")

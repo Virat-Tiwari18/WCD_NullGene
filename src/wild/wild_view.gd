@@ -81,6 +81,7 @@ const SWIPE := 0.24                         # seconds the crescent of a bite is 
 var _swipes: Array[Dictionary] = []        # {node, id, t}
 var _crumb_list: Array[Dictionary] = []
 var _puffs: MultiMesh
+var _home: MultiMesh
 var _glint: MultiMesh                        # what sharp eyes and feelers pick out from far off
 const GLINTS := 24
 var _echo: MeshInstance3D
@@ -1074,7 +1075,7 @@ func _stuff(dt: float) -> void:
 	var keep := {}
 	for m in sim.meats:
 		var p: Vector2 = m.p
-		var key := str(p)
+		var key := str(m.get("id", p))
 		keep[key] = true
 		if not _meats.has(key):
 			var mi := _part(_meat_mesh, _meat_mat)
@@ -1082,7 +1083,9 @@ func _stuff(dt: float) -> void:
 			mi.rotation.y = p.x * 9.0
 			_meats[key] = mi
 		var node: Node3D = _meats[key]
-		node.position.y = ground_at(p)
+		node.position = Vector3(p.x, ground_at(p), p.y)
+		var carrier := body_of(int(m.by)) if m.has("by") else null
+		if carrier and carrier.flesh: node.position = carrier.mouth_at() + Vector3(0, -0.08, 0)
 		node.scale = Vector3.ONE * lerpf(0.45, 1.0, clampf(float(m.left) / 4.0, 0.0, 1.0))
 	for key: String in _meats.keys():
 		if keep.has(key): continue
@@ -1379,6 +1382,23 @@ func _eggs_step(dt: float) -> void:
 			_shells.remove_at(i)
 
 
+## The way back to the nest, as a trail of pale puffs that drifts towards it.
+func _homing() -> void:
+	var to := sim.way_home()
+	for i in PUFFS:
+		if not to.is_finite():
+			_home.set_instance_color(i, Color(1, 1, 1, 0))
+			continue
+		var from := sim.leader.pos
+		var way := (to - from).normalized()
+		var f := fposmod(float(i) / PUFFS + _time * 0.14, 1.0)
+		var d := 0.5 + f * minf(from.distance_to(to) - 0.5, 4.5)
+		var p := from + way * d + way.orthogonal() * sin(d * 4.0 + _time * 2.0) * 0.10 * (0.4 if less_motion else 1.0)
+		var s := 0.024 + 0.016 * sin(PI * f)
+		_home.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(s, s * 0.6, s)), Vector3(p.x, ground_at(p) + 0.05, p.y)))
+		_home.set_instance_color(i, Color(0.95, 0.80, 0.62, 0.8 * sin(PI * f)))
+
+
 ## A small twinkle of two flat crosses that comes and goes over everything the leader picks out from far off.
 func _glinting() -> void:
 	var at := sim.glints()
@@ -1403,6 +1423,7 @@ func _build_small() -> void:
 	var mesh := ball.mesh()
 	_crumbs = _mm(mesh, CRUMBS, _shader_mat("splat"), true, false)
 	_puffs = _mm(mesh, PUFFS, _shader_mat("ring"), true, false)
+	_home = _mm(mesh, PUFFS, _shader_mat("ring"), true, false)
 	_glint = _mm(mesh, GLINTS * 2, _shader_mat("ring"), true, false)
 	var sheet := PlaneMesh.new()
 	sheet.size = Vector2(28.0, 28.0)
@@ -1510,6 +1531,7 @@ func _small(dt: float) -> void:
 		if float(_crumb_list[i].t) >= float(_crumb_list[i].life): _crumb_list.remove_at(i)
 
 	_glinting()
+	_homing()
 	var to := sim.scent()
 	for i in PUFFS:
 		if not to.is_finite():
