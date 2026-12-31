@@ -360,7 +360,7 @@ func _born(k: Kin) -> void:
 	plan.fit(k)
 	line.assign([k])
 	lost = 0
-	travel(0, 2.0)
+	travel(0, _first_hearts())
 
 
 ## Out of the practice island, by its egg or by the key.
@@ -373,12 +373,18 @@ func _leave_practice() -> void:
 	if e == _epoch: _journey()
 
 
+## Three hearts to begin with, so that the first eggs do not mean a minute of eating. Two in easy mode, on the first word and on the practice
+## island, so that eating is learned there.
+func _first_hearts() -> float:
+	return 2.0 if settings.gentle or plan.seed_text in [RunPlan.FIRST, RunPlan.LESSON] else 3.0
+
+
 ## A new run from a word.
 func begin(word: String, from := 0) -> void:
 	plan = RunPlan.make(word, save.past, fresh())
 	line.assign([plan.you])
 	lost = 0
-	travel(from, 2.0)
+	travel(from, _first_hearts())
 
 
 ## The run in the save file, from the start of its island.

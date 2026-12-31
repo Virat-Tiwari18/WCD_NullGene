@@ -776,6 +776,10 @@ func _rain() -> void:
 	wet = minf(wet + DT / 10.0, 1.0) if rain > 0.3 else maxf(wet - DT / 40.0, 0.0)
 
 
+## In easy mode there is one hunter more to share the hunting round, but not on the first island.
+func _more_hunters() -> int: return int(gentle and int(plan.get("index", 0)) > 0)
+
+
 func _larder() -> void:
 	var grow := GROWTH[season()] * (1.0 + 0.4 * rain) * DT
 	for h in homes: h.calm = maxf(float(h.calm) - DT, 0.0)
@@ -804,7 +808,7 @@ func _larder() -> void:
 		_grazer_food = 0.0
 		var b := _new_grazer()
 		if b: b.age = 0.0
-	if h >= 1 and h < mini(int(plan.get("hunters", 1)) + int(gentle), 4) and _hunter_food > 3.0:
+	if h >= 1 and h < mini(int(plan.get("hunters", 1)) + _more_hunters(), 4) and _hunter_food > 3.0:
 		_hunter_food = 0.0
 		_new_hunter()
 	# a kind that is gone walks in again from the other side of the island, much later
@@ -1409,7 +1413,7 @@ func _pounce(b: Beast) -> void:
 
 
 func _bite(b: Beast, q: Beast) -> void:
-	var dmg := b.kin.bite * (0.5 + 0.5 * b.age) * ((1.45 if gentle else 1.3) if b.role == Role.HUNTER else 1.0)
+	var dmg := b.kin.bite * (0.5 + 0.5 * b.age) * (1.3 * float(plan.get("fierce", 1.0)) if b.role == Role.HUNTER else 1.0)
 	if b.role == Role.PACK: dmg *= 1.35 if b.big > 1.0 else 1.0
 	var behind := Vector2(-sin(q.yaw), -cos(q.yaw)).dot(b.aim) > 0.35
 	if behind and not q.kin.has(Kin.EYES, false): dmg *= 1.7
@@ -2018,7 +2022,7 @@ func _hunt_think(b: Beast) -> void:
 				b.mind_t = 7.0
 				b.goal = _wander(b, 6.0)
 			b.want = (b.goal - b.pos).normalized() * b.kin.speed * 0.7
-			if b.food < (0.5 if gentle else 0.4) + 0.35 * dark + 0.3 * float(b.id % 3 == 0) + (0.25 if _grazers.is_empty() else 0.0) and time > (26.0 if gentle else 38.0):
+			if b.food < (0.5 if gentle else 0.4) + 0.35 * dark + 0.3 * float(b.id % 3 == 0) + (0.25 if _grazers.is_empty() else 0.0) and time > float(plan.get("hunt", 38.0)) + (8.0 if gentle else 0.0):
 				var q := _pick_prey(b)
 				if q and (q.role != Role.PACK or _chasing() < (2 if int(plan.get("index", 0)) < 3 else 3)):
 					b.prey = q.id
