@@ -8,7 +8,7 @@ extends Node3D
 ## Every change can also be made by the functions below (choose, shed, move_ball, slide_part, copy_part, ...); undo() takes
 ## one back. The new skin is baked on a worker: coarse while a hand is on it, fine when it lets go.
 
-signal done(kin: Kin)
+signal done(kin: Kin)              # `brood` says how many eggs: 0 two strong ones, 1 five small ones
 signal cancelled
 
 const GAP_MIN := 0.08              # between two balls of the spine
@@ -66,9 +66,10 @@ var trades: Array[Dictionary] = []  # {text, up, age}
 var trade_at := Vector2.ZERO
 var trade_fade := 1.0               # the words step aside while the animal runs over them
 var over_slot := -1
-var over_eggs := false
+var over_eggs := -1                 # which of the two nests of eggs the hand is over
+var brood := 0
 var over_back := false
-var focus := -1                     # the picture the gamepad stands on; Kin.COUNT = "Lay the eggs"
+var focus := -1                     # the picture the gamepad stands on; Kin.COUNT and the one after it: the two ways to lay
 var shake_family := -1
 var shake_t := 0.0
 
@@ -128,6 +129,7 @@ func open(p_kin: Kin, p_clay: int, p_missing: int, p_meat: float, p_studio: Stud
 	studio = p_studio
 	chosen = -1
 	focus = -1
+	brood = 0
 	_forget_lap()
 	_base = kin.steps.duplicate()
 	_undo = []
@@ -230,6 +232,23 @@ func used_clay() -> int:
 	return n
 
 
+## The families that get it past what is in the way, while it has none of them: two to choose from, or one.
+func wanted() -> Array[int]:
+	if missing < 0 or kin == null: return []
+	return kin.answers(missing)
+
+
+## They are marked for as long as nothing that helps has been chosen.
+func open_question() -> bool:
+	return missing >= 0 and kin != null and kin.passes(missing) == 0 and chosen not in wanted()
+
+
+# how many steps the choice is worth: one. For somebody who has never played, as many as the answer to this island takes
+func _rise(f: int) -> int:
+	if not fresh or missing < 0 or f not in wanted(): return 1
+	return maxi(Kin.need(missing, f) - _base[f], 1)
+
+
 ## Give family f this generation's genetic step, or take it back if it has it. Another family's step goes back.
 func choose(f: int) -> bool:
 	if not _open: return false
@@ -253,7 +272,9 @@ func choose(f: int) -> bool:
 			_shake(f)
 			say(NO_CLAY)
 			return false
-		if _base[f] == 2: _set_bit(f, meat >= 0.5)
+		if kin.step(f) == 3 and _base[f] < 3:
+			var o: Array = Kin.OTHER[missing] if missing >= 0 else []
+			_set_bit(f, int(o[2]) == 1 if not o.is_empty() and int(o[0]) == f and int(o[1]) == 3 else meat >= 0.5)      # the one that helps here, if one does
 		_wobble(2.6)
 	_changed()
 	_owe_lap(chosen)
@@ -295,7 +316,7 @@ func _set_bit(f: int, on: bool) -> void:
 ## The steps from what it had and what was chosen; parts come with a first step and go with the last.
 func _apply_steps() -> void:
 	for g in Kin.COUNT:
-		kin.set_step(g, _base[g] + (1 if chosen == g else 0))
+		kin.set_step(g, _base[g] + (_rise(g) if chosen == g else 0))
 		if kin.step(g) == 0: kin.design.drop_family(g)
 		elif kin.design.of_family(g).is_empty():
 			kin.design.sprout(g, kin.seed_text)
@@ -562,7 +583,7 @@ func _restore(s: Dictionary) -> void:
 	_base = s.base
 	chosen = s.chosen
 	kin.branch = s.branch
-	for g in Kin.COUNT: kin.set_step(g, _base[g] + (1 if chosen == g else 0))
+	for g in Kin.COUNT: kin.set_step(g, _base[g] + (_rise(g) if chosen == g else 0))
 	_changed()
 
 
@@ -609,14 +630,15 @@ func _changed() -> void:
 	if _hair: FleshBody.comb(_hair, _mats[0], kin.design)
 
 
-## Lay the eggs: hand the new generation over.
-func finish() -> void:
+## Lay the eggs: hand the new generation over. how: 0 two strong ones, 1 five small ones, -1 the ones looked at last.
+func finish(how := -1) -> void:
 	if not _open: return
-	if fresh and missing >= 0 and not _warned and chosen != missing and kin.step(missing) < 2 and missing != kin.null_gene:
+	if fresh and not _warned and open_question():
 		_warned = true                                    # once; whoever wants it that way presses again
-		_shake(missing)
-		say("Pick the part in the dashed ring first.")
+		_shake(wanted()[0])
+		say("Pick a part in a dashed ring first.")
 		return
+	if how >= 0: brood = how
 	_end_lap()
 	_drag = {}
 	_holding = false
@@ -796,13 +818,15 @@ func _pick(screen: Vector2) -> Dictionary:
 
 func _hover(at: Vector2) -> void:
 	over_slot = -1
-	over_eggs = _marks.eggs_rect().grow(8.0).has_point(at)
+	over_eggs = -1
+	for k in 2: if _marks.eggs_rect(k).grow(4.0).has_point(at): over_eggs = k
+	if over_eggs >= 0: brood = over_eggs
 	over_back = _marks.back_rect().grow(8.0).has_point(at)
 	for f in Kin.COUNT:
 		if _marks.slot_rect(f).has_point(at): over_slot = f
 	_over = {}
 	if not _lap.is_empty(): return
-	if over_slot < 0 and not over_eggs and not over_back:
+	if over_slot < 0 and over_eggs < 0 and not over_back:
 		_over = _pick(at)
 		_over_left = _skin_under(at).at.x < 0.0
 
@@ -828,8 +852,8 @@ func _press(at: Vector2, alt: bool) -> void:
 		_before = _numbers()
 		if choose(over_slot): _trade(_before)
 		return
-	if over_eggs:
-		finish()
+	if over_eggs >= 0:
+		finish(over_eggs)
 		return
 	if over_back:
 		cancelled.emit()
@@ -1025,6 +1049,8 @@ func _key(e: InputEventKey) -> void:
 	_end_wheel()
 	match e.keycode:
 		KEY_ENTER, KEY_KP_ENTER: finish()
+		KEY_1, KEY_KP_1: finish(0)
+		KEY_2, KEY_KP_2: finish(1)
 		KEY_ESCAPE: cancelled.emit()
 		KEY_M:
 			if _over_part() >= 0: pair_part(_over_part())
@@ -1042,12 +1068,13 @@ func _pad(button: int) -> void:
 	match button:
 		JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_DPAD_RIGHT:
 			var way := 1 if button == JOY_BUTTON_DPAD_RIGHT else -1
-			focus = posmod(focus + way, Kin.COUNT + 1) if focus >= 0 else (missing if missing >= 0 else 0)
+			focus = posmod(focus + way, Kin.COUNT + 2) if focus >= 0 else (wanted()[0] if not wanted().is_empty() else 0)
+			if focus >= Kin.COUNT: brood = focus - Kin.COUNT
 			_over = {}
 		JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_DOWN:
 			if _over_part() >= 0: _wheel("long%d" % _over_part(), stretch_part.bind(_over_part(), 0.1 if button == JOY_BUTTON_DPAD_UP else -0.1))
 		JOY_BUTTON_A:
-			if focus == Kin.COUNT: finish()
+			if focus >= Kin.COUNT: finish(focus - Kin.COUNT)
 			elif focus >= 0:
 				_before = _numbers()
 				if choose(focus): _trade(_before)
@@ -1099,10 +1126,8 @@ func _pad_sticks(dt: float) -> void:
 			else: _wheel("thick%d" % i, thicken_part.bind(i, squeeze * 1.2 * dt))
 
 
-## The key that answers "Lay the eggs" (true) or "Not now", for the device in the hand.
-func key_hint(eggs: bool) -> String:
-	if device == "pad": return "Start" if eggs else "B"
-	return "Enter" if eggs else "Esc"
+## The key for "Back", for the device in the hand.
+func key_hint() -> String: return "B" if device == "pad" else "Esc"
 
 
 # ------------------------------------------------------------------ every frame
@@ -1274,6 +1299,15 @@ func _lines() -> void:
 		sub_line = "Stick: move.   Triggers: thickness." if pad else "Drag: move.   Scroll: thickness.   Shift+scroll: width.   Alt+drag: pull out a new lump."
 	if fresh and slot < 0:
 		line = ""
+		sub_line = ""
+	# what the two answers are like, side by side with what they do elsewhere
+	var way := wanted().find(slot if slot >= 0 else chosen)
+	if way >= 0 and (slot >= 0 or line == ""):
+		var own := missing == wanted()[way]
+		line = str(WildWords.WAYS[missing][0 if own else 1])
+	var eggs := over_eggs if not pad else focus - Kin.COUNT
+	if eggs >= 0:
+		line = WildWords.BROODS[eggs]
 		sub_line = ""
 	if pad: line = line.replace("F: ", "Y: ")                # the special part has another button there
 	if _said_t > 0.0: line = _said

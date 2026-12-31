@@ -43,6 +43,11 @@ const DOES: Array = [
 	["You smell the nearest berries.", "You smell what is buried.", "You smell where animals went.", "You reach high berries. F: blow others over."],
 	["You taste awful. Hunters let go of you.", "F: a stink cloud that keeps others away.", "Your bite poisons.", "F: an electric jolt. Biting you hurts, too."],
 ]
+## The second answer to every barrier: [family, the step it takes, which third step: 1 the hunter's, 0 the grazer's]. It gets you there in another way,
+## and has another price. Ears: call, and the echo shows the holes for a while. Shell: straight through the thorns, but only for those who wear one.
+## Arms: up the cliff hand over hand, slowly. Jaws: crack the stones, bite by bite. Claws hold on the glaze. A cloud of stink hides you from the stare and
+## keeps the snappers shut. Long legs wade. Springs jump the canyon. Under a shell the storm goes over you, as long as you crouch.
+const OTHER: Array = [[EARS, 2, 0], [SHELL, 2, 0], [ARMS, 2, 0], [MOUTH, 2, 0], [LEGS, 3, 1], [GLANDS, 2, 0], [LEGS, 2, 0], [LEGS, 3, 0], [SHELL, 2, 0], [GLANDS, 2, 0]]
 const COST: Array[int] = [1, 1, 1, 2, 1, 2, 1, 2, 2, 1, 1, 1, 2]        # clay for the first step; every further step is one more
 
 var seed_text := ""
@@ -93,6 +98,30 @@ static func step_name(gene: int, s: int, hunter := false) -> String:
 
 static func does(gene: int, s: int, hunter := false) -> String:
 	return DOES[gene][s - 1] if s < 3 else DOES[gene][2 if hunter else 3]
+
+
+## How it gets past barrier `bar`: 0 not at all, 1 with the part of that name, 2 with the other one.
+func passes(bar: int) -> int:
+	if bar < 0 or steps[bar] >= 2: return 1
+	var o: Array = OTHER[bar]
+	if steps[o[0]] < int(o[1]): return 0
+	return 2 if int(o[1]) < 3 or hunter_branch(o[0]) == (int(o[2]) == 1) else 0
+
+
+## The families that get a species past this barrier: one or two, never the one it cannot grow.
+func answers(bar: int) -> Array[int]:
+	var out: Array[int] = []
+	if bar < 0: return out
+	if bar != null_gene: out.append(bar)
+	var o: Array = OTHER[bar]
+	# a third step that went the other way cannot go back
+	if o[0] != null_gene and not (int(o[1]) == 3 and steps[o[0]] == 3 and passes(bar) != 2): out.append(o[0])
+	return out
+
+
+## The step of family g that answers barrier `bar`.
+static func need(bar: int, g: int) -> int:
+	return 2 if g == bar else int(OTHER[bar][1])
 
 
 ## The clay a family takes at this step.
@@ -170,7 +199,7 @@ func grow() -> void:
 	if s[LEGS] > 0: speed *= lerpf(1.0, legs_long, 0.35)
 	speed *= pow(bulk, -0.25)
 	run = speed * 1.65
-	climb = [0.80, 1.0, 2.9, 3.4][s[LEGS]]
+	climb = maxf([0.80, 1.0, 2.9, 3.4][s[LEGS]], 2.9 if s[ARMS] >= 2 else 0.0)
 	grip = ([0.55, 1.0, 2.05, 2.2][s[SPIKES]] + 0.12 * s[SHELL]) * pow(bulk, 0.35) * pow(height, -0.3)
 	tough = [1.0, 0.72, 0.48, 0.38][s[SHELL]] * pow(bulk, -0.25)
 	sight = [4.5, 7.0, 10.0, 13.0][s[EYES]] * lerpf(1.0, height, 0.4)

@@ -56,6 +56,7 @@ const LINES := {
 	# ---- the land
 	"gap": ["There's a gap in the hedge now."],
 	"find": ["You dug up a heart."],
+	"stuck": ["You need {x} to get past this. Your young can have that. Lay eggs at a nest."],
 	"blocked:high": ["Those berries are too high to reach. Arms would help."],
 	"blocked:nut": ["You can't crack nuts yet. Jaws would help."],
 	"blocked:tool": ["Your species doesn't know how to use that yet."],
@@ -121,6 +122,24 @@ const GROWN: Array[String] = ["better eyes", "bigger mouths", "longer legs", "ar
 const ANSWER_HUNTER: Array[String] = ["The hunters have adapted to you. They grew {x}."]
 const ANSWER_GRAZER: Array[String] = ["The grazers have adapted to you. They grew {x}."]
 
+## what the two answers to a barrier are like, in the order of Kin.answers: the part of that name, the other one
+const WAYS: Array = [
+	["You see every hole from far away.", "Call, and you hear where the holes are for a few seconds."],
+	["Chews a gap that everybody can use.", "Pushes slowly through the thorns. Only those with a shell get across."],
+	["Walks up the cliff.", "Climbs the cliff slowly, hand over hand."],
+	["Drags the stones out of the way.", "Cracks the stones with many bites. It makes you hungry."],
+	["Keeps its balance on the wet slope.", "Digs into the wet slope and walks straight up."],
+	["The stare hardly burns you.", "A stink cloud hides all of you, but only for a few seconds."],
+	["Swims across, and out into the sea.", "Wades through slowly."],
+	["Glides across the canyon.", "Jumps across the canyon in one leap."],
+	["Walks straight through the storm.", "Crouch under your shell, and the storm goes over you."],
+	["You notice the snappers and walk around them.", "A stink cloud keeps the snappers shut for a few seconds."],
+]
+const BROODS: Array[String] = ["Two strong ones. They grow up fast.", "Five small ones. More lives, but weaker, and more mouths to feed."]
+
+## the parts, as the object of "you need"
+const NEED: Array[String] = ["eyes", "jaws", "longer legs", "arms", "a tail", "a shell", "fins", "wings", "spikes", "feelers", "ears", "a nose", "stink glands"]
+
 ## the five times of a run, and what every barrier is called on the card between the islands
 const SEASONS: Array[String] = ["Spring", "High summer", "Late summer", "Autumn", "First frost"]
 const NUMBER: Array[String] = ["One", "Two", "Three", "Four", "Five"]
@@ -162,6 +181,13 @@ func _init(seed_value := 0) -> void:
 func line(key: String, vars := {}) -> String:
 	if not LINES.has(key): return ""
 	return _pick(key, LINES[key]).format(vars)
+
+
+## "jaws or a shell": what gets this species past barrier `bar`.
+static func either(k: Kin, bar: int) -> String:
+	var all := PackedStringArray()
+	for g in k.answers(bar): all.append("claws" if g == Kin.LEGS and bar == Kin.TAIL else "legs like springs" if g == Kin.LEGS and bar == Kin.WINGS else NEED[g])
+	return " or ".join(all)
 
 
 ## What a rival has grown in answer to you.

@@ -7,7 +7,6 @@ extends Node3D
 
 enum S { TITLE, TRAVEL, PLAY, TABLE, WON, DEAD, ENDING }
 
-const LIFE := 3                        # eggs in a nest
 const PACK_MAX := 12
 const PAPER := Color("#E7E3DB")
 
@@ -37,7 +36,6 @@ var _epoch := 0
 var _fade: ColorRect
 var _fade_tween: Tween
 var _glimpse := false
-var _asked := false                    # the hint about the young one is up
 var _dead_t := 0.0
 var _said_wits := 1
 var _odd: OddWords
@@ -448,9 +446,7 @@ func _fly_in() -> void:
 func _passing(what: String) -> void:
 	match what:
 		"egg":
-			if practising(): hud.tell("Your goal is that egg.", 2.5)
-			elif at == 0: hud.tell(words.line("arrive:egg"), 2.5)
-			elif at == plan.length - 1: hud.tell(words.line("arrive:last"), 2.8)
+			if at == plan.length - 1 and not practising(): hud.tell(words.line("arrive:last"), 2.8)
 		"over":
 			# it rises out of the blank clay as the camera passes, and from then on it can be seen from home
 			var a := sim.leader.pos
@@ -459,12 +455,8 @@ func _passing(what: String) -> void:
 				var z := lerpf(b.y, a.y, 0.4) + k * 34.0
 				view.land.reveal(Vector2(sim.isl.band_x(z), z), 6.5)
 			sound.hear("sfx_pull", Vector2(sim.isl.band_x(lerpf(b.y, a.y, 0.4)), lerpf(b.y, a.y, 0.4)))
-		"barrier":
-			if practising(): hud.tell("This cliff is in the way.", 2.6)
-			elif at == 0: hud.tell(words.line("arrive:barrier"), 2.6)
 		"you":
-			if practising() or (fresh() and at == 0): hud.tell("You're the %s in the middle." % plan.you.name, 3.0)
-			elif at == 0: hud.tell(words.line("arrive:you", {"name": plan.you.name}) if plan.seed_text == RunPlan.FIRST else "You're the %s in the middle. Feed your pack and lay eggs." % plan.you.name, 5.0)
+			hud.me(5.0)                                    # which of them is you
 		"home":
 			_glimpse = false
 			input.call("_forget")                          # the click that hurried it is not a bite
@@ -591,11 +583,7 @@ func _play(dt: float) -> void:
 
 ## A grown one of a newer generation waits: Tab makes you that one. So nobody loses its animal in the middle of a fight.
 func _young() -> void:
-	var b := heir()
-	if lesson or guide: return                              # they say so themselves
-	if b and not _asked: hud.hint("%s  to switch to the grown young one." % ("Tab" if input.device == "keys" else "Back"))
-	elif b == null and _asked: hud.hint("")
-	_asked = b != null
+	hud.heir = heir()                                       # the bubble over it shows the key
 
 
 func heir() -> WildSim.Beast:
@@ -688,13 +676,13 @@ func _eggs(k: Kin) -> void:
 	var e := _epoch
 	await _close_table()
 	_closing = false
-	if e == _epoch: lay(k)
+	if e == _epoch: lay(k, WildSim.STRONG if shaper.brood == 0 else WildSim.MANY)
 
 
 ## The eggs are laid, the others answer, and the run is written down.
-func lay(k: Kin) -> void:
+func lay(k: Kin, how: Array = WildSim.STRONG) -> void:
 	state = S.PLAY
-	sim.breed(k, clampi(PACK_MAX - sim.pack().size(), 1, LIFE))
+	sim.breed(k, clampi(PACK_MAX - sim.pack().size(), 1, how[0]), how)
 	var r := Island.stream(plan.seed_text + str(k.generation), "answer")
 	var h := sim.answer(plan.hunter, true, r) if not practising() else -1
 	var g := sim.answer(plan.grazer, false, r) if not practising() else -1

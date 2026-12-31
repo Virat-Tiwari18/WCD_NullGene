@@ -103,6 +103,7 @@ class Bot:
 	var stuck := 0.0
 	var was := Vector2.ZERO
 	var broods := 0
+	var other := false                 # grows the second answer to the barrier, not the first
 	var cross_only := false            # for tests: nothing but the barrier
 	var sense := 0.0                   # seconds until it notices a hunter
 	var sea := false                   # no other way through: round the reef
@@ -234,7 +235,12 @@ class Bot:
 	## Whether this body gets over the barrier.
 	func able(k: Kin) -> bool:
 		var bar := s.isl.barrier
-		return k.step(bar) >= 2 or (bar == Kin.WINGS and k.has(Kin.LEGS, false))
+		return k.passes(bar) > 0
+
+	## The family it grows to get past this barrier.
+	func pick(bar: int, k: Kin) -> int:
+		var all := k.answers(bar)
+		return all[1] if other and all.size() > 1 else bar
 
 	func wish() -> WildSim.Wish:
 		var w := WildSim.Wish.new()
@@ -316,7 +322,7 @@ class Bot:
 			var at: Vector2 = s.nests[0].p
 			for n in s.nests: if l.pos.distance_to(n.p) < l.pos.distance_to(at) and s.isl.side_of(n.p) < 0: at = n.p
 			w.move = go(at)
-			if l.pos.distance_to(at) < 1.3: _breed(bar if not ready else _extra(l.kin, bar))
+			if l.pos.distance_to(at) < 1.3: _breed(pick(bar, l.kin) if not ready else _extra(l.kin, bar))
 			return w
 		# hungry, or waiting for the young to grow, or not able yet
 		var short := all.size() < 4 and s.hearts < s.price_brood()
@@ -377,6 +383,8 @@ class Bot:
 		k.set_step(g, k.step(g) + 1)
 		k.design.grow_up()
 		var bar := s.isl.barrier
+		if g == int(Kin.OTHER[bar][0]) and k.step(g) == 3:
+			k.branch = k.branch | (1 << g) if int(Kin.OTHER[bar][2]) == 1 else k.branch & ~(1 << g)
 		while k.clay() > clay:
 			var worst := -1
 			for f in Kin.COUNT:
@@ -419,7 +427,24 @@ class Bot:
 		var fwd := Vector2(1.0, clampf((z - l.pos.y) * 0.5, -1.0, 1.0)).normalized()
 		w.move = fwd
 		w.run = l.breath > 0.3
-		match bar:
+		var how := l.kin.passes(bar)
+		if how == 2:
+			var u := l.pos.x - (s.isl.band_x(l.pos.y) - hw)
+			match bar:
+				Kin.MOUTH, Kin.FINS, Kin.LEGS, Kin.TAIL: pass
+				Kin.ARMS:
+					var k := s._wall_near(0.9)
+					if k >= 0 and absf(s.wall_at[k].y - l.pos.y) < 0.55: w.act = l.cool <= 0.0
+				Kin.SPIKES:
+					w.crouch = true
+				Kin.EYES:
+					if u > -1.6 and s.echo < 0.6: w.call = true
+				Kin.SHELL, Kin.FEELERS:
+					if u > -0.9 and l.hidden < 0.4:
+						w.special = s._tick % 6 == 0
+						if l.breath < 0.3: w.move = Vector2.ZERO
+					w.run = false
+		match bar if how != 2 or bar in [Kin.EYES, Kin.WINGS] else -1:
 			Kin.MOUTH:
 				var k := s._wall_near(0.9)
 				if k >= 0 and absf(s.wall_at[k].y - l.pos.y) < 0.55: w.act = l.cool <= 0.0

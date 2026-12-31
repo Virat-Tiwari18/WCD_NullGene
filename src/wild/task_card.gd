@@ -1,27 +1,32 @@
 class_name TaskCard
 extends CanvasLayer
-## The card at the top of the screen: one thing to do now. For somebody who has never played it also shows where the key is: a small
-## drawing of keyboard and mouse, with the key to press standing out, and going down when it is pressed.
+## The card at the top of the screen: one thing to do now, as a picture. A small drawing of keyboard and mouse shows the key to press, standing
+## out and going down when it is pressed; next to it stands what it is for. The words for it only come when nothing has happened for a while.
 ## Lesson (the practice island) and Guide (every other island, for new players) say what stands on it.
 
 const KEYS := {                               # x, y and width in keys
 	"Tab": [KEY_TAB, 0.0, 0.0, 1.5], "Q": [KEY_Q, 1.5, 0.0, 1.0], "W": [KEY_W, 2.5, 0.0, 1.0], "E": [KEY_E, 3.5, 0.0, 1.0],
 	"A": [KEY_A, 1.75, 1.0, 1.0], "S": [KEY_S, 2.75, 1.0, 1.0], "D": [KEY_D, 3.75, 1.0, 1.0],
-	"Shift": [KEY_SHIFT, 0.0, 2.0, 1.95], "Space": [KEY_SPACE, 1.75, 3.0, 3.1],
+	"F": [KEY_F, 4.75, 1.0, 1.0], "Shift": [KEY_SHIFT, 0.0, 2.0, 1.95], "C": [KEY_C, 4.25, 2.0, 1.0], "Space": [KEY_SPACE, 1.75, 3.0, 3.1],
 }
 const KEY := 41.0                             # a key at 1080 lines
-const PICTURE := Vector2(300.0, 164.0)        # keyboard and mouse together
+const PICTURE := Vector2(330.0, 164.0)        # keyboard and mouse together
+const GOAL := 96.0                            # one of the little pictures beside it
+const PATIENCE := 10.0                        # seconds before the words come
 
 var hud: WildHud
 var input: WildInput
 var shaper: Shaper
 var less_motion := false
-var fresh := false                            # somebody who has never played: the drawing, and one thing at a time
+var fresh := false                            # somebody who has never played: smaller steps
 var _page := Control.new()
 var _big: Font = load("res://assets/fonts/%s.ttf" % Ink.NAME)
 var _small: Font = load("res://assets/fonts/%s.ttf" % Ink.LINE)
 var _says := ""                       # what stands there now
-var _shown: Array = []                # its words: [title, line with keys, line with a pad, the keys of the drawing]
+var _shown: Array = []                # its words: [title, line with keys, line with a pad, the keys of the drawing, the pictures beside it]
+var _stood := 0.0                     # how long it has stood there
+var _talk := 0.0                      # how far the words are out, 0..1
+var _patience := PATIENCE
 var _a := 0.0
 var _table := false
 var _beat := 0.0
@@ -54,10 +59,20 @@ func _process(dt: float) -> void:
 	var want := _wanted()
 	if want != _says:
 		_a = move_toward(_a, 0.0, dt * 6.0)
-		if _a <= 0.0: _says = want
+		if _a <= 0.0:
+			_says = want
+			_stood = 0.0
+			_talk = 0.0
 	elif _says != "": _a = move_toward(_a, 1.0, dt * 4.0)
 	if _says != "" and (want == _says or _shown.is_empty()): _shown = _words(_says)
+	_stood += dt
+	_talk = move_toward(_talk, 1.0 if speaks() else 0.0, dt * (99.0 if less_motion else 3.0))
 	_page.queue_redraw()
+
+
+## Whether the words are out: somebody is stuck, or there is no picture for it.
+func speaks() -> bool:
+	return _stood > _patience or (_shown.size() < 4 or (_shown[3] as Array).is_empty() and (_shown.size() < 5 or (_shown[4] as Array).is_empty())) and not _table
 
 
 func _keys() -> bool: return input == null or input.device == "keys"
@@ -84,40 +99,100 @@ func _wide(line: String, px: int) -> float:
 	return w
 
 
-## At the table: one line, the animal needs the room.
+## At the table: one line, the animal needs the room. The rings, the arrows and the eggs speak first.
 func _strip(title: String, line: String, mid: float, lift: float, k: float) -> void:
+	var a := _a * _talk
+	if a <= 0.01: return
 	var head: float = _big.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(32 * k)).x + 26.0 * k
 	var line_w := _wide(line, roundi(24 * k))
 	var x := mid - (head + line_w) * 0.5
-	Ink.plate(_page, Rect2(x - 32.0 * k, 22.0 * k + lift, head + line_w + 64.0 * k, 66.0 * k), _a, Ink.PAPER, 33.0 * k)
-	Ink.write(_page, _big, title, Vector2(x, 66.0 * k + lift), roundi(32 * k), Ink.INK, _a, 0.0, false)
-	Ink.keyed(_page, _small, line, Vector2(x + head, 64.0 * k + lift), roundi(24 * k), Ink.INK, _a, 0.0, false)
+	Ink.plate(_page, Rect2(x - 32.0 * k, 22.0 * k + lift, head + line_w + 64.0 * k, 66.0 * k), a, Ink.PAPER, 33.0 * k)
+	Ink.write(_page, _big, title, Vector2(x, 66.0 * k + lift), roundi(32 * k), Ink.INK, a, 0.0, false)
+	Ink.keyed(_page, _small, line, Vector2(x + head, 64.0 * k + lift), roundi(24 * k), Ink.INK, a, 0.0, false)
 
 
 func _card(title: String, text: String, mid: float, lift: float, k: float) -> void:
 	var px := roundi(26 * k)
 	var lines := text.split("\n", false)
 	var marks: Array = _shown[3] if _shown.size() > 3 else []
-	var drawn := fresh and _keys() and not marks.is_empty()
-	var wide: float = _big.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(48 * k)).x
-	for l in lines: wide = maxf(wide, _wide(l, px))
-	var side := (PICTURE.x + 40.0) * k if drawn else 0.0
+	var goals: Array = _shown[4] if _shown.size() > 4 else []
+	var out := smoothstep(0.0, 1.0, _talk)
+	var words_w := 0.0
+	if out > 0.0:
+		words_w = _big.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(48 * k)).x
+		for l in lines: words_w = maxf(words_w, _wide(l, px))
+	# the keys: the drawing, or for a pad its buttons
+	var caps := "" if _keys() else _caps(text)
+	var keys_w := (PICTURE.x * k if _keys() else _wide(caps, roundi(44 * k))) if not marks.is_empty() else 0.0
+	var goals_w := GOAL * goals.size() * k
+	var gap := 40.0 * k
+	var drawn := keys_w + goals_w + (gap if keys_w > 0.0 and goals_w > 0.0 else 0.0)
+	var wide := drawn + out * (words_w + (gap if drawn > 0.0 else 0.0))
 	var dots := _dots()
-	var high := (74.0 + 44.0 * lines.size() + (40.0 if dots.y > 0 else 14.0)) * k
-	if drawn: high = maxf(high, (PICTURE.y + 44.0) * k)
-	var r := Rect2(mid - (wide + side) * 0.5 - 44.0 * k, 30.0 * k + lift, wide + side + 88.0 * k, high)
+	var foot := (34.0 if dots.y > 0 else 0.0) * k
+	var high := ((PICTURE.y if keys_w > 0.0 else GOAL) + 40.0) * k
+	high = maxf(high, out * (74.0 + 44.0 * lines.size() + 10.0) * k) + foot
+	var r := Rect2(mid - wide * 0.5 - 40.0 * k, 30.0 * k + lift, wide + 80.0 * k, high)
 	Ink.plate(_page, r, _a, Ink.PAPER, 32.0 * k)
-	if drawn: _picture(r.position + Vector2(44.0 * k, (high - PICTURE.y * k) * 0.5), marks, k)
-	var cx := r.position.x + side + 44.0 * k + wide * 0.5
-	var y := r.position.y + (high - (74.0 + 44.0 * lines.size() + (40.0 if dots.y > 0 else 14.0)) * k) * 0.5
-	Ink.write(_page, _big, title, Vector2(cx, y + 58.0 * k), roundi(48 * k), Ink.INK, _a, 0.5, false)
-	for i in lines.size(): Ink.keyed(_page, _small, lines[i], Vector2(cx, y + (104.0 + 42.0 * i) * k), px, Ink.INK, _a, 0.5, false)
+	var middle := r.position.y + (high - foot) * 0.5
+	var x := r.position.x + 40.0 * k
+	if keys_w > 0.0:
+		if _keys(): _picture(Vector2(x, middle - PICTURE.y * 0.5 * k), marks, k)
+		else: Ink.keyed(_page, _small, caps, Vector2(x, middle + 15.0 * k), roundi(44 * k), Ink.INK, _a, 0.0, false)
+		x += keys_w + (gap if goals_w > 0.0 else 0.0)
+	for g: String in goals:
+		_goal(g, Vector2(x + GOAL * 0.5 * k, middle), GOAL * 0.40 * k, k)
+		x += GOAL * k
+	if out > 0.0:
+		var a := _a * smoothstep(0.55, 1.0, _talk)
+		var cx := r.end.x - 40.0 * k - words_w * 0.5
+		var y := middle - (74.0 + 44.0 * lines.size()) * 0.5 * k
+		if a > 0.01:
+			Ink.write(_page, _big, title, Vector2(cx, y + 50.0 * k), roundi(48 * k), Ink.INK, a, 0.5, false)
+			for i in lines.size(): Ink.keyed(_page, _small, lines[i], Vector2(cx, y + (96.0 + 42.0 * i) * k), px, Ink.INK, a, 0.5, false)
+	var cx := r.get_center().x
 	# how far it is
 	for i in dots.y:
 		var p := Vector2(cx + (i - (dots.y - 1) * 0.5) * 20.0 * k, r.end.y - 21.0 * k)
 		if i < dots.x: _page.draw_circle(p, 5.0 * k, Color(Ink.INK, _a), true, -1.0, true)
 		elif i == dots.x: _page.draw_circle(p, 7.0 * k, Color(Ink.WARM, _a), true, -1.0, true)
 		else: _page.draw_arc(p, 4.5 * k, 0.0, TAU, 20, Color(Ink.SOFT, _a), 1.6 * k, true)
+
+
+## Only the buttons out of a line for the pad: "Press [X] at the bush" -> "[X]".
+static func _caps(line: String) -> String:
+	var out := PackedStringArray()
+	for b: Array in Ink._bits(line.replace("\n", " ")): if b[1]: out.append("[%s]" % b[0])
+	return " ".join(out)
+
+
+## The rules, for the hearts there are and the colours of everybody.
+func _sim() -> WildSim: return hud.sim if hud else null
+
+
+## One little picture. "heart:2" is the second heart to collect, "part:4" the picture of a family of parts.
+func _goal(what: String, at: Vector2, r: float, k: float) -> void:
+	var s := _sim()
+	var clay := FleshBody.vivid(s.kins[s.kins.size() - 1].looks.base) if s else Color("#8c5bd0")
+	var hop := 0.0 if less_motion else absf(sin(_beat * 3.0)) * 5.0 * k
+	match what.get_slice(":", 0):
+		"berries": Signs.berries(_page, at, r, _a)
+		"heart": Signs.heart(_page, at, r * 0.9, clampf((s.hearts if s else 0.0) - what.get_slice(":", 1).to_float() + 1.0, 0.0, 1.0), _a)
+		"nest": Signs.nest(_page, at, r, _a)
+		"eggs":
+			for i in 3: Signs.egg(_page, at + Vector2((i - 1) * 0.72, 0.22 if i != 1 else -0.12) * r, r * 0.55, clay, _a)
+		"far": Signs.far_egg(_page, at, r * 0.95, _a)
+		"young":
+			Signs.face(_page, at - Vector2(0, hop), r * 0.62, clay, _a)
+			_page.draw_arc(at - Vector2(0, hop), r * 0.86, -PI * 0.5, -PI * 0.5 + TAU * (fmod(_beat, 3.0) / 3.0 if not less_motion else 0.7), 32, Color(Ink.INK, _a), 4.0 * k, true)
+		"face": Signs.face(_page, at - Vector2(0, hop), r * 0.85, clay, _a)
+		"pack":
+			for q: Vector2 in [Vector2(-0.68, 0.25), Vector2(0.68, 0.25), Vector2(0.0, -0.15)]: Signs.face(_page, at + q * r - Vector2(0, hop * (0.5 + q.x)), r * 0.52, clay, _a)
+		"hunter": Signs.face(_page, at, r * 0.9, FleshBody.vivid(s.hunter.looks.base) if s else Color("#a03c3c"), _a, true)
+		"part":
+			var f := what.get_slice(":", 1).to_int()
+			if hud and f < hud.icons.pictures.size(): _page.draw_texture_rect(hud.icons.pictures[f], Rect2(at - Vector2(r, r) * 1.2, Vector2(r, r) * 2.4), false, Color(1, 1, 1, _a))
+		"tick": Signs.tick(_page, at, r * 0.9, _a)
 
 
 ## The left hand's part of a keyboard and a mouse. What is needed is dark and nudges; the rest is only there to find it by.
@@ -137,7 +212,7 @@ func _picture(at: Vector2, marks: Array, k: float) -> void:
 		else:
 			_box(r, 7.0 * k, Color(Ink.SOFT, 0.45 * _a), 1.5 * k)
 			Ink.write(_page, _small, name, middle, roundi(20 * k), Ink.SOFT, 0.62 * _a, 0.5, false)
-	var m := Rect2(at + Vector2(232.0, 22.0) * k, Vector2(66.0, 108.0) * k)
+	var m := Rect2(at + Vector2(262.0, 22.0) * k, Vector2(66.0, 108.0) * k)
 	var move := marks.has("Mouse")
 	if move and not less_motion: m.position.x += sin(_beat * 3.0) * 9.0 * k - 6.0 * k
 	_box(m, 32.0 * k, Color(Ink.INK if move or marks.has("Click") else Ink.SOFT, _a if move or marks.has("Click") else 0.45 * _a), (3.0 if move else 1.8) * k)

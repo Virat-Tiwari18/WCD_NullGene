@@ -17,6 +17,19 @@ const CROSS: Array = [
 	["Walk to the arrow. The storm can't push you back now.", "", ["W", "Mouse"]],
 	["Walk to the arrow. You notice the snappers now,\nso walk around them.", "", ["W", "Mouse"]],
 ]
+## the same for the second part, see Kin.OTHER
+const CROSS_OTHER: Array = [
+	["Press [Q] to call. You hear where the holes are,\nand you can walk around them.", "Press [LB] to call. You hear where the holes are,\nand you can walk around them.", ["Q", "W"]],
+	["Walk straight into the thorns and keep holding [W].\nYour shell pushes through.", "Walk straight into the thorns.\nYour shell pushes through.", ["W"]],
+	["Walk to the arrow. You climb the cliff with your arms.", "", ["W"]],
+	["Walk to a stone and press the [left mouse button]\nuntil it breaks.", "Walk to a stone and press [X] until it breaks.", ["W", "Click"]],
+	["Walk to the arrow. Your claws hold on.", "", ["W"]],
+	["Press [F]. While the cloud is around you,\nnothing can see you. Then walk to the arrow.", "Press [Y]. While the cloud is around you,\nnothing can see you. Then walk to the arrow.", ["F", "W"]],
+	["Walk through the water to the arrow.\nYou can stand in it now.", "", ["W"]],
+	["Run to the edge with [Shift] and [W].\nThen press [Space] to leap across.", "Run to the edge. Then press [A] to leap across.", ["Shift", "W", "Space"]],
+	["Hold down [C] to crouch under your shell,\nand walk with [W].", "Hold down [RB] to crouch under your shell, and walk.", ["C", "W"]],
+	["Press [F]. While the cloud is around you,\nthe snappers stay shut. Then walk to the arrow.", "Press [Y]. While the cloud is around you,\nthe snappers stay shut. Then walk to the arrow.", ["F", "W"]],
+]
 const HOLD := 1.4                             # seconds a task stays at least, so that nothing flickers
 
 var sim: WildSim
@@ -65,15 +78,14 @@ func step(dt: float, quiet := false) -> void:
 func shows(offer: String) -> bool:
 	match offer:
 		"breed": return now == "lay"
-		"nest": return false
+		"nest": return now not in ["hunter", "home"]                # a choice, not a step: the badge over the place says what it is good for
 		"drag", "drop": return now == "cross" or offer == "drop"
 	return true
 
 
 ## Whether this body gets over what lies across this island.
 func fit(k: Kin) -> bool:
-	var bar := sim.isl.barrier
-	return bar < 0 or k.step(bar) >= 2 or (bar == Kin.WINGS and k.has(Kin.LEGS, false))
+	return k.passes(sim.isl.barrier) > 0
 
 
 ## The next step, from how things stand.
@@ -174,39 +186,42 @@ func _near_bush() -> int:
 # --------------------------------------------------------------------- the words
 
 func _wanted() -> String:
-	if _table: return "eggs" if shaper and (shaper.chosen == sim.missing or fit(shaper.kin)) else "part"
+	if _table: return "eggs" if shaper and not shaper.open_question() else "part"
 	return "" if _quiet else now
 
 
 func _foot() -> String: return "[Esc] to take a break" if not _quiet and _keys() else ""
 
 
-func _part() -> String: return WildWords.PART[sim.isl.barrier] if sim.isl.barrier >= 0 else "part"
+## The two parts that help here, as words: "jaws or a shell".
+func _parts() -> String:
+	return WildWords.either(sim.kins[sim.kins.size() - 1], sim.isl.barrier)
 
 
+func _parts_shown() -> Array:
+	return sim.kins[sim.kins.size() - 1].answers(sim.isl.barrier).map(func(g: int) -> String: return "part:%d" % g)
+
+
+## [title, line with keys, line with a pad, the keys, the pictures]
 func _words(key: String) -> Array:
-	var part := _part()
-	var them := "it" if part in ["tail", "shell"] else "them"
 	match key:
-		"hungry": return ["Eat something", "Walk to the bush with the arrow.\nThen press the [left mouse button].", "Walk to the bush with the arrow.\nThen press [X].", ["W", "Click"]]
-		"hunter": return ["A hunter is coming", "Walk up to it and press the [left mouse button],\nor run away with [Shift] and [W].", "Walk up to it and press [X],\nor run away.", ["Click", "Shift", "W"]]
-		"home": return ["Get away from here", "This is a hunter's home. Turn around and run.", "This is a hunter's home. Turn around and run.", ["Shift", "W", "Mouse"]]
-		"find": return ["See what is in the way", "Walk to the arrow and try to get past.", "Walk to the arrow and try to get past.", ["W", "Mouse"]]
+		"hungry": return ["Eat something", "Walk to the bush with the arrow.\nThen press the [left mouse button].", "Walk to the bush with the arrow.\nThen press [X].", ["W", "Click"], ["berries"]]
+		"hunter": return ["A hunter is coming", "Walk up to it and press the [left mouse button],\nor run away with [Shift] and [W].", "Walk up to it and press [X],\nor run away.", ["Click", "Shift", "W"], ["hunter"]]
+		"home": return ["Get away from here", "This is a hunter's home. Turn around and run.", "This is a hunter's home. Turn around and run.", ["Shift", "W", "Mouse"], ["hunter"]]
+		"find": return ["See what is in the way", "Walk to the arrow and try to get past.", "Walk to the arrow and try to get past.", ["W"], []]
 		"hearts":
 			var n := int(sim.price_brood())
-			var line := "You have %d. Your pack makes them when it has eaten.\n" % int(sim.hearts)
-			return ["Collect %s hearts" % WildWords.number(n), line + "Eat berries with the [left mouse button].", line + "Eat berries with [X].", ["W", "Click"]]
-		"lay":
-			var more := sim.kins[sim.kins.size() - 1].step(sim.isl.barrier) == 1
-			var why := ("Your young need bigger %s." if more and part != "tail" and part != "shell" else "Your young need a bigger %s." if more else "Your young need %s." if them == "them" else "Your young need a %s.") % part
-			return ["Go to the nest", why + "\nWalk to the arrow and press [E].", why + "\nWalk to the arrow and press [B].", ["W", "E"]]
-		"grow": return ["Wait for the young ones", "They have to grow up first.\nEat berries while you wait.", "They have to grow up first.\nEat berries while you wait.", ["W", "Click"]]
-		"young": return ["Become the young one", "It has the %s you need. Press [Tab],\nat the left edge of the keyboard." % part, "It has the %s you need. Press [Back]." % part, ["Tab"]]
+			var hearts: Array = ["berries"]
+			for i in n: hearts.append("heart:%d" % (i + 1))
+			return ["Collect %s hearts" % WildWords.number(n), "Your pack makes them when it has eaten.\nEat berries with the [left mouse button].", "Your pack makes them when it has eaten.\nEat berries with [X].", ["W", "Click"], hearts]
+		"lay": return ["Go to the nest", "Your young need %s.\nWalk to the arrow and press [E]." % _parts(), "Your young need %s.\nWalk to the arrow and press [B]." % _parts(), ["W", "E"], ["nest", "eggs"]]
+		"grow": return ["Wait for the young ones", "They have to grow up first.\nEat berries while you wait.", "They have to grow up first.\nEat berries while you wait.", ["W", "Click"], ["berries", "young"]]
+		"young": return ["Become the young one", "It can get across. Press [Tab],\nat the left edge of the keyboard.", "It can get across. Press [Back].", ["Tab"], ["young"]]
 		"cross":
-			var c: Array = CROSS[sim.isl.barrier]
-			return ["Go to the egg", c[0], c[1] if c[1] != "" else c[0], c[2]]
-		"egg": return ["Go to the egg", "You made it across. Walk to the arrow.\nAt least three of you have to get there.", "You made it across. Walk to the arrow.\nAt least three of you have to get there.", ["W", "Mouse"]]
-		"gather": return ["Call the others", "At least three of you have to be at the nest.\nPress [Q] and wait for them.", "At least three of you have to be at the nest.\nPress [LB] and wait for them.", ["Q"]]
-		"part": return ["Pick the %s" % part, "Click the picture with the arrow.", "Move to the picture with the arrow and press [A]."]
-		"eggs": return ["Now lay the eggs", "Click the dark button at the bottom right.", "Press [Start]."]
+			var c: Array = CROSS_OTHER[sim.isl.barrier] if sim.leader and sim.leader.kin.passes(sim.isl.barrier) == 2 else CROSS[sim.isl.barrier]
+			return ["Go to the egg", c[0], c[1] if c[1] != "" else c[0], c[2], ["far"]]
+		"egg": return ["Go to the egg", "You made it across. Walk to the arrow.\nAt least three of you have to get there.", "You made it across. Walk to the arrow.\nAt least three of you have to get there.", ["W"], ["pack", "far"]]
+		"gather": return ["Call the others", "At least three of you have to be at the nest.\nPress [Q] and wait for them.", "At least three of you have to be at the nest.\nPress [LB] and wait for them.", ["Q"], ["pack", "far"]]
+		"part": return ["Pick one", "%s. Click a picture with an arrow." % _parts().capitalize().replace(" Or ", " or ").replace(" A ", " a "), "%s. Move to a picture with an arrow and press [A]." % _parts().capitalize().replace(" Or ", " or ").replace(" A ", " a "), [], []]
+		"eggs": return ["Now lay the eggs", "Two strong ones or five small ones? Click one at the bottom right.", "Two strong ones or five small ones? Move to one and press [A].", [], []]
 	return []

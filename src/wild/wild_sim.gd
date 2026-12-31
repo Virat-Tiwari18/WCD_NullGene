@@ -74,6 +74,8 @@ class Beast:
 	var moved := Vector2.ZERO          # how fast it really gets on, softly: walls and shoves included. The feet walk to this
 	var was := Vector2.ZERO            # where it stood when this tick began
 	var rests := false                 # a follower that has found its place while the leader stands
+	var big := 1.0                     # how large it is when grown: one of two strong ones, or one of many small ones
+	var quick := 1.0                   # how fast it grows up
 	var balk := 0.0                    # how long it has not got on; below 0 it is trying round the side
 	func alive() -> bool: return do != Do.DEAD
 	func young() -> bool: return age < 1.0
@@ -112,7 +114,15 @@ var things: Array[Dictionary] = []   # {p, z, v, vz, kind, by}
 var meats: Array[Dictionary] = []    # {p, left, t}
 var wall_hp := PackedFloat32Array()  # hedge or stones, 0 = a gap
 var wall_at := PackedVector2Array()  # where each stone is now
-var nests: Array[Dictionary] = []    # {p, site}
+var nests: Array[Dictionary] = []    # {p, site, kind}
+## What a place for a nest is good for. Berries: more hearts for as long as it stands. Shelter: no hunter and no bird takes anybody there.
+## Warm: the young grow up in half the time, but hunters smell it. The first nest is none of them.
+enum Site { HOME = -1, BERRIES, SHELTER, WARM }
+const SHELTER_R := 3.6
+var site_kind := PackedInt32Array()
+## Two ways to lay: [eggs, size, health, how fast they grow up]
+const STRONG: Array = [2, 1.14, 1.5, 1.6]
+const MANY: Array = [5, 0.86, 0.65, 0.85]
 var eggs: Array[Dictionary] = []     # {p, t, kin}
 var finds: Array[Dictionary] = []    # {p, taken, kind}
 var trail := PackedVector2Array()
@@ -208,7 +218,10 @@ static func make(island: Island, p_plan: Dictionary, you: Array[Kin], p_hunter: 
 	s.wall_at = island.wall.duplicate()
 	s.wall_hp.resize(island.wall.size())
 	s.wall_hp.fill(1.0)
-	s.nests.append({"p": island.nest, "site": -1})
+	s.nests.append({"p": island.nest, "site": -1, "kind": Site.HOME})
+	var kinds := [Site.BERRIES, Site.SHELTER, Site.WARM]
+	var turn := absi((str(p_plan.get("seed", "x")) + ":kinds").hash())
+	for i in island.sites.size(): s.site_kind.append(kinds[(turn % 3 + i * (1 + turn / 3 % 2)) % 3])
 	for f in island.fossils: s.finds.append({"p": f, "taken": false, "kind": 0})
 	s._bucket()
 	for k in count:
@@ -455,8 +468,26 @@ func get_beast(id: int) -> Beast:
 
 ## Whether this body has what the island asks for.
 func can_pass(k: Kin) -> bool:
-	if isl.barrier < 0 or k.step(isl.barrier) >= 2 or isl.barrier in [Kin.MOUTH, Kin.ARMS]: return true
-	return isl.barrier == Kin.WINGS and k.has(Kin.LEGS, false)
+	if isl.barrier < 0 or k.passes(isl.barrier) > 0: return true
+	if isl.barrier not in [Kin.MOUTH, Kin.ARMS]: return false
+	# whoever chews or drags opens the way for all of them
+	for i in wall_hp.size(): if wall_hp[i] <= 0.0 or wall_at[i].distance_to(isl.wall[i]) > 1.0: return true
+	var how := leader.kin.passes(isl.barrier) if leader else 0
+	return how == 1 or (how == 2 and isl.barrier == Kin.ARMS)
+
+
+## Whether this place lies in the shelter of a nest.
+func sheltered(p: Vector2) -> bool:
+	for n in nests: if int(n.kind) == Site.SHELTER and p.distance_to(n.p) < SHELTER_R: return true
+	return false
+
+
+## Whether this kind can wade through deep water: with fins it swims, on long legs it walks.
+static func _wades(k: Kin) -> bool: return k.step(Kin.FINS) >= 2 or k.step(Kin.LEGS) >= 2
+
+
+## Whether this kind keeps its feet on wet clay.
+static func _steady(k: Kin) -> bool: return k.step(Kin.TAIL) >= 2 or k.has(Kin.LEGS, true)
 
 
 ## Where the nose points: the nearest berries it can eat; with a real nose a find that lies closer. INF when there is no nose or nothing.
@@ -715,6 +746,9 @@ func _ram(b: Beast) -> void:
 
 func _call(b: Beast) -> void:
 	events.append([Ev.CALL, b.id])
+	if b.kin.step(Kin.EARS) >= 2 and isl.barrier == Kin.EYES and echo < 5.0:      # it hears its own call come back from the holes
+		echo = 5.0
+		events.append([Ev.ECHO, b.id])
 	var far := 9.0 + 6.0 * b.kin.step(Kin.MOUTH) + (99.0 if b.kin.has(Kin.EARS, false) else 0.0)
 	if Odd.has(b.kin.odd, Odd.LOUD): far += 12.0
 	for q in beasts:
@@ -744,7 +778,7 @@ func _hand(b: Beast) -> void:
 				return
 			hearts -= price_nest()
 			var i := near_site()
-			nests.append({"p": isl.sites[i], "site": i})
+			nests.append({"p": isl.sites[i], "site": i, "kind": site_kind[i]})
 			home_nest = nests.size() - 1
 			events.append([Ev.NEST, isl.sites[i]])
 		"find":
@@ -779,7 +813,7 @@ func powers(k: Kin) -> Array[String]:
 	if k.has(Kin.FEELERS, true): out.append("lure")
 	if k.has(Kin.EARS, true): out.append("echo")
 	if k.has(Kin.NOSE, false): out.append("blow")
-	if k.step(Kin.GLANDS) >= 2 and not k.has(Kin.GLANDS, false): out.append("stink")
+	if k.step(Kin.GLANDS) >= 2: out.append("stink")
 	if k.has(Kin.GLANDS, false): out.append("shock")
 	return out
 
@@ -791,7 +825,10 @@ func _special(b: Beast) -> void:
 	if b.breath < 0.25 or b.winded:
 		events.append([Ev.TIRED, b.id])
 		return
-	match list[power % list.size()]:
+	var what := list[power % list.size()]
+	# in front of what only the cloud helps against, the key is for the cloud
+	if isl.barrier in [Kin.SHELL, Kin.FEELERS] and list.has("stink") and isl.side_of(b.pos) >= 0: what = "stink"
+	match what:
 		"heat":
 			heat = 7.0
 			b.breath -= 0.2
@@ -845,6 +882,8 @@ func _special(b: Beast) -> void:
 		"stink":
 			b.breath -= 0.3
 			clouds.append({"p": b.pos, "t": 8.0})
+			for q in _pack:
+				if q.alive() and q.pos.distance_to(b.pos) < 3.0: q.hidden = maxf(q.hidden, 4.5)      # nobody sees them in it, and nothing wants to bite them
 			events.append([Ev.STINK, b.id, b.pos])
 		"shock":
 			b.breath -= 0.4
@@ -947,7 +986,7 @@ func _eat(b: Beast) -> bool:
 
 func _fill(b: Beast, x: float) -> void:
 	b.food = minf(b.food + x / b.kin.store, 1.0)
-	b.hp = minf(b.hp + 0.12, most_hp(b))
+	b.hp = minf(b.hp + 0.12, b.full)
 	if b.young(): b.age = minf(b.age + 0.05, 1.0)
 
 
@@ -1178,14 +1217,14 @@ func _far_aim(b: Beast) -> Beast:
 
 
 func _bite_wall(b: Beast) -> bool:
-	if isl.barrier != Kin.MOUTH: return false
+	if isl.barrier != Kin.MOUTH and not (isl.barrier == Kin.ARMS and b.kin.step(Kin.MOUTH) >= 2): return false
 	var k := _wall_near(0.95)
 	if k < 0 or crossed and wall_hp[k] <= 0.0: return false
 	b.cool = 0.38
 	if b.kin.step(Kin.MOUTH) >= 2:
-		wall_hp[k] -= 0.34 if b.kin.step(Kin.MOUTH) == 2 else 0.5
+		wall_hp[k] -= (0.34 if b.kin.step(Kin.MOUTH) == 2 else 0.5) * (1.0 if isl.barrier == Kin.MOUTH else 0.2)
 		events.append([Ev.CHEW, wall_at[k], k])
-		b.food = minf(b.food + 0.02, 1.0)
+		b.food = clampf(b.food + (0.02 if isl.barrier == Kin.MOUTH else -0.015), 0.05, 1.0)      # thorns are food, stones are work
 		if wall_hp[k] <= 0.02:
 			wall_hp[k] = 0.0
 			events.append([Ev.GAP, wall_at[k], k])
@@ -1201,7 +1240,7 @@ func _fail(b: Beast, line: String) -> void:
 	if isl.barrier < 0 or crossed: return
 	fails += 1
 	events.append([Ev.FAILED, b.pos, line])
-	if missing != isl.barrier and b.kin.step(isl.barrier) < 2:
+	if missing != isl.barrier and b.kin.passes(isl.barrier) == 0:
 		missing = isl.barrier
 		events.append([Ev.MISSING, isl.barrier])
 
@@ -1336,7 +1375,7 @@ func _follow_think(b: Beast) -> void:
 					b.t = 0.0
 				else: b.want = (meats[i].p - b.pos).normalized() * b.kin.speed
 				return
-	if depth(b.pos) > 0.3 and b.kin.step(Kin.FINS) < 2 and depth(leader.pos) < 0.1:
+	if depth(b.pos) > 0.3 and not _wades(b.kin) and depth(leader.pos) < 0.1:
 		b.want = (leader.pos - b.pos).normalized() * b.kin.run
 		b.sink = minf(b.sink, 0.6)
 		return
@@ -1404,7 +1443,7 @@ func _follow_think(b: Beast) -> void:
 	# what it cannot do it will not do
 	if v > 0.0 and not b.up:
 		var ahead := b.pos + dir.normalized() * 0.55
-		if depth(ahead) > 0.35 and b.kin.step(Kin.FINS) < 2 and depth(b.pos) <= 0.35: dir = Vector2.ZERO
+		if depth(ahead) > 0.35 and not _wades(b.kin) and depth(b.pos) <= 0.35: dir = Vector2.ZERO
 	if (isl.barrier == Kin.FEELERS or isl.barrier == Kin.EYES) and in_band(b.pos) and (b.kin.step(isl.barrier) >= 2 or echo > 0.0 or b.kin.knows(Kin.HOLES) or not known.is_empty()):
 		for i in _pit_rows[clampi(int(b.pos.y + Island.HZ), 0, Island.NZ - 1)]:
 			if b.kin.step(isl.barrier) < 2 and echo <= 0.0 and not known.has(i) and not b.kin.knows(Kin.HOLES): continue
@@ -1573,7 +1612,7 @@ func _hunt_think(b: Beast) -> void:
 				b.mind_t = 4.0 + dark * 2.0
 		Mind.RUSH:
 			var q := get_beast(b.prey)
-			if q == null or not q.alive() or q.do == Do.OLD or b.mind_t <= 0.0 or (q.swims and q.out > 1.6):
+			if q == null or not q.alive() or q.do == Do.OLD or b.mind_t <= 0.0 or (q.swims and q.out > 1.6) or (q.role == Role.PACK and sheltered(q.pos)):
 				b.mind = Mind.REST
 				b.mind_t = 10.0 if not gentle else 20.0
 				b.want = Vector2.ZERO
@@ -1621,13 +1660,16 @@ func _hunt_think(b: Beast) -> void:
 func _pick_prey(b: Beast) -> Beast:
 	var best: Beast = null
 	var bs := 1e9
+	var warm := false
+	for n in nests: warm = warm or int(n.kind) == Site.WARM
 	for list: Array[Beast] in [_pack, _grazers]:
 		for q in list:
-			if not q.alive() or q.swims or not _see(b, q) or in_band(q.pos) or isl.side_of(q.pos) != isl.side_of(b.pos): continue
+			if not q.alive() or q.swims or (list == _pack and sheltered(q.pos)) or not _see(b, q) or in_band(q.pos) or isl.side_of(q.pos) != isl.side_of(b.pos): continue
 			var near := 0
 			for m in list:
 				if m != q and absf(m.pos.x - q.pos.x) < 1.5 and absf(m.pos.y - q.pos.y) < 1.5: near += 1
 			var s := b.pos.distance_to(q.pos) + 0.5 * near - (3.0 if q.young() else 0.0) - (most_hp(q) - q.hp) * 2.0 + (0.8 if q.role == Role.PACK and gentle else 0.0)
+			if warm and list == _pack: s -= 2.0
 			if s < bs:
 				bs = s
 				best = q
@@ -1739,7 +1781,7 @@ func _steer(b: Beast, want: Vector2) -> void:
 		b.vel = b.vel.lerp(want, 1.0 - exp(-1.6 * DT)) if want.length() > 0.1 else b.vel
 	else:
 		var hold := 11.0
-		if isl.barrier == Kin.TAIL and in_band(b.pos) and b.kin.step(Kin.TAIL) < 2: hold = 0.9 if b.kin.step(Kin.TAIL) == 0 else 1.2
+		if isl.barrier == Kin.TAIL and in_band(b.pos) and not _steady(b.kin): hold = 0.9 if b.kin.step(Kin.TAIL) == 0 else 1.2
 		var turn := b.kin.turn
 		b.brisk = false
 		if b.swims:
@@ -1783,7 +1825,7 @@ func _body(b: Beast) -> void:
 					b.mind_t = 3.0
 					b.goal = b.pos + (b.pos - (q.p as Vector2)).normalized() * 6.0
 					b.want = (b.goal - b.pos).normalized() * b.kin.run
-	b.size = 1.0 if b.age >= 1.0 else lerpf(0.45, 1.0, smoothstep(0.0, 1.0, b.age))
+	b.size = b.big if b.age >= 1.0 else lerpf(0.45, 1.0, smoothstep(0.0, 1.0, b.age)) * b.big
 	var moving := b.vel.length()
 	var n := isl.node_at(b.pos.x, b.pos.y)
 	# the sea: how far out, how deep, on its feet or not
@@ -1823,7 +1865,7 @@ func _body(b: Beast) -> void:
 	if b.role == Role.PACK and b.do != Do.OLD:
 		b.food -= DT * b.kin.hunger * (0.5 if b.young() else 1.0) * (0.7 if gentle else 1.0) * 0.45 * (1.15 if season() == 4 and not b.kin.furry() else 1.0)
 		if b.young():
-			b.age = minf(b.age + DT / 85.0, 1.0)
+			b.age = minf(b.age + DT / 85.0 * b.quick, 1.0)
 		if not b.grown and b.age >= 1.0:
 			b.grown = true
 			events.append([Ev.GREW, b.id])
@@ -1856,7 +1898,7 @@ func _body(b: Beast) -> void:
 		var up := g.dot(b.vel.normalized()) if moving > 0.05 else 0.0
 		var climb := b.kin.climb
 		# wet clay is slippery
-		if wet > 0.3 and not in_band(b.pos) and g.length_squared() > 0.0625 and b.kin.step(Kin.TAIL) < 2 and not b.kin.has(Kin.LEGS, true):
+		if wet > 0.3 and not in_band(b.pos) and g.length_squared() > 0.0625 and not _steady(b.kin):
 			b.vel -= g * 3.0 * wet * DT
 			climb *= 0.9
 		if up > climb and not (isl.barrier == Kin.WINGS and absf(b.pos.x - isl.band_x(b.pos.y)) < 3.0):   # the lip of the crack is no wall
@@ -1869,8 +1911,9 @@ func _body(b: Beast) -> void:
 					b.burn = 0.0
 					_throw_back(b, -gn * 1.8, 0.8)
 					_fail(b, "Too steep.")
+		elif up > 0.9 and b.kin.step(Kin.LEGS) < 2 and b.role == Role.PACK: b.vel *= 1.0 - 9.0 * DT          # hand over hand
 		elif up > 0.3: b.vel *= 1.0 - minf((up - 0.3) * 1.1, 1.8) * DT * 2.0
-		if isl.barrier == Kin.TAIL and in_band(b.pos) and b.kin.step(Kin.TAIL) < 2:
+		if isl.barrier == Kin.TAIL and in_band(b.pos) and not _steady(b.kin):
 			b.vel -= g * (7.0 if b.kin.step(Kin.TAIL) == 0 else 6.0) * DT
 			if b == leader and g.length_squared() > 0.09 and b.vel.dot(g.normalized()) < 0.5:
 				b.burn += DT
@@ -1882,9 +1925,9 @@ func _body(b: Beast) -> void:
 	if deep > 0.12 and not b.up:
 		var f := b.kin.step(Kin.FINS)
 		if Odd.has(b.kin.odd, Odd.HOLLOW): f = maxi(f, 1)
-		var drag: float = [2.6, 1.6, 0.3, 0.0][f]
+		var drag: float = [2.6, 1.6, 0.3, 0.0][f] if f >= 2 or b.kin.step(Kin.LEGS) < 2 else 3.6      # on long legs: it stands, and gets on slowly
 		b.vel *= 1.0 - minf(drag * deep * 1.6 * DT, 0.9)
-		if f < 2 and deep > 0.4:
+		if f < 2 and deep > 0.4 and b.kin.step(Kin.LEGS) < 2:
 			b.sink += DT * (0.45 if f == 0 else 0.32) * (0.8 if gentle else 1.0)
 			b.vel *= 1.0 - b.sink * DT * 3.0
 			if b.sink >= 0.55 and b == leader and isl.barrier == Kin.FINS and missing != Kin.FINS: _fail(b, "It is deeper than it looks.")
@@ -1957,6 +2000,7 @@ func _wind(b: Beast, n: int) -> float:
 	if isl.barrier == Kin.SPIKES and in_band(b.pos): k = maxf(k, 0.82 + 0.18 * sin(time * 2.1 + b.pos.y))
 	if k < 0.05 or blow < 0.05: return 0.0
 	if isl.lee[n] > b.kin.tall * (0.5 if b.crouch > 0.5 else 1.0): blow *= 0.25
+	if b.crouch > 0.5 and b.kin.step(Kin.SHELL) >= 2: return 0.0            # under the shell it goes over them
 	return maxf(k * blow * 1.05 - b.kin.grip - 0.42 * b.crouch - (0.25 if Odd.has(b.kin.odd, Odd.STICKY) else 0.0), 0.0)
 
 
@@ -2001,6 +2045,11 @@ func _walls(b: Beast, to: Vector2) -> Vector2:
 			var d := to - wall_at[i]
 			if absf(d.x) > 0.8 or absf(d.y) > 0.8: continue
 			var m := 0.47 + r
+			if isl.barrier == Kin.MOUTH and b.kin.step(Kin.SHELL) >= 2:       # straight through, but the thorns hold on to it
+				if d.length() < m:
+					to = b.pos + (to - b.pos) * 0.28
+					if b == leader and _tick % 26 == 0: events.append([Ev.CHEW, wall_at[i], i])
+				continue
 			if d.length() < m and b.air < 0.75:
 				to = wall_at[i] + d.normalized() * m
 				if b == leader and b.vel.length() > 0.6:
@@ -2046,7 +2095,7 @@ func _walls(b: Beast, to: Vector2) -> Vector2:
 				to = b.pos
 				b.vel = Vector2.ZERO
 	# nor into water it would drown in
-	if b != leader and not b.up and b.out < -0.2 and isl.bog[isl.node_at(to.x, to.y)] > 0.35 and isl.bog[isl.node_at(b.pos.x, b.pos.y)] <= 0.35 and b.kin.step(Kin.FINS) < 2 and not Odd.has(b.kin.odd, Odd.HOLLOW):
+	if b != leader and not b.up and b.out < -0.2 and isl.bog[isl.node_at(to.x, to.y)] > 0.35 and isl.bog[isl.node_at(b.pos.x, b.pos.y)] <= 0.35 and not _wades(b.kin) and not Odd.has(b.kin.odd, Odd.HOLLOW):
 		to = b.pos
 		b.vel = Vector2.ZERO
 	# nobody walks into the watcher: one slides round it
@@ -2074,7 +2123,7 @@ func _hazards(b: Beast, _n: int) -> void:
 					if b.hp <= 0.0: _die(b, "fell")
 				else: _die(b, "fell")
 				return
-		elif dd < 0.42 and b.cool <= 0.0:
+		elif dd < 0.42 and b.cool <= 0.0 and b.hidden <= 0.0:
 			events.append([Ev.SNAP, i, isl.pits[i]])
 			known[i] = true
 			b.cool = 1.2
@@ -2253,7 +2302,7 @@ func _bird() -> void:
 				bird.state = 3
 				bird.t = 0.0
 				for m in pack():
-					if m.pos.distance_to(bird.p) > 0.62 or m.hidden > 0.0 or m.air > 1.2: continue
+					if m.pos.distance_to(bird.p) > 0.62 or m.hidden > 0.0 or m.air > 1.2 or sheltered(m.pos): continue
 					if m.kin.step(Kin.SPIKES) >= 2:
 						events.append([Ev.TOOK, m.id, false])
 						_harm(m, 0.2, null, "bird")
@@ -2299,9 +2348,9 @@ func _stare() -> void:
 			b.hurt = maxf(b.hurt, 0.5)
 			b.fear = 1.0
 			if b == leader and fmod(time, 0.5) < DT: events.append([Ev.BURN, b.id])
-			if b.role == Role.PACK and missing != Kin.SHELL and b.kin.step(Kin.SHELL) < 2 and b.hp < 0.55 * b.full: _fail(b, "It does not like being looked at.")
+			if b.role == Role.PACK and missing != Kin.SHELL and b.kin.passes(Kin.SHELL) == 0 and b.hp < 0.55 * b.full: _fail(b, "It does not like being looked at.")
 			if b.hp <= 0.0:
-				if leader.kin.step(Kin.SHELL) < 2: _fail(b, "It does not like being looked at.")
+				if leader.kin.passes(Kin.SHELL) == 0: _fail(b, "It does not like being looked at.")
 				_die(b, "stare")
 
 
@@ -2352,6 +2401,10 @@ func _eggs() -> void:
 		b.grown = false
 		b.food = 0.6
 		b.rank = pack().size() - 1
+		b.big = eggs[i].big
+		b.full *= float(eggs[i].tough)
+		b.hp = b.full
+		b.quick = eggs[i].quick
 		b.trail = maxi(trail.size() - 1, 0)
 		events.append([Ev.BORN, b.id])
 		eggs.remove_at(i)
@@ -2364,6 +2417,7 @@ func _love() -> void:
 		if b.alive() and b.food > 0.55 and b.fear < 0.3: fed += 1
 	var rate := HEART_RATE * (clampi(fed, 2, 6) if fed > 0 else 0) * (1.35 if gentle else 1.0)
 	if leader and leader.kin.has(Kin.FEELERS, false): rate *= 1.6
+	for n in nests: if int(n.kind) == Site.BERRIES: rate *= 1.5
 	if dark > 0.5: rate *= 0.6
 	var was := int(hearts)
 	hearts = minf(hearts + rate * DT * 6.0, 30.0)
@@ -2373,14 +2427,17 @@ func _love() -> void:
 
 
 ## The next generation: eggs of a new kin at this nest. The old ones stay as they are.
-func breed(k: Kin, count: int) -> void:
+## `how`: STRONG or MANY, or [] for young like everybody.
+func breed(k: Kin, count: int, how: Array = []) -> void:
 	hearts -= price_brood()
 	kins.append(k)
 	var i := maxi(near_nest(), 0)
 	home_nest = i
 	var c: Vector2 = nests[i].p
+	var quick: float = (how[3] if not how.is_empty() else 1.0) * (1.9 if int(nests[i].kind) == Site.WARM else 1.0)
 	for n in count:
-		eggs.append({"p": c + Vector2.from_angle(n * 2.1 + 0.4) * 0.30, "t": 3.0 + 0.7 * n, "kin": k})
+		eggs.append({"p": c + Vector2.from_angle(n * (2.1 if count < 4 else TAU / count) + 0.4) * (0.30 if count < 4 else 0.36), "t": 3.0 + 0.7 * n, "kin": k,
+			"big": how[1] if not how.is_empty() else 1.0, "tough": how[2] if not how.is_empty() else 1.0, "quick": quick})
 	events.append([Ev.EGGS, c, count])
 	events.append([Ev.BRED])
 

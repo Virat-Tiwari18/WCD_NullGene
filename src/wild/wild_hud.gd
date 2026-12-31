@@ -20,7 +20,16 @@ const IMPORTANT := 2
 const NORMAL := 1
 const IDLE := 0
 
+## What the world shows by itself, or a picture says: no sentence for it.
+const SILENT := ["nest", "eggs", "born", "grew", "gap", "find", "first_berry", "first_nut", "first_meat", "first_mussel", "first_heart", "first_hunter", "first_swim", "first_home", "first_snap", "first_jump",
+	"first_wade", "old", "at_nest", "day", "rain"]
+## The key that takes you across once you have the part, [by barrier] for the part of that name and for the other one. "" is just walking.
+const ACROSS := {"keys": [["", "[Click]", "", "[E]", "", "", "", "[Space]", "", ""], ["[Q]", "", "", "[Click]", "", "[F]", "", "[Space]", "[C]", "[F]"]],
+	"pad": [["", "[X]", "", "[B]", "", "", "", "[A]", "", ""], ["[LB]", "", "", "[X]", "", "[Y]", "", "[A]", "[RB]", "[Y]"]]}
+
 var less_motion := false
+var icons := ShaperIcons.new()                # the little pictures of the parts, for thoughts
+var heir: WildSim.Beast                       # a grown young one that you could become
 var sim: WildSim
 var camera: Camera3D
 var view: WildView
@@ -90,6 +99,39 @@ func setup(p_sim: WildSim, p_camera: Camera3D, p_view: WildView, p_input: WildIn
 	_dangers.clear()
 	_was_at = Vector2.INF
 	_hearts_was = int(sim.hearts)
+	if DisplayServer.get_name() != "headless" and icons.pictures.is_empty():
+		var looks := sim.kins[sim.kins.size() - 1].looks
+		icons.render(self, FleshBody.vivid(looks.base), FleshBody.vivid(looks.second))
+
+
+# ---- what somebody has in mind: a bubble with pictures
+
+var _mind: Array[int] = []                    # families of parts
+var _mind_t := 0.0
+var _mind_a := 0.0
+var _fails := 0
+var _me_t := 0.0                              # seconds the mark over your own animal is still there
+var _refused := 0.0                           # the hearts under the prompt shake: not enough of them
+var _pic := ""                                # the prompt that is a picture: "nest", "breed"
+var _pic_a := 0.0
+var _pic_was := ""
+
+
+## A thought over your animal: these parts would help.
+func think(families: Array[int], seconds := 5.0) -> void:
+	if families.is_empty(): return
+	_mind = families
+	_mind_t = maxf(_mind_t, seconds)
+
+
+## This one is you.
+func me(seconds: float) -> void: _me_t = seconds
+
+
+func _lacks() -> Array[int]:
+	var k := sim.kins[sim.kins.size() - 1]
+	if sim.isl.barrier < 0 or k.passes(sim.isl.barrier) > 0: return []
+	return k.answers(sim.isl.barrier)
 
 
 # --------------------------------------------------------------------- saying things
@@ -135,8 +177,8 @@ func hide_all(on: bool) -> void:
 
 ## E at the nest without the hearts for it.
 func short_of(price: float) -> void:
-	var need := int(ceilf(price))
-	_say_key("short_hearts", IMPORTANT, {"need": WildWords.number(need), "have": WildWords.number(int(sim.hearts))})
+	_refused = 0.7
+	if _pic_was == "": _say_key("short_hearts", IMPORTANT, {"need": WildWords.number(int(ceilf(price))), "have": WildWords.number(int(sim.hearts))})
 
 
 ## A rival has grown something in answer to you.
@@ -147,7 +189,7 @@ func answered(family: int, hunts: bool) -> void:
 func _say_key(key: String, priority := NORMAL, vars := {}, gap := 0.0) -> void:
 	if gap > 0.0 and _clock - float(_last_said.get(key, -1e9)) < gap: return
 	if lesson and not (key.begins_with("died:") or key.begins_with("leader:") or key.begins_with("blocked:") or key in ["short_hearts", "at_nest"]): return
-	if guided and priority == IDLE: return
+	if guided and priority == IDLE or key in SILENT: return
 	_last_said[key] = _clock
 	say(words.line(key, vars), (3.5 if priority < BIG else 4.5) * (1.4 if guided else 1.0), priority)
 
@@ -180,9 +222,13 @@ func take(events: Array) -> void:
 			WildSim.Ev.GREW:
 				_say_key("grew", NORMAL, {}, 30.0)
 			WildSim.Ev.MISSING:
-				_say_key("missing:" + Kin.FAMILIES[e[1]], BIG)
+				think(_lacks(), 7.0)
 			WildSim.Ev.FAILED:
-				if sim.isl.barrier >= 0: _say_key("failed:" + Kin.FAMILIES[sim.isl.barrier], IMPORTANT, {}, 6.0)
+				think(_lacks())
+				if _clock - float(_last_said.get("fail", -9.0)) > 4.0 and not _lacks().is_empty():
+					_last_said["fail"] = _clock
+					_fails += 1
+					if _fails % 4 == 0: say(words.line("stuck", {"x": WildWords.either(sim.kins[sim.kins.size() - 1], sim.isl.barrier)}), 6.0, BIG)      # pictures did not do it
 			WildSim.Ev.ATE:
 				if sim.leader and int(e[1]) == sim.leader.id:
 					_taught["eat"] = true
@@ -215,6 +261,9 @@ func take(events: Array) -> void:
 			WildSim.Ev.BLOCKED:
 				var why: String = e[1]
 				if why == "hearts": short_of(sim.price_brood() if sim.near_nest() >= 0 else sim.price_nest())
+				elif why in ["high", "nut", "shell"]:
+					var part: Array[int] = [Kin.ARMS if why == "high" else Kin.MOUTH]
+					if part[0] != sim.kins[sim.kins.size() - 1].null_gene: think(part, 3.0)
 				else: _say_key("blocked:" + why, IMPORTANT, {}, 4.0)
 			WildSim.Ev.NIGHT:
 				if sim.time > 2.0: _say_key("night" if e[1] else "day")
@@ -296,6 +345,10 @@ func step(dt: float) -> void:
 				var q: Dictionary = _waiting.pop_front()
 				if _clock - float(q.asked) < 9.0 or int(q.pri) >= IMPORTANT: _now = q      # old small talk is dropped
 	_step_hint(dt)
+	_mind_t = maxf(_mind_t - dt, 0.0)
+	_mind_a = move_toward(_mind_a, 1.0 if _mind_t > 0.0 and not quiet else 0.0, dt * 5.0)
+	_me_t = maxf(_me_t - dt, 0.0)
+	_refused = maxf(_refused - dt, 0.0)
 
 	var l := sim.leader
 	var alive := l != null and l.alive()
@@ -385,9 +438,8 @@ func _step_hint(dt: float) -> void:
 		var here := 0
 		for b in all: if b.pos.distance_to(sim.isl.goal) < 1.9: here += 1
 		if here < mini(3, all.size()):
-			_hint = WildWords.HINTS["gather"][device]
+			_hint = ""                                 # the bubble over you says so, see _paint_bubbles
 			_hint_dim = false
-			_say_key("at_nest", IMPORTANT, {}, 25.0)
 	# what the hand can do here comes first. The young one that waits, then a lesson, go where nothing is offered or the offer cannot be paid for
 	if _forced != "" and (_hint == "" or _hint_dim):
 		_hint = _forced
@@ -400,6 +452,14 @@ func _step_hint(dt: float) -> void:
 			_hint = WildWords.HINTS[what][device]
 			_hint_dim = false
 	if quiet: _hint = ""
+	_pic = ""
+	for what: String in ["nest", "breed"]:
+		if _hint != "" and _hint == WildWords.prompt(what, device, int(sim.price_nest() if what == "nest" else sim.price_brood())): _pic = what
+	if _pic != "":
+		_pic_was = _pic
+		_hint = ""
+	_pic_a = move_toward(_pic_a, 1.0 if _pic != "" else 0.0, dt * 5.0)
+	if _pic_a <= 0.0: _pic_was = ""
 	if _hint != "": _hint_shown = _hint
 	_hint_a = move_toward(_hint_a, 1.0 if _hint != "" else 0.0, dt * 4.0)
 
@@ -431,6 +491,9 @@ func _paint() -> void:
 	_paint_heart(k)
 	_paint_pack(k)
 	_paint_specials(size, k)
+	_paint_sites(k)
+	_paint_bubbles(k)
+	_paint_offer(size, k)
 	if _hint_a > 0.01:
 		Ink.keyed(_page, _font_line, Ink.caps(_hint_shown), Vector2(size.x * 0.5, size.y - 40.0 * k), roundi(HINT_SIZE * k), Ink.SOFT if _hint_dim else INK, _hint_a)
 	if not _now.is_empty():
@@ -438,6 +501,122 @@ func _paint() -> void:
 		var lift := 0.0 if less_motion else (1.0 - minf(float(_now.t) / 0.25, 1.0)) * 5.0 * k
 		var big: bool = _now.has("big")
 		Ink.write(_page, _font_line, str(_now.text), Vector2(size.x * 0.5, size.y - (118.0 if big else 94.0) * k + lift), roundi((32 if big else LINE_SIZE) * k), INK, a, 0.5)
+
+
+# where a thing of the world is on the screen, or INF when it cannot be seen
+func _on_screen(at: Vector3) -> Vector2:
+	if camera == null or camera.is_position_behind(at): return Vector2.INF
+	var p := camera.unproject_position(at)
+	return p if p.is_finite() and Rect2(Vector2.ZERO, _page.size).has_point(p) else Vector2.INF
+
+
+func _clay() -> Color: return FleshBody.vivid(sim.kins[sim.kins.size() - 1].looks.base)
+
+
+## Over every place for a nest that is not far: what it is good for.
+func _paint_sites(k: float) -> void:
+	if sim.leader == null or quiet: return
+	for i in sim.isl.sites.size():
+		var p := sim.isl.sites[i]
+		var built := false
+		for n in sim.nests: built = built or int(n.site) == i
+		var far := sim.leader.pos.distance_to(p)
+		var a := 1.0 - smoothstep(4.0, 5.5, far) if built else 1.0 - smoothstep(9.0, 11.0, far)
+		if a <= 0.01: continue
+		var foot := _on_screen(Vector3(p.x, view.ground_at(p) + 0.75, p.y))
+		if not foot.is_finite() or foot.y - 100.0 * k < roof * k: continue
+		var grown := lerpf(0.78, 1.0, 1.0 - smoothstep(2.0, 9.0, far))
+		var mid := Signs.bubble(_page, foot, 78.0 * k * grown, 78.0 * k * grown, k * grown, a, false)
+		Signs.site(_page, mid, 27.0 * k * grown, sim.site_kind[i], _clay(), 0.0 if less_motion else _clock, a)
+
+
+## Over your animal: the part it misses, or the key that takes it across. Over a grown young one: the key to become it.
+func _paint_bubbles(k: float) -> void:
+	var l := sim.leader
+	if l == null or not l.alive() or quiet: return
+	var body: FleshBody = view.leader_body()
+	var top := _place(l) + Vector3.UP * ((body.flesh.box.end.y * body.size if body and body.flesh else l.kin.tall) + 0.12)
+	var foot := _on_screen(top)
+	if foot.is_finite():
+		foot.y = maxf(foot.y, (roof + 170.0) * k)
+		var device := input.device if input else "keys"
+		var key := _key_across(device)
+		if _mind_a > 0.01 and icons.pictures.size() == Kin.COUNT:
+			var n := _mind.size()
+			var mid := Signs.bubble(_page, foot, (30.0 + 92.0 * n) * k, 104.0 * k, k, _mind_a, true)
+			for i in n:
+				var at := mid + Vector2((i - (n - 1) * 0.5) * 92.0 * k, 0.0)
+				_page.draw_texture_rect(icons.pictures[_mind[i]], Rect2(at - Vector2(44.0, 44.0) * k, Vector2(88.0, 88.0) * k), false, Color(1, 1, 1, _mind_a))
+				if i > 0: _page.draw_line(at + Vector2(-52.0, 26.0) * k, at + Vector2(-40.0, -26.0) * k, Color(Ink.SOFT, _mind_a), 3.0 * k, true)       # this one or that one
+		elif key != "":
+			var px := roundi(30 * k)
+			var wide: float = 0.0
+			for b: Array in Ink._bits(key): wide += _font_line.get_string_size(b[0], HORIZONTAL_ALIGNMENT_LEFT, -1, px).x + px * 0.72
+			var pack := _short_at_goal()
+			var mid := Signs.bubble(_page, foot, wide + (34.0 + (84.0 if pack else 0.0)) * k, 66.0 * k, k, 1.0, false)
+			Ink.keyed(_page, _font_line, key, mid + Vector2(-42.0 * k if pack else 0.0, 11.0 * k), px, INK, 1.0, 0.5, false)
+			if pack:
+				for q: Vector2 in [Vector2(-0.68, 0.25), Vector2(0.68, 0.25), Vector2(0.0, -0.15)]: Signs.face(_page, mid + (Vector2(wide * 0.5 / k + 2.0, 0.0) + q * 27.0) * k, 14.0 * k, _clay())
+		elif _me_t > 0.0:
+			var at := foot - Vector2(0.0, (24.0 + (0.0 if less_motion else absf(sin(_clock * 4.5)) * 12.0)) * k)
+			var a := minf(_me_t * 2.0, 1.0)
+			_page.draw_circle(at, 27.0 * k, Color(PAPER, a), true, -1.0, true)
+			_page.draw_circle(at, 23.0 * k, Color(INK, a), true, -1.0, true)
+			_page.draw_polyline(PackedVector2Array([at + Vector2(-10.0, -5.0) * k, at + Vector2(0.0, 7.0) * k, at + Vector2(10.0, -5.0) * k]), Color(PAPER, a), 5.0 * k, true)
+	if heir and heir.alive() and heir != l:
+		var young: FleshBody = view.body_of(heir.id)
+		var p := _on_screen(_place(heir) + Vector3.UP * ((young.flesh.box.end.y * young.size if young and young.flesh else heir.kin.tall) + 0.10))
+		if p.is_finite():
+			p.y = maxf(p.y, (roof + 80.0) * k)
+			var hop := 0.0 if less_motion else absf(sin(_clock * 4.5)) * 8.0 * k
+			var mid := Signs.bubble(_page, p - Vector2(0.0, hop), 92.0 * k, 60.0 * k, k, 1.0, false)
+			Ink.keyed(_page, _font_line, "[Tab]" if input == null or input.device == "keys" else "[Back]", mid + Vector2(0.0, 9.0 * k), roundi(26 * k), INK, 1.0, 0.5, false)
+
+
+## At the far nest, and not enough of them there.
+func _short_at_goal() -> bool:
+	if sim.over != "" or sim.leader.pos.distance_to(sim.isl.goal) >= 2.4: return false
+	var all := sim.pack()
+	var here := 0
+	for b in all: if b.pos.distance_to(sim.isl.goal) < 1.9: here += 1
+	return here < mini(3, all.size())
+
+
+## The key that is needed right here to get across, once you have the part. "" when walking does it.
+func _key_across(device: String) -> String:
+	var l := sim.leader
+	if _short_at_goal(): return "[Q]" if device == "keys" else "[LB]"
+	var bar := sim.isl.barrier
+	if bar < 0 or sim.crossed or sim.at_sea(l.pos): return ""
+	var how := l.kin.passes(bar)
+	var u := l.pos.x - sim.isl.band_x(l.pos.y)
+	if how == 0 or u < -Island.BAND_HALF[bar] - 2.6 or u > Island.BAND_HALF[bar]: return ""
+	if bar == Kin.EYES and sim.echo > 1.0 or bar in [Kin.SHELL, Kin.FEELERS] and l.hidden > 1.2: return ""
+	if bar == Kin.SPIKES and l.crouch > 0.5 or bar == Kin.ARMS and l.stone >= 0: return ""
+	if bar in [Kin.MOUTH, Kin.ARMS] and sim._wall_near(1.4) < 0: return ""
+	return ACROSS[device][how - 1][bar]
+
+
+## At a nest, or where one could be: the key, what it makes, and the hearts it takes.
+func _paint_offer(size: Vector2, k: float) -> void:
+	if _pic_a <= 0.01 or _pic_was == "": return
+	var price := int(sim.price_nest() if _pic_was == "nest" else sim.price_brood())
+	var key := "[E]" if input == null or input.device == "keys" else "[B]"
+	var kind := -1
+	if _pic_was == "nest" and sim.near_site() >= 0: kind = sim.site_kind[sim.near_site()]
+	var wide := (232.0 + 44.0 * price) * k
+	var shake := 0.0 if less_motion else sin(_refused * 40.0) * 9.0 * _refused * k
+	var r := Rect2(size.x * 0.5 - wide * 0.5, size.y - 116.0 * k, wide, 88.0 * k)
+	Ink.plate(_page, r, _pic_a, PAPER, 34.0 * k)
+	var y := r.get_center().y
+	Ink.keyed(_page, _font_line, key, Vector2(r.position.x + 28.0 * k, y + 12.0 * k), roundi(34 * k), INK if sim.hearts >= price else Ink.SOFT, _pic_a, 0.0, false)
+	var at := Vector2(r.position.x + 136.0 * k, y)
+	if _pic_was == "nest":
+		Signs.nest(_page, at + Vector2(0.0, 8.0) * k, 34.0 * k, _pic_a)
+		if kind >= 0: Signs.site(_page, at + Vector2(0.0, -6.0) * k, 17.0 * k, kind, _clay(), 0.0, _pic_a)
+	else:
+		for i in 3: Signs.egg(_page, at + Vector2((i - 1) * 25.0, 5.0 if i != 1 else -6.0) * k, 21.0 * k, _clay(), _pic_a)
+	for i in price: Signs.heart(_page, Vector2(r.position.x + (216.0 + 44.0 * i) * k + shake, y), 17.0 * k, clampf(sim.hearts - i, 0.0, 1.0), _pic_a)
 
 
 ## Where the far nest is: a small dashed egg over it, or at the edge of the screen when it is out of the picture. The only dashed thing besides the drawing on the egg itself.

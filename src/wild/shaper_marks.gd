@@ -36,10 +36,10 @@ func slot_rect(f: int) -> Rect2:
 	return Rect2(span().x * 0.5 - w * Kin.COUNT * 0.5 + w * f, span().y - 184.0 * s, w, w)
 
 
-func eggs_rect() -> Rect2:
+## The two nests of eggs at the right: 0 two strong ones, 1 five small ones.
+func eggs_rect(which := 0) -> Rect2:
 	var s := unit()
-	var w := names.get_string_size("Lay eggs", HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(30 * s)).x + 52.0 * s
-	return Rect2(span().x - 40.0 * s - w, span().y - 112.0 * s, w, 62.0 * s)
+	return Rect2(span().x - 236.0 * s, span().y - (218.0 - 100.0 * which) * s, 196.0 * s, 86.0 * s)
 
 
 func back_rect() -> Rect2:
@@ -98,18 +98,37 @@ func _draw() -> void:
 	var centre := span().x * 0.5
 	if shaper.line != "": Ink.write(self, lines, shaper.line, Vector2(centre, span().y - 52.0 * s), roundi(24 * s), INK, 1.0, 0.5)
 	if shaper.sub_line != "": Ink.write(self, lines, shaper.sub_line, Vector2(centre, span().y - 17.0 * s), roundi(20 * s), Ink.SOFT, 1.0, 0.5, false)
-	var eggs := eggs_rect()
-	var hot := shaper.over_eggs or shaper.focus == Kin.COUNT
-	Ink.plate(self, eggs, 1.0, Ink.WARM if hot else INK, 31.0 * s)
-	Ink.write(self, names, "Lay eggs", Vector2(eggs.get_center().x, eggs.position.y + 41.0 * s), roundi(30 * s), PAPER, 1.0, 0.5, false)
-	Ink.write(self, lines, shaper.key_hint(true), Vector2(eggs.get_center().x, eggs.end.y + 31.0 * s), roundi(20 * s), Ink.SOFT, 1.0, 0.5, false)
+	for k in 2: _draw_eggs(k, s)
 	var back := back_rect()
 	Ink.plate(self, back, 1.0, PAPER, 27.0 * s)
 	if shaper.fresh:
-		var need := shaper.missing >= 0 and shaper.chosen != shaper.missing and shaper.kin.step(shaper.missing) < 2
-		_arrow(slot_rect(shaper.missing).get_center() - Vector2(0, 96.0 * s) if need else Vector2(eggs.get_center().x, eggs.position.y - 34.0 * s), s)
+		if shaper.open_question():
+			for f in shaper.wanted(): _arrow(slot_rect(f).get_center() - Vector2(0, 96.0 * s), s)
+		else: _arrow(Vector2(eggs_rect().get_center().x, eggs_rect().position.y - 34.0 * s), s)
 	Ink.write(self, names, "Back", Vector2(back.get_center().x, back.position.y + 36.0 * s), roundi(26 * s), Ink.WARM if shaper.over_back else INK, 1.0, 0.5, false)
-	Ink.write(self, lines, shaper.key_hint(false), Vector2(back.get_center().x, back.end.y + 33.0 * s), roundi(20 * s), Ink.SOFT, 1.0, 0.5, false)
+	Ink.write(self, lines, shaper.key_hint(), Vector2(back.get_center().x, back.end.y + 33.0 * s), roundi(20 * s), Ink.SOFT, 1.0, 0.5, false)
+
+
+## A dark plate with the eggs themselves on it: two big ones, or five small ones.
+func _draw_eggs(which: int, s: float) -> void:
+	var r := eggs_rect(which)
+	var hot := shaper.over_eggs == which or shaper.focus == Kin.COUNT + which
+	var waits := shaper.open_question()
+	Ink.plate(self, r, 1.0, Ink.WARM if hot else INK, 34.0 * s)
+	var n := 2 if which == 0 else 5
+	var high := (27.0 if which == 0 else 16.0) * s
+	var gap := (56.0 if which == 0 else 30.0) * s
+	var mid := r.get_center() + Vector2(10.0 * s, 0.0)
+	for i in n:
+		var at := mid + Vector2((i - (n - 1) * 0.5) * gap, 0.0 if shaper.less_motion or not hot else sin(shaper.clock * 9.0 + i) * 2.0 * s)
+		var pts := PackedVector2Array()
+		for k in 28:
+			var a := TAU * k / 28.0
+			pts.append(at + Vector2(cos(a) * high * (0.76 + 0.10 * sin(a)), sin(a) * high))
+		draw_colored_polygon(pts, Color(PAPER, 0.55 if waits and not hot else 1.0))
+		draw_circle(at + Vector2(-high * 0.2, high * 0.15), high * 0.16, Color(shaper.kin.looks.base, 0.9), true, -1.0, true)
+		draw_circle(at + Vector2(high * 0.25, -high * 0.3), high * 0.12, Color(shaper.kin.looks.base, 0.9), true, -1.0, true)
+	if shaper.device == "keys": Ink.write(self, lines, str(which + 1), Vector2(r.position.x - 20.0 * s, r.get_center().y + 7.0 * s), roundi(20 * s), Ink.SOFT, 1.0, 0.5, false)
 
 
 ## The same arrow as on the island, over what to click next.
@@ -152,7 +171,7 @@ func _draw_slots(s: float) -> void:
 			var ring := PackedVector2Array()
 			for k in 32: ring.append(mid + Vector2.from_angle(TAU * k / 32.0) * w * 0.36)
 			_dashed_loop(ring, 1.8 * s, 6.0 * s, Color(INK, 0.6))
-		if f == shaper.missing and not no:
+		if f in shaper.wanted():
 			var breathe := 0.0 if shaper.less_motion else sin(t * 2.4) * 3.0
 			var ring := PackedVector2Array()
 			for k in 48: ring.append(mid + Vector2.from_angle(TAU * k / 48.0) * (47.0 + breathe) * s)
