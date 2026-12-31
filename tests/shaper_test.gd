@@ -170,7 +170,30 @@ func _fits() -> void:
 		var clear := true
 		for f in Kin.COUNT: clear = clear and not m.slot_rect(f).intersects(back)
 		check(clear and m.slot_rect(12).end.x < m.eggs_rect(0).position.x - 34.0 * m.unit(), "%s: the parts end at %.0f, the eggs begin at %.0f" % [str(size), m.slot_rect(12).end.x, m.eggs_rect(0).position.x])
+		var strong := m.eggs_rect(0)
+		var weak := m.eggs_rect(1)
+		var room := 16.0 * m.unit()
+		var fits := not strong.intersects(m.slot_rect(12)) and not weak.intersects(m.slot_rect(12)) and not strong.intersects(weak)
+		for i in 2:
+			fits = fits and ShaperMarks.WORDS_AT[i] * m.unit() + m.lines.get_string_size(ShaperMarks.EGG_WORDS[i], HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(26 * m.unit())).x <= strong.size.x - room * 0.4
+		check(fits and strong.end.x <= screen.size.x and weak.end.y <= screen.size.y, "%s: the egg buttons with their words cover nothing" % str(size))
 		screen.queue_free()
+
+
+## The words on the eggs are true: two strong ones cost one heart less, in easy mode too, and can be read on the dark plate.
+func _saving() -> void:
+	for gentle: bool in [false, true]:
+		var spent: Array[float] = []
+		for how: Array in [WildSim.STRONG, WildSim.MANY]:
+			var plan := RunPlan.make("eggs")
+			var kins: Array[Kin] = [plan.you]
+			var sim := WildSim.make(plan.island(0, Tuning.new()), plan.islands[0], kins, plan.hunter, plan.grazer, 4, 10.0)
+			sim.gentle = gentle
+			sim.nests = [{"p": sim.leader.pos, "site": 0, "kind": 0}]
+			sim.breed(plan.you.copy(), 2, how)
+			spent.append(10.0 - sim.hearts)
+		check(is_equal_approx(spent[1] - spent[0], 1.0), "easy mode %s: two strong ones save one heart (%.0f against %.0f)" % ["on" if gentle else "off", spent[0], spent[1]])
+	check(Ink.contrast(ShaperMarks.SAVES, Ink.INK) >= Ink.RATIO, "and the line about it can be read: %.1f" % Ink.contrast(ShaperMarks.SAVES, Ink.INK))
 
 
 func _initialize() -> void:
@@ -178,6 +201,7 @@ func _initialize() -> void:
 	await _fits()
 	_one_mark()
 	_first_card()
+	_saving()
 	var made := _make("shaper-a", 12)
 	var s: Shaper = made[0]
 	var parent: Kin = made[1]
