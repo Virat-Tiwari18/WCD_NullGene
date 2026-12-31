@@ -166,6 +166,7 @@ func ground(at: Vector2) -> float:
 	if _hf.is_empty():
 		return blank_at(at)
 	var real := _lerp_grid(_hf, at.x, at.y)
+	if isl and isl.barrier >= 0: return maxf(real, Island.BOG_Y) if is_bog(at) else real      # the leader's islands stand from the start; only the paint spreads
 	var s := _sample_reveal(at.x, at.y)
 	var ss := smoothstep(0.0, 1.0, s)
 	var h := lerpf(blank_at(at), real, ss + 0.12 * sin(PI * ss))

@@ -38,20 +38,11 @@ void vertex() {
 	rest_n = NORMAL;
 	shown = 1.0;
 	if (pop) {
+		// it stands there from the start, as blank clay, and takes its colours when the land is seen
 		vec3 o = (MODEL_MATRIX * vec4(slab ? VERTEX : vec3(0.0), 1.0)).xyz;
 		float s = textureLod(seen, (o.xz + (grid - 1.0) * 0.5 + 0.5) / grid, 0.0).r;
-		float ss = smoothstep(0.0, 1.0, s);
-		float lift = mix(blank_at(beyond(coast_r, o.xz)), o.y, ss + 0.12 * sin(PI * ss)) - o.y;
-		float k = 1.0;
-		if (slab) {
-			shown = s;
-		} else {
-			k = smoothstep(0.50, 0.95, s);
-			k = k * (1.0 + 0.30 * sin(k * PI));
-		}
-		vec3 w = (MODEL_MATRIX * vec4(VERTEX * k, 1.0)).xyz;
-		w.y += lift;
-		VERTEX = (inverse(MODEL_MATRIX) * vec4(w, 1.0)).xyz;
+		if (slab) shown = s;
+		else paint = mix(vec3(0.86, 0.79, 0.68), paint, smoothstep(0.35, 0.80, s));
 	}
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	planet(VERTEX, NORMAL, MODEL_MATRIX);

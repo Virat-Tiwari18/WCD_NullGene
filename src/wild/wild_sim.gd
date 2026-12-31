@@ -71,6 +71,9 @@ class Beast:
 	var leash := false                 # a hunter that only clears its home
 	var brisk := false                 # it wants to swim fast
 	var den := -1                      # the home a hunter has settled, an index in homes
+	var moved := Vector2.ZERO          # how fast it really gets on, softly: walls and shoves included. The feet walk to this
+	var was := Vector2.ZERO            # where it stood when this tick began
+	var rests := false                 # a follower that has found its place while the leader stands
 	var balk := 0.0                    # how long it has not got on; below 0 it is trying round the side
 	func alive() -> bool: return do != Do.DEAD
 	func young() -> bool: return age < 1.0
@@ -137,6 +140,9 @@ var _fish_since := 0.0               # seconds since the fish showed itself
 var _fish_round := 0.0               # where on its circle it is
 var _deep_t := 0.0                   # the leader has pushed outwards this long
 var _deep_quiet := 0.0
+var _flow := Vector2.ZERO              # how the leader gets on, softly
+var _heading := 0.0                    # and which way
+var _flow_of := -1
 var _home_food := PackedInt32Array() # per food spot: the home it lies in, or -1
 var _sea_cols: Array[PackedInt32Array] = []    # sea rocks that stand in the way, by x column
 var _rain_r := RandomNumberGenerator.new()     # its own stream, so the weather disturbs nothing else
@@ -544,6 +550,7 @@ func tick(w: Wish) -> void:
 	_rain()
 	_weather()
 	_larder()
+	for b in beasts: b.was = b.pos
 	_lead(w)
 	for b in beasts:
 		if b == leader or not b.alive(): continue
@@ -554,6 +561,7 @@ func tick(w: Wish) -> void:
 	if _tick % 2 == 0: _crowd()
 	for b in beasts:
 		if b.alive(): _body(b)
+	_way()
 	_fish()
 	_stare()
 	_carried()
@@ -1211,6 +1219,20 @@ func _trail_near(p: Vector2) -> int:
 	return best
 
 
+## What everybody has really moved this tick, and the way the leader goes, slow to turn: the bunch hangs on that and not on its nose.
+func _way() -> void:
+	for b in beasts:
+		var d := b.pos - b.was
+		b.moved = b.vel if d.length_squared() > 0.09 else b.moved.lerp(d / DT, 0.18)
+	if leader == null: return
+	if _flow_of != leader.id:
+		_flow_of = leader.id
+		_flow = leader.moved
+		_heading = leader.yaw
+	_flow = _flow.lerp(leader.moved, 0.10)
+	if _flow.length() > 0.25: _heading = lerp_angle(_heading, atan2(-_flow.x, -_flow.y), 1.0 - exp(-2.6 * DT))
+
+
 func _follow(b: Beast) -> void:
 	b.t += DT
 	b.cool = maxf(b.cool - DT, 0.0)
@@ -1330,40 +1352,41 @@ func _follow_think(b: Beast) -> void:
 	if young and anchor != leader and b.pos.distance_to(anchor.pos) < 6.0:
 		var back := Vector2(sin(anchor.yaw), cos(anchor.yaw))
 		var goal := _reachable(b, anchor.pos + back * (0.15 if b.fear > 0.5 else 0.5))
-		to = goal - b.pos
-		v = clampf(to.length() * 2.6, 0.0, b.kin.run)
-		if to.length() < 0.14: v = 0.0
+		to = _keep_up(b, goal, anchor.moved)
+		v = to.length()
 	# close and in the open: a loose bunch behind and beside the leader. Else: walk where the leader walked
 	elif gap < 3.2 and not in_band(b.pos) and not in_band(leader.pos) and depth(leader.pos) < 0.05 and not b.swims and not leader.swims:
 		b.trail = last
-		var a := leader.yaw + PI + ((b.rank % 2) * 2 - 1) * (0.35 + 0.28 * (b.rank % 5)) * (1.0 if b.rank > 0 else 0.0)
-		var goal := leader.pos + Vector2(-sin(a), -cos(a)) * (0.62 + 0.24 * (b.rank / 2))
-		if leader.vel.length() < 0.2: goal = leader.pos + (b.pos - leader.pos).normalized() * clampf(gap, 0.6 + 0.12 * b.rank, 1.0 + 0.16 * b.rank)
+		var a := _heading + PI + ((b.rank % 2) * 2 - 1) * (0.55 + 0.30 * (b.rank % 5)) * (1.0 if b.rank > 0 else 0.0)
+		var goal := leader.pos + Vector2(-sin(a), -cos(a)) * (0.76 + 0.26 * (b.rank / 2))
+		goal += Vector2(sin(time * 0.31 + b.id * 1.7), cos(time * 0.23 + b.id * 2.3)) * 0.10        # nobody keeps a place to the centimetre
+		if _flow.length() < 0.2: goal = leader.pos + (b.pos - leader.pos).normalized() * clampf(gap, 0.6 + 0.12 * b.rank, 1.0 + 0.16 * b.rank)
 		if young and b.fear > 0.5: goal = leader.pos + Vector2(sin(leader.yaw), cos(leader.yaw)) * 0.15
 		# at the far nest they all come in, however far back their place in the bunch is
 		if leader.pos.distance_to(isl.goal) < 1.5: goal = isl.goal + (b.pos - isl.goal).limit_length(1.2)
-		to = _reachable(b, goal) - b.pos
-		v = clampf(to.length() * 2.6, 0.0, b.kin.run)
-		if to.length() < 0.14: v = 0.0
+		to = _keep_up(b, _reachable(b, goal), _flow)
+		v = to.length()
 	else:
 		if gap > 4.5 and b.pos.distance_to(trail[b.trail]) > 2.4: b.trail = _trail_near(b.pos)
 		while b.trail < slot and b.pos.distance_to(_reachable(b, trail[b.trail])) < 0.34: b.trail += 1
 		if b.trail < slot and b.trail + 2 < trail.size() and b.pos.distance_to(_reachable(b, trail[b.trail + 2])) < 0.45: b.trail += 1
 		to = _reachable(b, trail[b.trail]) - b.pos
-		v = b.kin.run if gap > 2.6 else b.kin.speed
+		# as fast as the leader, and faster the further its place has gone ahead: no running up and standing still in turns
+		var behind := (slot - b.trail) * TRAIL + to.length()
+		v = clampf(_flow.length() + (behind - 0.25) * 1.8, 0.0, b.kin.run if behind > 0.7 else maxf(b.kin.speed, minf(_flow.length(), b.kin.run)))
 		if b.trail >= slot and to.length() < 0.25: v = 0.0
 		if trail_jump[b.trail] == 1 and not b.up and to.length() < 0.5 and b.breath > 0.1 and v > 0.0 and not canyon:
 			_hop(b)
 	if b.kin.step(Kin.WINGS) >= 2: b.glide = b.up and b.vy < 0.6
 	if b.fear > 0.5 and gap < 2.0: v = maxf(v, b.kin.speed)
-	if young: v *= 0.85
+	if young: v = minf(v, b.kin.run * 0.85)
 	if b.food < 0.12: v *= 0.72
 	var dir := to.normalized() * v
 	# something is in its way: round the side for a moment, this side and then the other
 	if b.balk < 0.0:
 		b.balk = minf(b.balk + DT * 3.0, 0.0)
 		dir = dir.rotated(1.5 if int(time / 5.0) % 2 == 0 else -1.5)
-	elif v > 0.0 and not b.up and b.vel.length_squared() < 0.09:
+	elif v > 0.6 and not b.up and b.moved.length_squared() < 0.03:
 		b.balk += DT * 3.0
 		if b.balk > 1.2: b.balk = -1.2
 	else: b.balk = 0.0
@@ -1377,6 +1400,22 @@ func _follow_think(b: Beast) -> void:
 			var away := b.pos - isl.pits[i]
 			if away.length() < 0.8: dir += away.normalized() * (0.8 - away.length()) * 4.0
 	b.want = dir
+
+
+## The way to a place that moves itself: go along with it, and make up what is missing. Who has arrived beside a leader that
+## stands still stays there until it is a good step off.
+func _keep_up(b: Beast, goal: Vector2, flow: Vector2) -> Vector2:
+	var off := goal - b.pos
+	if flow.length() < 0.2:
+		if b.rests and off.length() < 0.42: return Vector2.ZERO
+		b.rests = off.length() < 0.12
+		if b.rests: return Vector2.ZERO
+		return off.normalized() * clampf(off.length() * 2.2, 0.35, b.kin.run)
+	b.rests = false
+	var go := flow + off * 1.7
+	# a place that lies behind it: it only slows down, it does not turn round and walk back
+	if go.dot(flow) < 0.25 * flow.length_squared(): go = flow * 0.25 + (go - flow * (go.dot(flow) / flow.length_squared())) * 0.6
+	return go.limit_length(b.kin.run)
 
 
 func _can_cross(k: Kin) -> bool:
@@ -1708,7 +1747,9 @@ func _steer(b: Beast, want: Vector2) -> void:
 		if want.length() > 0.05:
 			var a := atan2(-want.x, -want.y)
 			var d := wrapf(a - b.yaw, -PI, PI)
-			b.yaw = wrapf(b.yaw + clampf(d, -turn * DT, turn * DT), -PI, PI)
+			# you turn at once; the others ease into it
+			var most := turn * DT if b == leader else minf(turn, absf(d) * 7.0) * DT
+			b.yaw = wrapf(b.yaw + clampf(d, -most, most), -PI, PI)
 			want *= clampf(1.15 - absf(d) * 0.32, 0.35, 1.0)
 		b.vel = b.vel.lerp(want, 1.0 - exp(-hold * DT))
 
@@ -2055,7 +2096,7 @@ func _crowd() -> void:
 			var m := 0.19 * (a.size + b.size)
 			var l := d.length()
 			if l < m and l > 0.001 and absf(a.air - b.air) < 0.4:
-				var push := d / l * (m - l) * 0.5
+				var push := d / l * (m - l) * 0.22
 				if a != leader: a.pos -= push
 				if b != leader: b.pos += push
 

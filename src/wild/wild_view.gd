@@ -530,7 +530,7 @@ func _animate(r: Rec, b: WildSim.Beast, dt: float, cam: Camera3D) -> void:
 	if not leader:
 		if not cam.is_position_in_frustum(at + Vector3(0, 0.3, 0)) and far > 2.0: every = 6
 		elif far > 16.0: every = 4
-		elif far > (2.6 if sim.beasts.size() > 14 else 9.0): every = 2          # a crowd: only the near ones move every frame
+		elif far > (9.0 if b.role == WildSim.Role.PACK or sim.beasts.size() <= 14 else 3.5): every = 2          # a crowd: only the near ones move every frame
 	r.acc += dt
 	if every > 1 and (_frame + b.id) % every != 0: return
 	var step_dt := minf(r.acc, 0.1)
@@ -558,7 +558,7 @@ func _animate(r: Rec, b: WildSim.Beast, dt: float, cam: Camera3D) -> void:
 	body.at = at - Vector3(0, b.sink * 0.35, 0)
 	body.yaw = b.yaw
 	if _win >= 0.0 and b.role == WildSim.Role.PACK and b.do != WildSim.Do.OLD: air += _joy(r, b, step_dt)
-	body.vel = Vector2.ZERO if still else b.vel          # nobody walks on the spot
+	body.vel = Vector2.ZERO if still else b.moved        # what it really covers: nobody walks on the spot or slides
 	if place.is_finite() and r.pos.distance_to(place) > 0.06: body.vel = (place - r.pos).normalized() * 1.7
 	body.air = air
 	body.crouch = b.crouch
@@ -927,8 +927,9 @@ func _build_litter() -> void:
 			mm.set_instance_custom_data(i, list[i][1])
 		var node: MultiMeshInstance3D = get_child(get_child_count() - 1)
 		node.custom_aabb = AABB(Vector3(tile.x * LITTER_TILE - 0.3, -5, tile.y * LITTER_TILE - 0.3), Vector3(LITTER_TILE + 0.6, 12, LITTER_TILE + 0.6))
-		node.visibility_range_end = 20.0
-		node.visibility_range_end_margin = 2.0
+		node.visibility_range_end = 26.0
+		node.visibility_range_end_margin = 6.0
+		node.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF        # far off they fade, they do not blink out
 
 
 func _taken(p: Vector2) -> bool:
@@ -1004,7 +1005,7 @@ func _stuff(dt: float) -> void:
 		if not is_instance_valid(f): continue
 		var p := Vector2(f.position.x, f.position.z)
 		f.position.y = ground_at(p)
-		f.visible = land.revealed(p) > 0.6
+		f.visible = land.revealed(p) > 0.6 or f.visible
 		if f.visible: f.update(dt, less_motion)
 
 
@@ -1115,7 +1116,6 @@ func _nests_step(dt: float) -> void:
 		if site >= 0 and not _walls.has(site): _nest_rises(sim.isl.sites[site])
 	for i in _rings.size():
 		var p := sim.isl.sites[i]
-		_rings[i].visible = land.revealed(p) > 0.6
 		_rings[i].position.y = ground_at(p)
 		_ring_line[i].visible = not _walls.has(i)
 	for i: int in _walls:

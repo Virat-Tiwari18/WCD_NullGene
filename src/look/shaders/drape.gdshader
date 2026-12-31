@@ -23,8 +23,7 @@ void vertex() {
 	vec4 cu = CUSTOM0;
 	float s = textureLod(seen, (cu.yz + (grid - 1.0) * 0.5 + 0.5) / grid, 0.0).r;
 	float ss = smoothstep(0.0, 1.0, s);
-	float hs = ss + 0.12 * sin(PI * ss);
-	VERTEX.y = mix(blank_at(beyond(coast_r, cu.yz)), cu.x, hs) + 0.006;
+	VERTEX.y = cu.x + 0.006;
 	wpos = VERTEX;
 	wn = NORMAL;
 	risen = ss;

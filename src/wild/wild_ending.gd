@@ -12,7 +12,7 @@ const PACE := 1.15
 const CARD := 9.5                        # seconds in the nest before the name of the game comes
 const SHOWN := 14                       # so many walk; a longer line is thinned out evenly
 const INK := Color("#2b2622")
-const THANKS := "A game for the Digis brief, The Missing Piece.   Made with Godot and Blender.   After Spore, with respect.\nClay textures Qwen-Image 2.1.   Sounds Stable Audio 3 Small.   Music ACE-Step 1.5.   All of it run at home."
+const THANKS := "A game by Virat Tiwari for the Digis brief, The Missing Piece.   Made with Godot and Blender.   After Spore, with respect.\nClay textures Qwen-Image 2.1.   Sounds Stable Audio 3 Small.   Music ACE-Step 1.5.   Code written with AI help."
 
 var less_motion := false
 var _studio: Studio

@@ -3,7 +3,7 @@ render_mode diffuse_burley, specular_schlick_ggx;
 #include "res://src/planet/planet.gdshaderinc"
 #include "res://src/look/shaders/look.gdshaderinc"
 #include "res://src/look/shaders/solid.gdshaderinc"
-// Rocks, plants, berries, stones, sticks, far islands, clouds. With pop on, a prop pushes up out of the clay when the land under it is seen.
+// Rocks, plants, berries, stones, sticks, far islands, clouds. With pop on, a prop is blank pale clay until the land under it is seen, and then takes its paint. It always stands.
 uniform sampler2D seen : filter_linear, repeat_disable, hint_default_black;
 uniform sampler2D biome : filter_linear, repeat_disable, hint_default_black;
 uniform sampler2D coast_r : filter_linear, repeat_enable, hint_default_black;
@@ -29,32 +29,24 @@ varying vec3 wn;
 varying vec3 wpos;
 varying vec3 own;
 varying vec2 damp;
+varying float painted;                     // 0 blank clay .. 1 in its own colours
 
-// 1 upright .. small: it stands in the line of sight
-float duck(vec3 o) {
+// 0 upright .. 1 it stands in the line of sight and leans aside. xy: which way
+vec3 duck(vec3 o) {
 	vec2 way = look_me.xz - look_eye.xz;
 	float l = max(length(way), 0.01);
 	way /= l;
 	float along = dot(o.xz - look_eye.xz, way);
-	float off = abs(dot(o.xz - look_eye.xz, vec2(-way.y, way.x)));
+	float side = dot(o.xz - look_eye.xz, vec2(-way.y, way.x));
+	float off = abs(side);
 	float line = mix(look_eye.y, look_me.y, clamp(along / l, 0.0, 1.0)) - o.y;       // how high the line passes over its foot
 	float in_way = (1.0 - smoothstep(0.55, 1.15, line)) * (1.0 - smoothstep(0.35, 0.75, off)) * smoothstep(-0.6, -0.1, along) * (1.0 - smoothstep(l - 0.3, l + 0.05, along));
-	return look_me.y < -50.0 ? 1.0 : 1.0 - 0.86 * in_way;
+	return vec3(vec2(-way.y, way.x) * (side < 0.0 ? -1.0 : 1.0), look_me.y < -50.0 ? 0.0 : in_way);
 }
 
 void vertex() {
 	vec3 o = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
-	float k = 1.0;
-	float lift = 0.0;
-	if (pop) {
-		float s = textureLod(seen, (o.xz + (grid - 1.0) * 0.5 + 0.5) / grid, 0.0).r;
-		float ss = smoothstep(0.0, 1.0, s);
-		float hs = ss + 0.12 * sin(PI * ss);
-		lift = mix(blank_at(beyond(coast_r, o.xz)), o.y, hs) - o.y;
-		k = smoothstep(0.50, 0.95, s);
-		k = k * (1.0 + 0.30 * sin(k * PI));
-		if (ducks > 0.0) k *= duck(o);
-	}
+	painted = pop ? smoothstep(0.35, 0.80, textureLod(seen, (o.xz + (grid - 1.0) * 0.5 + 0.5) / grid, 0.0).r) : 1.0;
 	float id = INSTANCE_CUSTOM.x;
 	rest = VERTEX;
 	if (rocky > 0.0) {                       // every rock shows another side of the one skin
@@ -62,7 +54,7 @@ void vertex() {
 		rest = vec3(rest.x * cos(a) - rest.z * sin(a), rest.y, rest.x * sin(a) + rest.z * cos(a));
 		if (fract(id * 5.0) > 0.5) rest = rest.yzx;
 	}
-	vec3 v = VERTEX * k;
+	vec3 v = VERTEX;
 	vec3 w = (MODEL_MATRIX * vec4(v, 1.0)).xyz;
 	float up = max(v.y, 0.0);
 	float ph = id * 6.283;
@@ -70,7 +62,12 @@ void vertex() {
 	float sway = bend * up * up * (0.07 * sin(TIME * 1.6 + ph + o.x * 0.7) + lean * (0.28 + gust * 1.1 + 0.18 * gust * sin(TIME * 9.0 + ph + o.x * 2.0)));
 	w.xz += wind_dir * sway;
 	w.y -= bend * sway * sway * 0.5;
-	w.y += lift;
+	if (ducks > 0.0) {                       // it leans, it never shrinks: nothing goes in and out of the ground
+		vec3 aside = duck(o);
+		float high = max(w.y - o.y, 0.0);
+		w.xz += aside.xy * high * 0.75 * aside.z;
+		w.y -= high * 0.35 * aside.z;
+	}
 	w = above_water(w, MIRRORED);
 	wpos = w;
 	wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
@@ -99,7 +96,7 @@ void fragment() {
 		c = mix(c * vec3(0.62, 0.70, 0.78), c * 1.12, smoothstep(0.0, 0.55, rest.y));
 	}
 	if (foot_h > 0.0) c = mix(foot_c, c, smoothstep(0.0, foot_h, rest.y));
-	c = in_season(c, turns);
+	c = mix(vec3(0.86, 0.79, 0.68) * mix(0.82, 1.06, clamp(n.y * 0.5 + 0.5, 0.0, 1.0)), in_season(c, turns), painted);
 	damp = weather(c, n.y, grain);
 	if (wpos.y < SEA_Y + 0.14) {             // wet to where the sea has just been
 		float w = 1.0 - smoothstep(SEA_Y + 0.02, SEA_Y + 0.10, wpos.y + (grain - 0.5) * 0.08 + 0.02 * sin(look_t * 0.55 + wpos.x));
@@ -107,7 +104,7 @@ void fragment() {
 		damp.x = max(damp.x, w);
 	}
 	NORMAL = nv;
-	vec3 e = c * emit;
+	vec3 e = c * emit * painted;
 	if (wpos.y < SEA_Y) {
 		float d = SEA_Y - wpos.y;
 		c *= vec3(0.82, 0.86, 0.84);

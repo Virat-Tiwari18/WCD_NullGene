@@ -6,7 +6,9 @@ config_version=5
 config/name="Null Gene"
 run/main_scene="res://scenes/wild.tscn"
 config/features=PackedStringArray("4.8", "Forward Plus")
-config/icon=""
+boot_splash/bg_color=Color(0.9058824, 0.8901961, 0.8588235, 1)
+boot_splash/show_image=false
+config/icon="res://assets/icon.png"
 
 [display]
 

@@ -2,7 +2,7 @@ shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
 #include "res://src/planet/planet.gdshaderinc"
 #include "res://src/look/shaders/look.gdshaderinc"
-// The slab of an island: land, beach, cut wall. Unseen land is smooth pale clay; it rises and floods with paint as it is seen.
+// The slab of an island: land, beach, cut wall. Unseen land is pale clay in its real shape; it floods with paint as it is seen.
 uniform sampler2D seen : filter_linear, repeat_disable, hint_default_black;
 uniform sampler2D biome : filter_linear, repeat_disable, hint_default_black;    // r wind, g bog, b ash, a depth of the bog
 uniform sampler2D coast_r : filter_linear, repeat_enable, hint_default_black;
@@ -30,13 +30,7 @@ vec2 to_uv(vec2 xz) { return (xz + (grid - 1.0) * 0.5 + 0.5) / grid; }
 
 void vertex() {
 	vec4 cu = CUSTOM0;           // x: real height of this column, yz: where the column stands
-	float s = textureLod(seen, to_uv(cu.yz), 0.0).r;
-	float ss = smoothstep(0.0, 1.0, s);
-	float hs = ss + 0.12 * sin(PI * ss);
-	float hd = mix(blank_at(beyond(coast_r, cu.yz)), cu.x, hs);
-	VERTEX.y = base_y + (VERTEX.y - base_y) * (hd - base_y) / (cu.x - base_y);
 	if (MIRRORED && VERTEX.y < SEA_Y) VERTEX = vec3(VERTEX.x * 0.96, SEA_Y, VERTEX.z * 0.96);
-	NORMAL = normalize(mix(NORMAL, mix(vec3(0.0, 1.0, 0.0), NORMAL, ss), COLOR.a));
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	colxz = cu.yz;

@@ -1,5 +1,7 @@
+Null Gene, a game by Virat Tiwari
 Made with Godot 4.8 and Blender 5.3
 Clay textures: Qwen-Image 2.1, run locally in ComfyUI
 Sounds: Stable Audio 3 Small. Music: ACE-Step 1.5
 Type: DM Mono and Bagel Fat One, SIL Open Font License
 Inspired by Spore (Maxis, 2008)
+Code and documents were written with the help of an AI assistant (Claude)
