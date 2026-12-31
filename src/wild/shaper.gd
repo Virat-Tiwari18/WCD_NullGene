@@ -118,6 +118,8 @@ var _wheel_t := 0.0
 var _rest_t := 0.0                   # just after a hand let go: the fine bake waits, another drag may follow
 var _before: Dictionary = {}        # the numbers before the change that is under way
 var _lap_due := -1                   # the family the animal still has to show off
+var _lap_pair := -1                  # and the pair of parts it has just completed, shown instead
+var _tied := 0                       # bit per pair that is complete on the body
 var _lap_wait := 0.0
 var _lap: Dictionary = {}            # the lap that runs, see _start_lap
 var _back: Dictionary = {}           # on the way home after a hand stopped it: {t, at, yaw, air}
@@ -162,6 +164,7 @@ func open(p_kin: Kin, p_clay: int, p_missing: int, p_meat: float, p_studio: Stud
 	line = ""
 	_apply_steps()
 	_changed()
+	_tied = _pair_mask()
 	_open = true
 	if studio == null: return
 	_enter_studio()
@@ -786,6 +789,7 @@ func _changed() -> void:
 	_end_lap()
 	_tidy()
 	kin.grow()
+	_tied &= _pair_mask()
 	_field = null
 	_rev += 1
 	if _mats.is_empty(): return
@@ -1597,11 +1601,51 @@ func lapping() -> bool:
 
 
 func _owe_lap(f: int) -> void:
+	var now := _pair_mask()
+	for p in Kin.PAIRS.size():
+		if now & ~_tied & (1 << p):
+			_lap_pair = p
+			Sfx.play("sfx_lock", 0.8, -9.0)          # the thread has become a rope
+			break
+	_tied = now
 	_lap_due = f
 	_lap_wait = LAP_AFTER if not first else 1.6          # the first body gets many parts, one after the other
 
 
+func _pair_mask() -> int:
+	var m := 0
+	for p in Kin.PAIRS.size(): if kin.pair(p): m |= 1 << p
+	return m
+
+
+## What the tray ties together: a rope for every pair that is complete, and at most one thread, where one half is on and the other can be paid.
+func ties() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if kin == null: return out
+	var thread := {}
+	var free := clay - used_clay()
+	for p in Kin.PAIRS.size():
+		var a: int = Kin.PAIRS[p][0]
+		var b: int = Kin.PAIRS[p][1]
+		if kin.pair(p):
+			out.append({"a": a, "b": b, "done": true})
+			continue
+		if not thread.is_empty(): continue
+		for half: Array in [[a, b], [b, a]]:
+			var on: int = half[0]
+			var other: int = half[1]
+			# the eel's jolt is a third step, the grazer's: from a second step of the glands it can still be taken
+			var want := 3 if p == Kin.Pair.EEL and other == Kin.GLANDS else 2
+			if kin.step(on) >= (3 if p == Kin.Pair.EEL and on == Kin.GLANDS else 2) and other != kin.null_gene \
+					and kin.step(other) < want and Kin.clay_of(other, want) - Kin.clay_of(other, kin.step(other)) <= free:
+				thread = {"a": a, "b": b, "done": false}
+				break
+	if not thread.is_empty(): out.append(thread)
+	return out
+
+
 func _forget_lap() -> void:
+	_lap_pair = -1
 	_lap_due = -1
 	_lap = {}
 	_back = {}
@@ -1631,8 +1675,10 @@ func _start_lap(f: int) -> void:
 	var speed := kin.speed / WildSim.S * (1.0 if not third else (1.2 if hunter else 0.85))
 	_back = {}
 	_over = {}
-	_lap = {"f": f, "r": r, "side": way.x, "len": round_len, "v": maxf(speed, round_len / LAP_LONGEST), "s": 0.0, "t": 0.0,
-		"act": -1.0, "act_time": 1.1 if not third else (0.95 if hunter else 1.3), "high": 1.0 if not third else (0.7 if hunter else 1.3),
+	var pair := _lap_pair
+	_lap_pair = -1
+	_lap = {"pair": pair, "f": f, "r": r, "side": way.x, "len": round_len, "v": maxf(speed, round_len / LAP_LONGEST), "s": 0.0, "t": 0.0,
+		"act": -1.0, "act_time": 1.7 if pair >= 0 else (1.1 if not third else (0.95 if hunter else 1.3)), "high": 1.0 if not third else (0.7 if hunter else 1.3),
 		"beat": 0, "stand": _offset()}
 
 
@@ -1693,7 +1739,8 @@ func _run_lap(dt: float) -> void:
 	var act_time: float = l.act_time
 	var s: float = l.s
 	l.t = float(l.t) + dt
-	var running := f in RUNNING_ACTS
+	var pair: int = l.pair
+	var running := f in RUNNING_ACTS if pair < 0 else pair in [Kin.Pair.SKIM, Kin.Pair.BALL]
 	if running and float(l.act) < 0.0 and s >= total * LAP_ACT_AT: l.act = 0.0
 
 	# how fast: eased in and out, and slow enough that a running act has room before the end
@@ -1718,7 +1765,8 @@ func _run_lap(dt: float) -> void:
 	if float(l.act) >= 0.0 and float(l.act) < 1.0:
 		var k := minf(float(l.act) + dt / act_time, 1.0)
 		l.act = k
-		_act(f, k)
+		if pair < 0: _act(f, k)
+		else: _pair_act(pair, k)
 	if s >= total and float(l.act) >= 1.0:
 		_calm_body()
 		body.vel = Vector2.ZERO
@@ -1735,6 +1783,11 @@ func _calm_body() -> void:
 	body.hold = 0.0
 	body.wag = 0.0
 	body.angry = 0.0
+	body.roll = 0.0
+	body.dig = 0.0
+	body.skim = 0.0
+	body.perk = 0.0
+	body.gape = 0.0
 	body.look = Vector3.INF
 
 
@@ -1811,6 +1864,53 @@ func _act(f: int, k: float) -> void:
 	if k >= 1.0: _calm_body()
 
 
+# what two parts do together, k 0..1: each one gathers itself, does it, and settles
+func _pair_act(p: int, k: float) -> void:
+	var bump := _swell(k, 0.0, 0.2, 0.8, 1.0)
+	var ahead := Vector3(-sin(body.yaw), 0.0, -cos(body.yaw))
+	match p:
+		Kin.Pair.SKIM:
+			# down low as if in the water, then out in one stretch and a glide
+			body.swim = _swell(k, 0.0, 0.14, 0.2, 0.3)
+			var j := clampf((k - 0.27) / 0.66, 0.0, 1.0)
+			body.air = 1.15 * sin(PI * pow(j, 0.75))
+			body.skim = _swell(k, 0.25, 0.3, 0.45, 0.55)
+			body.glide = _swell(k, 0.42, 0.55, 0.82, 0.92)
+			if _beat(k, 0.02, 1): body.poke(-3.0)
+			if _beat(k, 0.27, 2):
+				body.poke(5.0)
+				_puff_out(Color("9fd0e0"), body.at)
+			if _beat(k, 0.93, 3):
+				body.poke(-4.0)
+		Kin.Pair.BALL:
+			body.roll = 1.0 if k > 0.08 and k < 0.72 else 0.0
+			if _beat(k, 0.1, 1) or _beat(k, 0.4, 2) or _beat(k, 0.74, 3): _puff_out(Color("#cfc3b0"), body.at + Vector3(0.0, 0.1, 0.0))
+		Kin.Pair.DIG:
+			body.dig = _swell(k, 0.05, 0.2, 0.75, 0.9)
+			if _beat(k, 0.25, 1) or _beat(k, 0.45, 2) or _beat(k, 0.65, 3): _puff_out(Color("5a3d28"), body.at + ahead * (body.flesh.box.size.z * 0.6))
+			if _beat(k, 0.9, 4): body.poke(2.5)
+		Kin.Pair.THORN:
+			if _beat(k, 0.12, 1): body.pluck()
+			body.look = _seen(0.0, -0.2, 3.0)
+			if _beat(k, 0.45, 2):
+				body.bite()
+				_puff_out(FleshBody.vivid(kin.looks.second), body.head_at(), ahead * 3.0)
+			if _beat(k, 0.6, 3): body.poke(-2.5)
+		Kin.Pair.EEL:
+			body.swim = bump
+			if _beat(k, 0.38, 1): body.poke(-3.5)
+			if _beat(k, 0.48, 2):
+				body.poke(4.5)
+				for i in 2: _puff_out(Color("e9e2cf"), body.at + Vector3(0.0, 0.12, 0.0))
+		Kin.Pair.CALL:
+			body.perk = _swell(k, 0.0, 0.2, 0.8, 1.0)
+			body.look = _seen(0.0, 0.4, 3.0)
+			body.crouch = 0.45 * _swell(k, 0.0, 0.25, 0.75, 1.0)
+			body.gape = 0.9 * (_swell(k, 0.3, 0.36, 0.44, 0.5) + _swell(k, 0.52, 0.58, 0.66, 0.72))
+			if _beat(k, 0.45, 1) or _beat(k, 0.68, 2): _puff_out(Color("e9e2cf"), body.at + ahead * 2.6 + Vector3(0.0, 0.5, 0.0))
+	if k >= 1.0: _calm_body()
+
+
 # a hand wants the animal: home within a quarter of a second, and no lap is owed any more
 func _end_lap() -> void:
 	_lap_due = -1
@@ -1840,15 +1940,16 @@ func _go_back(dt: float) -> void:
 
 
 # six small balls of the gland colour, out of the back
-func _puff_out() -> void:
-	var colour := Color("e8327c") if absf(kin.looks.base.h - 0.93) > 0.10 else Color("8fe02a")
-	if kin.has(Kin.GLANDS, false): colour = Color("ffd21f")
+func _puff_out(colour := Color(0, 0, 0, 0), from := Vector3.INF, ahead := Vector3.ZERO) -> void:
+	if colour.a <= 0.0:
+		colour = Color("e8327c") if absf(kin.looks.base.h - 0.93) > 0.10 else Color("8fe02a")
+		if kin.has(Kin.GLANDS, false): colour = Color("ffd21f")
 	var mesh := SphereMesh.new()
 	mesh.radius = 1.0
 	mesh.height = 2.0
 	var mat := _table_clay()
 	mat.set_shader_parameter("colour", colour)
-	var back := body.place(0.25, Vector3(0.0, body.flesh.box.end.y, body.flesh.nodes[0].z * 0.5))
+	var back := from if from.is_finite() else body.place(0.25, Vector3(0.0, body.flesh.box.end.y, body.flesh.nodes[0].z * 0.5))
 	for i in 6:
 		var mi := MeshInstance3D.new()
 		mi.mesh = mesh
@@ -1856,7 +1957,7 @@ func _puff_out() -> void:
 		add_child(mi)
 		mi.global_position = back
 		var a := TAU * i / 6.0 + 0.4
-		_puff.append({"mi": mi, "vel": Vector3(cos(a) * 1.3, 0.7 + 0.3 * (i % 3), sin(a) * 1.3), "age": 0.0, "r": 0.09 + 0.02 * (i % 2)})
+		_puff.append({"mi": mi, "vel": ahead + Vector3(cos(a) * 1.3, 0.7 + 0.3 * (i % 3), sin(a) * 1.3) * (0.2 if ahead != Vector3.ZERO else 1.0), "age": 0.0, "r": 0.09 + 0.02 * (i % 2)})
 
 
 func _roll_puff(dt: float) -> void:

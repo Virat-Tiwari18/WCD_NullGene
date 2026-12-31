@@ -124,6 +124,7 @@ func _draw() -> void:
 	var s := unit()
 	_draw_paints(s)
 	_draw_slots(s)
+	_draw_ties(s)
 	_draw_mark(s)
 	_draw_trades(s)
 	var centre := span().x * 0.5
@@ -277,6 +278,28 @@ func _arrow(at: Vector2, s: float) -> void:
 	draw_circle(at, 27.0 * s, PAPER, true, -1.0, true)
 	draw_circle(at, 23.0 * s, INK, true, -1.0, true)
 	draw_polyline(PackedVector2Array([at + Vector2(-10.0, -5.0) * s, at + Vector2(0.0, 7.0) * s, at + Vector2(10.0, -5.0) * s]), PAPER, 5.0 * s, true)
+
+
+## Two pictures that belong together: a clay rope over them when both are on, a thin dashed thread while one half is still to be had.
+func _draw_ties(s: float) -> void:
+	for tie: Dictionary in shaper.ties():
+		var a := slot_rect(int(tie.a))
+		var b := slot_rect(int(tie.b))
+		var from := Vector2(a.get_center().x, a.position.y + 8.0 * s)
+		var to := Vector2(b.get_center().x, b.position.y + 8.0 * s)
+		var up := (22.0 + absf(to.x - from.x) * 0.07) * s
+		if not shaper.less_motion: up += sin(shaper.clock * 1.8 + from.x) * 1.5 * s
+		var pts := PackedVector2Array()
+		for k in 33:
+			var t := k / 32.0
+			pts.append(from.lerp(to, t) - Vector2(0.0, sin(PI * t) * up))
+		if bool(tie.done):
+			draw_polyline(pts, Color(INK, 0.8), 11.0 * s, true)
+			draw_polyline(pts, Color("#c99a68"), 7.0 * s, true)
+			for k in range(2, 31, 3): draw_line(pts[k] + Vector2(-2.5, -3.0) * s, pts[k] + Vector2(2.5, 3.0) * s, Color(INK, 0.45), 1.6 * s, true)
+			for p: Vector2 in [from, to]: draw_circle(p, 6.0 * s, INK, true, -1.0, true)
+		else:
+			for k in range(0, 32, 2): draw_line(pts[k], pts[k + 1], Color(INK, 0.45), 1.8 * s, true)
 
 
 func _draw_slots(s: float) -> void:
