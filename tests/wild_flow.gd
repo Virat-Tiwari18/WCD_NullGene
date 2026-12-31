@@ -18,7 +18,7 @@ func _initialize() -> void:
 func _run() -> void:
 	await process_frame
 	var only := OS.get_cmdline_user_args()
-	for part: String in ["restart", "window", "skips", "version"]:
+	for part: String in ["restart", "window", "skips", "version", "pad"]:
 		if only.is_empty() or part in only: await call("_" + part)
 	print("%d fails" % _bad)
 	quit(_bad)
@@ -158,6 +158,41 @@ func _version() -> void:
 	var exe := FileAccess.get_file_as_string("res://export_presets.cfg")
 	ok(own != "" and Title.version() == "Version " + own, "the title says %s" % Title.version())
 	ok(('application/file_version="%s.0"' % own) in exe and ('application/product_version="%s.0"' % own) in exe, "the program file says %s.0" % own)
+
+
+func _button(b: JoyButton, down: bool) -> void:
+	var e := InputEventJoypadButton.new()
+	e.button_index = b
+	e.pressed = down
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+
+
+## The practice island can be left with the pad alone, and a short press of Start still pauses there.
+func _pad() -> void:
+	var g := await _game()
+	g.flights = false
+	g.begin(RunPlan.LESSON)
+	await _until(g, 0, false)
+	for i in 10: await process_frame
+	_button(JOY_BUTTON_START, true)
+	_button(JOY_BUTTON_START, false)
+	await process_frame
+	ok(g.settings.is_open, "a short press of Start pauses on the practice island")
+	g.settings.close()
+	await process_frame
+	ok(g.lesson._foot() == "Hold [Start] to skip", "the line says which button: %s" % g.lesson._foot())
+	_button(JOY_BUTTON_START, true)
+	var t := 0.0
+	while g.practising() and t < 8.0:
+		await process_frame
+		t += root.get_process_delta_time()
+	_button(JOY_BUTTON_START, false)
+	await process_frame
+	ok(not g.practising() and not g.settings.is_open, "Start held leaves it, with no pause in between")
+	ok(g.settings.help_rows().size() > 10, "the controls page has rows for the pad")
+	g.queue_free()
+	await process_frame
 
 
 ## The name on the title follows the window.

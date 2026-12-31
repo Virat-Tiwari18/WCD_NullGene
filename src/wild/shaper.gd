@@ -1326,11 +1326,19 @@ func _key(e: InputEventKey) -> void:
 			if _over_part() >= 0: _take_off(_over_part())
 
 
-func _pad(button: int) -> void:
+## The pad has the hand now: whatever the mouse was over is let go, so that never two things look chosen.
+func _to_pad() -> void:
 	device = "pad"
+	over_eggs = -1
+	over_back = false
+	over_paint = {}
+	over_slot = -1
+
+
+func _pad(button: int) -> void:
+	_to_pad()
 	_end_lap()
 	_end_wheel()
-	over_slot = -1
 	match button:
 		JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_DPAD_RIGHT:
 			var way := 1 if button == JOY_BUTTON_DPAD_RIGHT else -1
@@ -1370,7 +1378,7 @@ func _pad_sticks(dt: float) -> void:
 		if right.length() > 0.2: _turn(right.x * 2.2 * dt, right.y * 1.2 * dt)
 		var left := Vector2(Input.get_joy_axis(id, JOY_AXIS_LEFT_X), Input.get_joy_axis(id, JOY_AXIS_LEFT_Y))
 		if left.length() > 0.25 and not _over.is_empty():
-			device = "pad"
+			_to_pad()
 			focus = -1
 			var by := left * 320.0 * _marks.unit() * dt
 			if _drag.is_empty():

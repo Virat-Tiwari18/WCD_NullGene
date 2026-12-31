@@ -268,6 +268,7 @@ func _draw_eggs(which: int, s: float) -> void:
 		draw_colored_polygon(pts, Color(PAPER, 0.55 if waits and not hot else 1.0))
 		draw_circle(at + Vector2(-high * 0.2, high * 0.15), high * 0.16, Color(shaper.kin.looks.base, 0.9), true, -1.0, true)
 		draw_circle(at + Vector2(high * 0.25, -high * 0.3), high * 0.12, Color(shaper.kin.looks.base, 0.9), true, -1.0, true)
+	if shaper.device == "pad" and hot: Ink.keyed(self, lines, "[A]", Vector2(r.position.x - 24.0 * s, r.get_center().y + 7.0 * s), roundi(20 * s), INK, 1.0, 0.5, false)
 	if shaper.device == "keys": Ink.write(self, lines, str(which + 1), Vector2(r.position.x - 20.0 * s, r.get_center().y + 7.0 * s), roundi(20 * s), Ink.SOFT, 1.0, 0.5, false)
 
 

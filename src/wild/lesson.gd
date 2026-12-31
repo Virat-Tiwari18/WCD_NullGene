@@ -369,12 +369,12 @@ func _dots() -> Vector2i: return Vector2i(at, steps.size()) if _says not in ["do
 func speaks() -> bool: return _says != "good" and super()
 
 
-func _foot() -> String: return "Hold [Enter] to skip" if not _quiet and now() != "done" and (_age < 8.0 or _says not in ["", "good"]) and input and input.device == "keys" else ""
+func _foot() -> String: return "Hold [%s] to skip" % ("Enter" if _keys() else "Start") if not _quiet and now() != "done" and (_age < 8.0 or _says not in ["", "good"]) and input else ""
 
 
 func _process(dt: float) -> void:
 	super(dt)
-	var enter := not _table and not _quiet and input != null and input.enabled and (Input.is_physical_key_pressed(KEY_ENTER) or Input.is_physical_key_pressed(KEY_KP_ENTER))
+	var enter := not _table and not _quiet and input != null and input.enabled and (Input.is_physical_key_pressed(KEY_ENTER) or Input.is_physical_key_pressed(KEY_KP_ENTER) or Input.is_joy_button_pressed(input.pad_id, JOY_BUTTON_START))
 	_held = _held + dt if enter else 0.0
 	if _held > 1.0:
 		_held = -999.0

@@ -11,6 +11,7 @@ const STICK_YAW := 2.8                        # radians a second at full stick
 const STICK_PITCH := 1.8
 const WHEEL_STEP := 0.07                      # zoom per notch
 const CALM := 0.65                             # for somebody new the picture turns this much slower
+const HOLD_PAUSE := 500                        # ms: Start let go sooner than this is a pause
 const PAD_ZOOM := 0.6                         # zoom a second on the d-pad
 
 ## action -> keys (physical), mouse buttons, pad buttons, pad axes as [axis, direction]
@@ -47,6 +48,8 @@ var look := 1.0                               # the look speed of the settings, 
 var up := 1.0                                 # -1: up and down the other way round
 var pad_id := 0
 
+var hold_pause := false                       # on the practice island Start held skips it, so the pause waits for a short press to end
+var _start_at := -1
 var _act := false
 var _jump := false
 var _special := false
@@ -111,6 +114,13 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not enabled: return
 	if event is InputEventMouseMotion:
 		_look += Vector2(-event.screen_relative.x, event.screen_relative.y * up) * mouse_sense * (CALM if fresh else 1.0) * look      # screen pixels: the same turn at any window size
+		return
+	if hold_pause and event is InputEventJoypadButton and event.button_index == JOY_BUTTON_START:
+		get_viewport().set_input_as_handled()
+		if event.pressed: _start_at = Time.get_ticks_msec()
+		else:
+			if _start_at >= 0 and Time.get_ticks_msec() - _start_at < HOLD_PAUSE: pause_pressed.emit()
+			_start_at = -1
 		return
 	if event.is_action_pressed("wild_pause"):
 		get_viewport().set_input_as_handled()      # the settings page hears it next and would shut again at once
@@ -191,5 +201,6 @@ func rumble(weak: float, strong: float, t: float) -> void:
 func _forget() -> void:
 	used()
 	_pad_run = false
+	_start_at = -1
 	_look = Vector2.ZERO
 	_zoom = 0.0

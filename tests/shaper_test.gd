@@ -116,6 +116,23 @@ func _by_hand() -> void:
 	check(t.kin.design.parts.size() <= Design.MAX_PARTS and room < 40, "there is an end to the parts")
 
 
+## With the pad in the hand only one thing looks chosen, whatever the mouse left behind.
+func _one_mark() -> void:
+	var s: Shaper = _make("shaper-pad", 12)[0]
+	s.over_eggs = 1
+	s.over_back = true
+	s.over_slot = 3
+	s.over_paint = {"row": 0, "i": 1}
+	var ways := [JOY_BUTTON_DPAD_RIGHT, JOY_BUTTON_DPAD_RIGHT, JOY_BUTTON_DPAD_LEFT]
+	var one := true
+	for k in 16:
+		s._pad(ways[k % 3] if k < 3 else JOY_BUTTON_DPAD_RIGHT)
+		var marks := int(s.over_eggs >= 0) + int(s.over_back) + int(s.over_slot >= 0) + int(not s.over_paint.is_empty()) + int(s.focus >= 0)
+		one = one and marks == 1 and s.device == "pad"
+	check(one, "pad: never two things marked")
+	s.queue_free()
+
+
 ## On every shape of screen the row of parts ends before the eggs and no picture lies on the Back button.
 func _fits() -> void:
 	for size: Vector2i in [Vector2i(1920, 1080), Vector2i(1920, 1200), Vector2i(1920, 1440), Vector2i(2580, 1080)]:
@@ -135,6 +152,7 @@ func _fits() -> void:
 func _initialize() -> void:
 	await process_frame
 	await _fits()
+	_one_mark()
 	var made := _make("shaper-a", 12)
 	var s: Shaper = made[0]
 	var parent: Kin = made[1]

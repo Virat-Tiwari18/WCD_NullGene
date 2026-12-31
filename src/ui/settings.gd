@@ -20,33 +20,40 @@ signal quit_requested
 
 const PAPER := Ink.PAPER
 const TEXT := Ink.INK
+## what to press on keys and mouse, what to press on a gamepad, what it does. The page shows the column of the hands in use.
 const HELP := [
-	["On the island", ""],
-	["WASD, mouse", "Walk and look around"],
-	["Shift", "Run"],
-	["Space", "Jump. With wings, hold it to glide"],
-	["Click", "Attack"],
-	["E", "Eat, build a nest, lay eggs, dig, pick things up"],
-	["F or right-click", "Use your special part"],
-	["R or middle-click", "Switch to the next special part"],
-	["Q", "Call your pack"],
-	["C or Ctrl", "Crouch"],
-	["Tab", "Switch to the young one that has grown up"],
-	["Scroll", "Zoom"],
-	["While you shape the body", ""],
-	["Drag a picture", "Put that part on the body"],
-	["Click a picture", "Grow a part you already have"],
-	["Drag a part", "Move it. Away from the body takes it off"],
-	["Drag a foot", "Set where the leg stands"],
-	["Drag the body", "Reshape it. Hold Alt to pull out a new lump"],
-	["Scroll on a part", "Length. With Shift thickness, with Ctrl bend"],
-	["M, V, X", "Mirror, change shape, remove"],
-	["Z", "Undo"],
-	["Enter", "Done"],
-	["1 and 2", "Choose the eggs"],
-	["Anywhere", ""],
-	["Esc", "Pause and settings"],
-	["F11", "Fullscreen"],
+	["On the island", "On the island", ""],
+	["WASD, mouse", "Left stick, right stick", "Walk and look around"],
+	["Shift", "Right trigger", "Run"],
+	["Space", "A", "Jump. With wings, hold it to glide"],
+	["Click", "X", "Attack"],
+	["E", "B", "Eat, build a nest, lay eggs, dig, pick things up"],
+	["F or right-click", "Y", "Use your special part"],
+	["R or middle-click", "D-pad right", "Switch to the next special part"],
+	["Q", "LB", "Call your pack"],
+	["C or Ctrl", "RB", "Crouch"],
+	["Tab", "View", "Switch to the young one that has grown up"],
+	["Scroll", "D-pad up and down", "Zoom"],
+	["While you shape the body", "While you shape the body", ""],
+	["Drag a picture", "", "Put that part on the body"],
+	["Click a picture", "", "Grow a part you already have"],
+	["Drag a part", "", "Move it. Away from the body takes it off"],
+	["Drag a foot", "", "Set where the leg stands"],
+	["Drag the body", "", "Reshape it. Hold Alt to pull out a new lump"],
+	["Scroll on a part", "", "Length. With Shift thickness, with Ctrl bend"],
+	["M, V, X", "", "Mirror, change shape, remove"],
+	["Z", "", "Undo"],
+	["", "D-pad left and right, A", "Choose a picture and put that part on"],
+	["", "LB and RB", "Choose a part on the body"],
+	["", "Left stick", "Move it"],
+	["", "Triggers, D-pad up and down", "Thickness, length"],
+	["", "X", "Take it off"],
+	["", "Y", "Undo"],
+	["Enter", "Start", "Done"],
+	["1 and 2", "", "Choose the eggs"],
+	["Anywhere", "Anywhere", ""],
+	["Esc", "Start", "Pause and settings"],
+	["F11", "", "Fullscreen"],
 ]
 const PICTURES: Array[int] = [-1, 2, 1, 0]          # by itself, full, plain, light: the order Left and Right go through
 const PICTURE_SAYS := {-1: "auto", 2: "high", 1: "medium", 0: "low"}
@@ -77,6 +84,7 @@ var help_open := false                  # the list of controls is shown instead 
 var credits_open := false               # who made it, and where to say that something is broken
 var _credits: Control
 var show_title := true                  # the owner may hide the "Title" line on the title screen
+var device := "keys"                     # "keys" or "pad": set by the owner when the page opens
 var on_island := false                  # a run is under way: leaving it is asked about first
 var asking := ""                        # "title" or "quit" while that question stands
 var _yes := false
@@ -84,6 +92,7 @@ var _ask: VBoxContainer
 var _stick := [0, 0]                    # where the left stick is pushed, across and up
 
 var _help: Control
+var _grid: GridContainer
 var _sel := 0
 var _rows: Array[Label] = []
 var _about: Label
@@ -143,22 +152,12 @@ func _ready() -> void:
 ## The list of controls: what to do on the left, what it does on the right.
 func _make_help() -> void:
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 34)
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 48)
-	grid.add_theme_constant_override("v_separation", 5)
-	for r: Array in HELP:
-		var head: bool = r[1] == ""
-		for k in 2:
-			var l := Label.new()
-			l.text = r[k]
-			Ink.dress(l, 28 if head else 23, Ink.NAME if head else Ink.LINE)
-			if head:
-				l.custom_minimum_size.y = 46.0
-				l.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-			grid.add_child(l)
-	box.add_child(grid)
+	box.add_theme_constant_override("separation", 24)
+	_grid = GridContainer.new()
+	_grid.columns = 2
+	_grid.add_theme_constant_override("h_separation", 48)
+	_grid.add_theme_constant_override("v_separation", 3)
+	box.add_child(_grid)
 	var back := Label.new()
 	back.text = "> Back <"
 	Ink.dress(back, 34)
@@ -171,12 +170,38 @@ func _make_help() -> void:
 	centre.gui_input.connect(func(ev: InputEvent) -> void:
 		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
 			show_help(false))
-	for c: Control in [box, grid]:
+	for c: Control in [box, _grid]:
 		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	centre.add_child(box)
 	_bg.add_child(centre)
 	_help = centre
 	_help.visible = false
+
+
+## The rows of the page for the hands in use. Somebody who has never played has no zoom.
+func help_rows() -> Array:
+	var col := 1 if device == "pad" else 0
+	var out := []
+	for r: Array in HELP:
+		if r[col] == "" or (fresh and r[2] == "Zoom"): continue
+		out.append([r[col], r[2]])
+	return out
+
+
+func _fill_help() -> void:
+	for c in _grid.get_children():
+		_grid.remove_child(c)
+		c.queue_free()
+	for r: Array in help_rows():
+		var head: bool = r[1] == ""
+		for k in 2:
+			var l := Label.new()
+			l.text = r[k]
+			Ink.dress(l, 28 if head else 22, Ink.NAME if head else Ink.LINE)
+			if head:
+				l.custom_minimum_size.y = 46.0
+				l.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+			_grid.add_child(l)
 
 
 ## Who made it and with what, the licences, and where to say that something is broken. Any click, Enter or Esc turns it back.
@@ -227,6 +252,7 @@ func show_credits(on: bool) -> void:
 
 
 func show_help(on: bool) -> void:
+	if on: _fill_help()
 	help_open = on
 	_help.visible = on
 	_col.visible = not on

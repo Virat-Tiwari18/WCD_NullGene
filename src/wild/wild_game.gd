@@ -95,6 +95,7 @@ func _ready() -> void:
 	top.add_child(_fade)
 	settings.opened.connect(func() -> void:
 		settings.on_island = state not in [S.TITLE, S.ENDING]
+		settings.device = input.device
 		if _odd: _odd.process_mode = Node.PROCESS_MODE_DISABLED      # the choice behind the page takes no keys
 		if title: title.input_enabled = false)          # Enter is for the page, not for the title behind it
 	settings.closed.connect(func() -> void:
@@ -456,6 +457,7 @@ func _build(e: int, i: int, hearts: float, count: int) -> void:
 	camera.planet = planet
 	camera.helps = fresh()
 	input.fresh = fresh()
+	input.hold_pause = practising()
 	shaper.fresh = fresh()
 	shaper.practice = practising()
 	camera.setup(studio.rig.camera, view, sim, input)
