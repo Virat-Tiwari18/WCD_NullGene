@@ -2383,11 +2383,11 @@ func _body(b: Beast) -> void:
 			if b.sink >= 0.55 and b == leader and isl.barrier == Kin.FINS and missing != Kin.FINS: _fail(b)
 			if b.sink >= 1.0:
 				events.append([Ev.SPLASH, b.pos])
-				if b == leader and pack().size() > 0 and isl.barrier == Kin.FINS:
-					# the leader is spat out where it came from
-					b.hp -= 0.34
+				if b.role == Role.PACK:
+					# the water spits it out where it came from, the worse for it
+					b.hp -= 0.34 * (0.65 if gentle else 1.0)
 					b.sink = 0.0
-					b.pos = _shore(b.pos)
+					b.pos = _shore(b.pos) if isl.barrier == Kin.FINS and in_band(b.pos) else b.landed
 					b.vel = Vector2.ZERO
 					if b.hp <= 0.0: _die(b, "sunk")
 				else: _die(b, "sunk")
