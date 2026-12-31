@@ -7,8 +7,8 @@ extends Node3D
 signal picked(id: int)
 
 const WILD: Array[int] = [Odd.BURST, Odd.STICKY, Odd.QUICK, Odd.HOLLOW, Odd.LOUD, Odd.DULL, Odd.FAT]      # the ones the leader version knows
-const SAYS := {Odd.BURST: "Bursts when it dies. The bird stays away for a while.", Odd.STICKY: "Holds on better in the wind.", Odd.QUICK: "Much faster, but hungry sooner.",
-	Odd.HOLLOW: "Barely sinks in water. The wind pushes it further.", Odd.LOUD: "The pack hears it from much further away.", Odd.DULL: "The stare burns it half as much.", Odd.FAT: "Lasts longer without food, but is slower."}
+const SAYS := {Odd.BURST: "Bursts when it dies. The bird stays away for a while.", Odd.STICKY: "Holds on better in the wind, but is easier to bite.", Odd.QUICK: "Much faster, but hungry sooner.",
+	Odd.HOLLOW: "Barely sinks in water. The wind pushes it further.", Odd.LOUD: "The pack hears it from much further away. So do the hunters.", Odd.DULL: "The stare burns it half as much, but it does not see as far.", Odd.FAT: "Lasts longer without food, but is slower."}
 const ASK := "Your species has mutated. Click the one that lives on."
 const ASK_PAD := "Your species has mutated. Choose the one that lives on with A."
 const FAR := 3.3                        # metres from the camera

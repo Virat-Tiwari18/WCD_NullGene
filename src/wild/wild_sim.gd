@@ -1418,6 +1418,7 @@ func _pounce(b: Beast) -> void:
 func _bite(b: Beast, q: Beast) -> void:
 	var dmg := b.kin.bite * (0.5 + 0.5 * b.age) * (1.3 * float(plan.get("fierce", 1.0)) if b.role == Role.HUNTER else 1.0)
 	if b.role == Role.PACK: dmg *= 1.35 if b.big > 1.0 else 1.0
+	if q.role == Role.PACK and Odd.has(q.kin.odd, Odd.STICKY): dmg *= 1.15      # they cling to each other and dodge badly
 	var behind := Vector2(-sin(q.yaw), -cos(q.yaw)).dot(b.aim) > 0.35
 	if behind: dmg *= 1.35 if q.kin.has(Kin.EYES, false) else 1.7      # wide eyes see it coming, partly
 	if b.up or b.air > 0.3:
@@ -1915,6 +1916,7 @@ static func diving(b: Beast) -> bool: return b.swims and b.crouch > 0.5 and b.ki
 func _see(b: Beast, q: Beast) -> bool:
 	var r := (5.5 + 1.2 * b.kin.step(Kin.EYES)) * (1.0 + 0.35 * dark * (1.0 if b.role == Role.HUNTER else -0.6))
 	if b.role == Role.HUNTER: r *= 1.0 - 0.3 * rain
+	if q.role == Role.PACK and Odd.has(q.kin.odd, Odd.LOUD): r *= 1.25          # whatever is loud is found
 	if q.crouch > 0.5: r *= 0.55
 	if q.hidden > 0.0: r *= 0.3
 	if b.role == Role.HUNTER and q.role == Role.PACK and q.kin.diet() < 0 and _grazers.any(func(g: Beast) -> bool: return g.alive() and g.pos.distance_to(q.pos) < 2.0):

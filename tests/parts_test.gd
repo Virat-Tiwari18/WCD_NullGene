@@ -20,6 +20,7 @@ func _run() -> void:
 	d1()
 	d3()
 	d4()
+	odd_prices()
 	await d5()
 	print("%d fails" % _fails)
 	quit(_fails)
@@ -293,6 +294,34 @@ func d4() -> void:
 
 
 # ------------------------------------------------------------------ D5: a use in every situation
+
+# ------------------------------------------------------------------ every mutation has a price
+
+func odd_prices() -> void:
+	var plain := kin({Kin.LEGS: 1, Kin.MOUTH: 1, Kin.EYES: 2})
+	var dull := plain.copy()
+	dull.odd = 1 << Odd.DULL
+	dull.grow()
+	check(dull.sight < plain.sight * 0.85, "dull skin sees less far (%.1f of %.1f m)" % [dull.sight, plain.sight])
+	var lost: Array[float] = []
+	var seen: Array[bool] = []
+	for mask: int in [0, 1 << Odd.STICKY, 1 << Odd.LOUD]:
+		var k := plain.copy()
+		k.odd = mask
+		k.grow()
+		var s := sim_of(k, Kin.MOUTH)
+		var h := hunter_at(s, s.leader.pos + Vector2(8.0, 0))
+		h.yaw = PI * 0.5
+		seen.append(s._see(h, s.leader))
+		h.pos = s.leader.pos + Vector2(0.4, 0)
+		h.aim = Vector2(-1, 0)
+		s.leader.yaw = -PI * 0.5                             # facing it, so the bite comes from the front
+		var was := s.leader.hp
+		s._bite(h, s.leader)
+		lost.append(was - s.leader.hp)
+	check(lost[1] > lost[0] * 1.1, "sticky is easier to bite (%.2f against %.2f)" % [lost[1], lost[0]])
+	check(seen[2] and not seen[0], "a hunter 8 m off finds the loud one and not the quiet one")
+
 
 func d5() -> void:
 	d5_nose()

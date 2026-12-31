@@ -287,6 +287,7 @@ func grow() -> void:
 		speed *= 0.93
 		run *= 0.93
 	if Odd.has(odd, Odd.HOLLOW): grip *= 0.8
+	if Odd.has(odd, Odd.DULL): sight *= 0.8             # the price of the dull skin
 
 
 ## What the moulded shape is worth: everything is 1 for the body it would have by itself.
