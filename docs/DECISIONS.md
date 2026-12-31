@@ -84,3 +84,18 @@ Shown first as pictures and a clip from a look study made of the real game (`tes
 | How does it end? | The ancestors walk past, the last one climbs into the empty nest, and the missing letter of the title comes home in the colour of your clay. |
 | What may not happen? | Being stuck with a full pack. Followers close up at the far nest, lakes have low shores, one slides round the watcher, and after 25 seconds of waiting the nest opens for those who are there. |
 | Documents in the zip | A read me, a design document as PDF (`docs/book/`, printed by `docs/book/make.sh`), and the licences of the engine and the type. |
+
+### Tutorial, text and copy (31 December, 08:00 to 09:00)
+
+| Question | Decision |
+|---|---|
+| Which version is handed in? | The leader version. The old build stays untouched as a fallback. |
+| What is the first thing on the screen? | A plain card that says "A game by Virat Tiwari" and nothing else. Then the title. |
+| How does somebody know how to start? | One dark Start button under the clay (Continue with a saved run). Tutorial, Start over, Settings and Quit are smaller. |
+| How is the game explained? | A tutorial island (`RunPlan.LESSON`, `src/wild/lesson.gd`): twelve tasks, one at a time, with a marker. It opens the first time and can be skipped or replayed. Nothing of it is saved. |
+| Things popped in and out of the ground | Land and plants stand from the start in white clay. Only their colour spreads. Plants in front of the camera lean aside. |
+| The pack looked odd behind the leader | Feet follow the real movement of a body, places follow a soft heading, followers match speed. The camera looks over whoever stands right in front of it. |
+| Text was hard to read | One writer for all text (`src/ui/ink.gd`): dark ink on its own paper, at least 20 px at 1080p, contrast at least 4.5 to 1. `tests/ink_test.gd` checks it. |
+| Tone of the text | Plain sentences: what happened and what to do. The dry one-liners are gone. |
+| Ending | "You were the missing piece", then the credits. No count of islands, generations and losses. |
+| Credits | Virat Tiwari, Winter Capstone Project, Digis and IITGN. Godot and Blender first, then the AI models, then "Code written with AI", then Spore as inspiration. |

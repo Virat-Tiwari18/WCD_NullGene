@@ -12,16 +12,20 @@ def put(name, src, w, box=None):
     if box: im = im.crop([round(b * s) for b, s in zip(box, im.size * 2)])
     im.resize((w, round(w * im.height / im.width)), Image.LANCZOS).save(f'{OUT}{name}.jpg', quality=86)
 
-put('title', L + 'title.jpg', 1920, (0, 0, 1, .9))
-put('missing', J + 'x4/0073.jpg', 1920)
-put('fall', J + 'x4/0061.jpg', 1000)
-for n, k in {'egg': 8, 'over': 11, 'feed': 22, 'hedge': 48, 'teeth': 52, 'pack': 84, 'home': 113, 'larder': 116, 'beach': 125, 'totem': 139, 'swim': 176, 'bird': 178, 'cross': 223, 'tail': 227, 'snow': 241, 'dusk': 259}.items():
-    put(n, J + f'film/{k:04d}.jpg', 1280)
+T = '.local/shots/lesson/'
+put('title', T + 'title_plain.jpg', 1920, (0, 0, 1, .9))
+put('start', T + '01_title.jpg', 1280)
+put('lesson', T + '103_eat.jpg', 1280)
+put('lesson2', T + '120_table.jpg', 1280)
+# frames of filmed journeys: tests/look_journey.tscn -- islands=3 live, from=3 islands=2 live, from=4 live cross
+for n, f in {'missing': 'X/0080', 'fall': 'X/0067', 'egg': 'A/0008', 'over': 'A/0011', 'feed': 'A/0022', 'hedge': 'A/0049', 'teeth': 'A/0054', 'pack': 'A/0113', 'home': 'B/0107',
+             'larder': 'A/0118', 'beach': 'A/0085', 'totem': 'A/0133', 'swim': 'A/0129', 'bird': 'B/0018', 'tail': 'B/0074', 'snow': 'B/0099', 'dusk': 'B/0107', 'empty': 'B/0081'}.items():
+    put(n, J + f'film{f}.jpg', 1920 if n == 'missing' else 1280)
+put('cross', J + 'film/0223.jpg', 1280, (.05, 0, .95, .9))
 put('nest', J + 'ending_nest.jpg', 1280)
 put('card', J + 'ending_card.jpg', 1920)
-put('empty', J + 'film/0235.jpg', 1280)
-put('globe1', J + 'film/0005.jpg', 900, (.2, 0, .8, 1))
-put('globe5', J + 'film/0233.jpg', 900, (.2, 0, .8, 1))
+put('globe1', J + 'filmA/0005.jpg', 900, (.2, 0, .8, 1))
+put('globe5', J + 'filmB/0079.jpg', 900, (.2, 0, .8, 1))
 put('table', L + 'table_wings.jpg', 1600)
 put('coast', L + 'coast.jpg', 1920)
 put('fur', L + 'fur.jpg', 1000)

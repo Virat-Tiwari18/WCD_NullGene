@@ -686,7 +686,10 @@ func _won() -> void:
 	# first where the egg, what comes out of it and all of them are in the picture, then up until the land is a ball
 	if camera.zoom > 0.4: create_tween().tween_property(camera, "zoom", 0.3, 0.9)
 	view.win_side = camera.behold(view.goal_at())
-	if lesson: lesson.finish()
+	if lesson:
+		lesson.finish()
+		for what: String in WildHud.TEACH + ["cross"]: (knows.get_or_add("taught", {}) as Dictionary)[what] = true      # no need to hear it again
+		knows.get_or_add("once", {})
 	await _wait(4.9 if not lesson else 7.0)
 	if e != _epoch: return
 	if lesson:

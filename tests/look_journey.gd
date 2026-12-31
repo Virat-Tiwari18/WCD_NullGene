@@ -35,6 +35,7 @@ func _ready() -> void:
 		if q.begins_with("from="): from = int(q.get_slice("=", 1))
 	g = load("res://scenes/wild.tscn").instantiate()
 	g.autostart = false
+	g.set("_word", RunPlan.FIRST)
 	add_child(g)
 	RenderingServer.frame_post_draw.connect(_record)
 	if a.has("ending"):
@@ -42,6 +43,7 @@ func _ready() -> void:
 		get_tree().quit()
 		return
 	if from == 0:
+		g.save.practised = true
 		g.to_title()
 		await _wait(2.0)
 		await _big("0_title")

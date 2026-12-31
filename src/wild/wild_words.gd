@@ -85,7 +85,7 @@ const LINES := {
 	"gust": ["A strong gust is coming. Crouch, or get behind a rock."],
 	"gone:hunter": ["There are no hunters left on this island."],
 	"gone:grazer": ["There are no grazers left. The hunters only have you to hunt now."],
-	"win": ["You found the {x}."],
+	"win": ["You found the missing {x}."],
 	"win_last": ["The last nest is empty. It's yours."],
 	"at_nest": ["At least three of you have to be at the nest."],
 	"over": ["Your species has died out."],
@@ -125,8 +125,8 @@ const ANSWER_GRAZER: Array[String] = ["The grazers have adapted to you. They gre
 const SEASONS: Array[String] = ["Spring", "High summer", "Late summer", "Autumn", "First frost"]
 const NUMBER: Array[String] = ["One", "Two", "Three", "Four", "Five"]
 const PLACE: Array[String] = ["The mist", "The hedge", "The cliff", "The rockfall", "The wet slope", "The stare", "The lake", "The canyon", "The storm", "The snappers"]
-## what comes out of the egg, as a plural
-const PART: Array[String] = ["eyes", "teeth", "legs", "arms", "tails", "shells", "fins", "wings", "spikes", "feelers"]
+## what comes out of the egg
+const PART: Array[String] = ["eyes", "jaws", "legs", "arms", "tail", "shell", "fins", "wings", "spikes", "feelers"]
 
 const POWERS := {
 	"heat": "heat sight", "roar": "roar", "lash": "lash", "charge": "charge", "dome": "huddle", "dash": "dash", "lure": "lure", "echo": "shriek", "blow": "blow", "stink": "stink", "shock": "jolt",

@@ -26,6 +26,9 @@ func _ready() -> void:
 	await o.over
 	await _wait(1.0)
 	await _big("01_title")
+	for b in g.title._round: b.visible = false                # for the cover of the document
+	await _big("title_plain")
+	for b in g.title._round: b.visible = true
 	g.title._step(1)
 	await _wait(0.3)
 	await _big("02_title_focus")

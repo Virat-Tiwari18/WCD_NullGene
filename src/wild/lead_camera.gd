@@ -56,6 +56,7 @@ var _still := 9.0                            # seconds since the player turned t
 var _reach := 1.0                            # part of the arm left when something is in the way
 var _fov := FOV
 var _shake := 0.0
+var _over := 0.0                         # lifted by this much, to look over whoever stands in front of it
 var _swim := 0.0
 var _clock := 0.0
 var _look_at: Node3D = null
@@ -237,6 +238,9 @@ func step(dt: float) -> void:
 	at = head.lerp(at, _reach)
 	at.y += (1.0 - _reach) * LIFT                  # close up it looks over the animal, not into its back
 	at = _outside(at)
+	var over := _in_the_way(at) if _zoom < 0.5 else 0.0
+	_over = over if dt <= 0.0 else lerpf(_over, over, 1.0 - exp(-(6.0 if over > _over else 2.0) * dt))
+	at.y += _over
 	at.y = maxf(at.y, _floor(at))
 
 	_shake = _shake * exp(-6.0 * dt) if _shake > 0.002 else 0.0
@@ -324,6 +328,22 @@ func _clear(from: Vector3, to: Vector3) -> float:
 					break
 		if hit: return clampf(maxf((i - 1) / 10.0, CLOSE / maxf(from.distance_to(to), 0.1)), 0.0, 1.0)
 	return 1.0
+
+
+## One of the pack right in front of the camera would fill the picture: how much higher it has to be to look over that one.
+func _in_the_way(p: Vector3) -> float:
+	if sim == null: return 0.0
+	var most := 0.0
+	for b in sim.beasts:
+		if b == sim.leader or not b.alive(): continue
+		var d := Vector2(p.x, p.z).distance_to(b.pos)
+		if d > 1.8: continue
+		var body: FleshBody = view.body_of(b.id)
+		if body == null or body.flesh == null: continue
+		var half := maxf(body.flesh.box.size.x, body.flesh.box.size.z) * 0.5 * body.size
+		var near := 1.0 - smoothstep(half + 0.15, half + 0.7, d)
+		most = maxf(most, near * (body.at.y + body.air + body.flesh.box.end.y * body.size + 0.25 - p.y))
+	return clampf(most, 0.0, 1.3)
 
 
 ## Never inside a boulder, nor so near that one fills the picture: whatever is in there comes out by the shortest way.
