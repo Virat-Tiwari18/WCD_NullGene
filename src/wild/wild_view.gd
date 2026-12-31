@@ -985,8 +985,8 @@ func _pair_things(dt: float) -> void:
 			if far < 6.0:
 				var used: bool = sim.larders[i].used
 				var swell := 0.0 if used or less_motion else 0.006 * sin(_time * 3.0 + i)
-				at = Transform3D(Basis().scaled(Vector3(0.34, 0.03 if used else 0.13 + swell, 0.34)), Vector3(p.x, ground_at(p) + 0.01, p.y))
-				colour = Color(0.30, 0.21, 0.15, 0.55 if used else 0.95)
+				at = Transform3D(Basis().scaled(Vector3(0.22, 0.02 if used else 0.065 + swell, 0.22)), Vector3(p.x, ground_at(p), p.y))
+				colour = Color(0.66, 0.52, 0.37).srgb_to_linear() if used else Color(0.55, 0.40, 0.28).srgb_to_linear()
 		_mounds.set_instance_transform(i, at)
 		_mounds.set_instance_color(i, colour)
 	for i in SPIKED:
@@ -1518,6 +1518,13 @@ func _glinting() -> void:
 
 # ------------------------------------------------------------------ crumbs, smell, echo
 
+## A round ball of clay, fine enough to lie on the ground as a swell.
+func _dome_mesh() -> Mesh:
+	var dome := BirdView.Clay.new()
+	dome.ball(Vector3.ZERO, 1.0, Color(1, 1, 1), Vector2.ZERO, 3)
+	return dome.mesh()
+
+
 func _build_small() -> void:
 	var ball := BirdView.Clay.new()
 	ball.ball(Vector3.ZERO, 1.0, Color(1, 1, 1), Vector2.ZERO, 1)
@@ -1532,7 +1539,7 @@ func _build_small() -> void:
 	band.rings = 40
 	band.ring_segments = 6
 	_pulses = _mm(band, RINGS, _shader_mat("ring"), true, false)
-	_mounds = _mm(mesh, LARDERS, _shader_mat("ring"), true, false)
+	_mounds = _mm(_dome_mesh(), LARDERS, _shader_mat("splat"), true, false)
 	var thorn := CylinderMesh.new()
 	thorn.top_radius = 0.0
 	thorn.bottom_radius = 1.0
