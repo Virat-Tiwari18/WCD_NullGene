@@ -47,11 +47,13 @@ const HELP := [
 const PICTURES: Array[int] = [-1, 2, 1, 0]          # by itself, full, plain, light: the order Left and Right go through
 const PICTURE_SAYS := {-1: "auto", 2: "high", 1: "medium", 0: "low"}
 const DIM := Ink.SOFT
-const ROWS := ["back", "less_motion", "sound", "music", "fullscreen", "picture", "gentle", "controls", "table", "title"]
+const ROWS := ["back", "less_motion", "sound", "music", "fullscreen", "picture", "fresh", "gentle", "controls", "table", "title"]
 
 var path := "user://settings.cfg"
 var less_motion := false
 var gentle := false                     # the islands have no beats: only the build decides
+var fresh := false                      # somebody who has never played: every step explained, three islands
+var asked := false                      # they have been asked about it
 var sound := 8
 var music := 6
 var fullscreen := true
@@ -164,6 +166,8 @@ func load_file() -> void:
 		return
 	less_motion = bool(c.get_value("game", "less_motion", less_motion)) if c.get_value("game", "less_motion", false) is bool else false
 	gentle = bool(c.get_value("game", "gentle", gentle)) if c.get_value("game", "gentle", false) is bool else false
+	asked = c.has_section_key("game", "fresh") and c.get_value("game", "fresh") is bool
+	fresh = asked and bool(c.get_value("game", "fresh", false))
 	sound = clampi(int(c.get_value("game", "sound", sound)), 0, 10)
 	music = clampi(int(c.get_value("game", "music", music)), 0, 10)
 	fullscreen = bool(c.get_value("game", "fullscreen", fullscreen)) if c.get_value("game", "fullscreen", true) is bool else true
@@ -174,6 +178,7 @@ func save_file() -> bool:
 	var c := ConfigFile.new()
 	c.set_value("game", "less_motion", less_motion)
 	c.set_value("game", "gentle", gentle)
+	if asked: c.set_value("game", "fresh", fresh)
 	c.set_value("game", "sound", sound)
 	c.set_value("game", "music", music)
 	c.set_value("game", "fullscreen", fullscreen)
@@ -209,6 +214,11 @@ func set_value(key: String, value: Variant) -> void:
 			if gentle == bool(value):
 				return
 			gentle = bool(value)
+		"fresh":
+			if asked and fresh == bool(value):
+				return
+			fresh = bool(value)
+			asked = true
 		"sound":
 			var v := clampi(int(value), 0, 10)
 			if v == sound:
@@ -239,13 +249,14 @@ func set_value(key: String, value: Variant) -> void:
 
 func text_of(row: String) -> String:
 	match row:
-		"back": return "Back"
+		"back": return "Continue playing" if show_title else "Back"
 		"less_motion": return "Reduce motion: %s" % ("on" if less_motion else "off")
 		"sound": return "-  Sound: %d  +" % sound
 		"music": return "-  Music: %d  +" % music
 		"fullscreen": return "Fullscreen: %s" % ("on" if fullscreen else "off")
 		"picture": return "Graphics: %s" % PICTURE_SAYS[picture]
 		"gentle": return "Easy mode: %s" % ("on" if gentle else "off")
+		"fresh": return "New player help: %s" % ("on" if fresh else "off")
 		"controls": return "Controls"
 		"table": return "Back to the table"
 		"title": return "Main menu"
@@ -305,6 +316,7 @@ func _change(row: String, dir: int) -> void:
 	match row:
 		"less_motion": set_value("less_motion", not less_motion)
 		"gentle": set_value("gentle", not gentle)
+		"fresh": set_value("fresh", not fresh)
 		"sound": set_value("sound", sound + dir)
 		"music": set_value("music", music + dir)
 		"fullscreen": set_value("fullscreen", not fullscreen)

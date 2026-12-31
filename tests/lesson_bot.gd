@@ -25,7 +25,11 @@ func wish() -> WildSim.Wish:
 	if me == null or not me.alive(): return w
 	var p := l.where()
 	match l.now():
-		"walk": _to(w, p)
+		"walk", "steer": _to(w, p)
+		"fwd": w.move = Vector2(-1, 0)
+		"run":
+			_to(w, l.sim.isl.nest if _t % 400 < 200 else l.sim.isl.food[l._near_bush()])
+			w.run = true
 		"jump":
 			w.run = true
 			w.jump = _t % 40 == 0

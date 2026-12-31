@@ -49,6 +49,7 @@ var flights := true                    # tests: false goes straight to the pack
 var _word := ""                        # the word of the run that the title is about to start
 var _card: Chapter
 var lesson: Lesson                     # the practice island
+var guide: Guide                       # for somebody who has never played, on every other island
 var _practise := false                 # the title was left through the practice island
 var _closing := false                  # the studio table is being put away
 static var _ahead := -1                # the worker that makes what is the same on every island, -1 none
@@ -94,6 +95,9 @@ func _ready() -> void:
 		_play_input(state == S.PLAY)
 		if title: title.input_enabled = true)
 	settings.changed.connect(func(k: String, v: Variant) -> void:
+		if k == "fresh":
+			settings.set_value("gentle", bool(v))
+			if state == S.TITLE and title: to_title()             # another save, another button
 		if k == "picture" and int(v) < 0: studio.look.quality(Look.Q.FULL)     # by itself starts at full again
 		_settings())
 	settings.title_requested.connect(func() -> void:
@@ -111,6 +115,13 @@ func _ready() -> void:
 		var o := Opening.new()
 		add_child(o)
 		await _wait(0.7)
+		if not settings.asked:
+			var q := FirstTime.new()
+			add_child(q)
+			await o.over
+			settings.set_value("fresh", await q.answered)
+			to_title()
+			return
 		to_title()
 		title.input_enabled = false
 		await o.over
@@ -188,6 +199,10 @@ func _gentle() -> bool:
 	return settings.gentle or practising() or (plan != null and plan.seed_text == RunPlan.FIRST and at == 0)
 
 
+## Somebody who has never played: every step on a card, a camera that helps, a journey of three islands.
+func fresh() -> bool: return settings.fresh
+
+
 func practising() -> bool: return plan != null and plan.seed_text == RunPlan.LESSON
 
 
@@ -196,6 +211,7 @@ func practising() -> bool: return plan != null and plan.seed_text == RunPlan.LES
 func to_title() -> void:
 	_leave()
 	state = S.TITLE
+	_own_save()
 	settings.show_title = false
 	studio.rig.set_process(true)
 	studio.rig.camera.fov = CameraRig.FOV
@@ -206,7 +222,7 @@ func to_title() -> void:
 	title.less_motion = settings.less_motion
 	add_child(title)
 	_word = str(save.run.seed) if save.has_run() else RunPlan.next_word(save.past)
-	title.practice = "Skip tutorial" if not save.practised and not save.has_run() else "Tutorial"
+	title.practice = "" if fresh() and not save.practised and not save.has_run() else "Skip tutorial" if not save.practised and not save.has_run() else "Tutorial"
 	title.setup(studio.rig, Looks.roll(_word + ":you"), save.has_run())        # the clay on the title is the animal you are about to be
 	Sfx.level("music_table", -15.0)
 	Sfx.level("amb_table", -24.0)
@@ -223,6 +239,13 @@ func to_title() -> void:
 	title.begin()
 	_make_ahead()
 	_fade_to(0.0)
+
+
+## Each of the two ways to play has its own file.
+func _own_save() -> void:
+	if save.path == "" or not save.path.begins_with("user://wild"): return
+	var want := WildSave.FRESH if fresh() else "user://wild.json"
+	if save.path != want: save = WildSave.new(want)
 
 
 ## The letters fall, the paper closes over them, and only then the heavy work begins.
@@ -260,7 +283,7 @@ func _leave_practice() -> void:
 
 ## A new run from a word.
 func begin(word: String, from := 0) -> void:
-	plan = RunPlan.make(word, save.past)
+	plan = RunPlan.make(word, save.past, fresh())
 	line.assign([plan.you])
 	lost = 0
 	travel(from, 2.0)
@@ -269,13 +292,13 @@ func begin(word: String, from := 0) -> void:
 ## The run in the save file, from the start of its island.
 func resume() -> void:
 	var r := save.run
-	plan = RunPlan.make(r.seed, save.past)
+	plan = RunPlan.make(r.seed, save.past, fresh())
 	line.clear()
 	for k: Dictionary in r.kins: line.append(Kin.from_dict(k))
 	plan.hunter = Kin.from_dict(r.hunter)
 	plan.grazer = Kin.from_dict(r.grazer)
 	lost = int(r.get("lost", 0))
-	travel(int(r.at), float(r.get("hearts", 2.0)))
+	travel(mini(int(r.at), plan.length - 1), float(r.get("hearts", 2.0)))
 
 
 # --------------------------------------------------------------------- the planet turns, the next island grows
@@ -326,13 +349,13 @@ func _planet(e: int, i: int) -> void:
 	if e != _epoch: return
 	_fade_to(0.0)
 	globe.turn_to(i, 1.6)
-	if i in [2, 4] and not brain.is_valid() and _odds() < i / 2:
+	if i in [2, 4] and not fresh() and not brain.is_valid() and _odds() < i / 2:
 		await _change(e)
 		if e != _epoch: return
 	_card = Chapter.new()
 	add_child(_card)
 	var family := plan.order[i]
-	_card.show_for(i, family, words.line("ahead:" + Kin.FAMILIES[family]))
+	_card.show_for(i, family, words.line("ahead:" + Kin.FAMILIES[family]), plan.length)
 	await _wait(1.7)
 	if e != _epoch: return
 	globe.grow(i, 1.4)
@@ -347,15 +370,15 @@ func _build(e: int, i: int, hearts: float, count: int) -> void:
 	# building the island holds the picture for a second: that happens under the closed paper
 	_made_ahead()
 	var d: Dictionary = plan.islands[i]
-	d["last"] = i == 4
-	d["next"] = plan.order[i + 1] if i < 4 else -1
+	d["last"] = i == plan.length - 1
+	d["next"] = plan.order[i + 1] if i < plan.length - 1 else -1
 	sim = WildSim.make(plan.island(i, Tuning.new()), d, line, plan.hunter, plan.grazer, count, hearts)
 	sim.gentle = _gentle()
 	if not practising(): save.keep(plan.seed_text, at, line, plan.hunter, plan.grazer, hearts, lost)
 	view = WildView.new()
 	view.less_motion = settings.less_motion
 	view.visible = false
-	if i == 4: view.goal_override = -1                    # the last nest is empty
+	if i == plan.length - 1: view.goal_override = -1                    # the last nest is empty
 	add_child(view)
 	var built := [false]
 	view.ready_to_play.connect(func() -> void: built[0] = true)
@@ -369,6 +392,9 @@ func _build(e: int, i: int, hearts: float, count: int) -> void:
 	add_child(camera)
 	camera.less_motion = settings.less_motion
 	camera.planet = planet
+	camera.helps = fresh()
+	input.fresh = fresh()
+	shaper.fresh = fresh()
 	camera.setup(studio.rig.camera, view, sim, input)
 	camera.glimpse_over.connect(func() -> void: _glimpse = false)
 	view.shook.connect(camera.shake)
@@ -380,12 +406,18 @@ func _build(e: int, i: int, hearts: float, count: int) -> void:
 	if practising():
 		lesson = Lesson.new()
 		lesson.less_motion = settings.less_motion
+		lesson.fresh = fresh()
 		add_child(lesson)
 		lesson.setup(sim, hud, view, input, shaper)
 		lesson.skipped.connect(_leave_practice)
 		if _card:
 			_card.leave()
 			_card = null
+	elif fresh():
+		guide = Guide.new()
+		guide.less_motion = settings.less_motion
+		add_child(guide)
+		guide.setup(sim, hud, view, input, shaper)
 	sound = WildSound.new()
 	add_child(sound)
 	sound.setup(sim, view)
@@ -418,7 +450,7 @@ func _passing(what: String) -> void:
 		"egg":
 			if practising(): hud.tell("Your goal is that egg.", 2.5)
 			elif at == 0: hud.tell(words.line("arrive:egg"), 2.5)
-			elif at == 4: hud.tell(words.line("arrive:last"), 2.8)
+			elif at == plan.length - 1: hud.tell(words.line("arrive:last"), 2.8)
 		"over":
 			# it rises out of the blank clay as the camera passes, and from then on it can be seen from home
 			var a := sim.leader.pos
@@ -529,6 +561,8 @@ func _play(dt: float) -> void:
 			if b and b.role == WildSim.Role.PACK: lost += 1
 	view.take(ev)
 	view.step(dt)
+	if camera.helps:
+		camera.toward = lesson.where() if lesson and lesson.now() not in ["look", "hatch", "young"] else guide.where() if guide and guide.now != "young" else Vector2.INF
 	camera.step(dt)
 	if planet.k != studio.look.bend: studio.look.curl(planet.k)     # the sky loses its horizon with the land
 	hud.take(ev)
@@ -536,6 +570,7 @@ func _play(dt: float) -> void:
 	if lesson:
 		lesson.take(ev)
 		lesson.step(dt, hud.quiet)
+	if guide: guide.step(dt, hud.quiet)
 	sound.take(ev)
 	sound.step(dt)
 	if (planet.k > 0.0) != _curled:
@@ -557,7 +592,7 @@ func _play(dt: float) -> void:
 ## A grown one of a newer generation waits: Tab makes you that one. So nobody loses its animal in the middle of a fight.
 func _young() -> void:
 	var b := heir()
-	if lesson: return                                       # it says so itself
+	if lesson or guide: return                              # they say so themselves
 	if b and not _asked: hud.hint("%s  to switch to the grown young one." % ("Tab" if input.device == "keys" else "Back"))
 	elif b == null and _asked: hud.hint("")
 	_asked = b != null
@@ -611,6 +646,7 @@ func open_table() -> void:
 	view.visible = false
 	hud.hide_all(true)
 	if lesson: lesson.table(true)
+	if guide: guide.table(true)
 	sound.set_table(true)
 	view.studio_light(true)
 	shaper.less_motion = settings.less_motion
@@ -629,6 +665,7 @@ func _close_table() -> void:
 	view.visible = true
 	hud.hide_all(false)
 	if lesson: lesson.table(false)
+	if guide: guide.table(false)
 	view.studio_light(false)
 	sound.set_table(false)
 	state = S.PLAY
@@ -701,14 +738,14 @@ func _won() -> void:
 		await _fade_to(1.0)
 		if e == _epoch: _journey()
 		return
-	if at < 4 and not settings.less_motion:
+	if at < plan.length - 1 and not settings.less_motion:
 		camera.let_go()
 		create_tween().tween_property(camera, "zoom", 1.0, 3.2).set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_SINE)
 		await _wait(2.9)
 	if e != _epoch: return
 	await _fade_to(1.0)
 	if e != _epoch: return
-	if at < 4: travel(at + 1, hearts, count)
+	if at < plan.length - 1: travel(at + 1, hearts, count)
 	else: finish()
 
 
@@ -748,7 +785,7 @@ func finish() -> void:
 func _leave() -> int:
 	_epoch += 1
 	_play_input(false)
-	for n: Node in [view, camera, hud, sound, ending, title, _odd, _card, lesson]:
+	for n: Node in [view, camera, hud, sound, ending, title, _odd, _card, lesson, guide]:
 		if is_instance_valid(n): n.queue_free()
 	view = null
 	camera = null
@@ -759,6 +796,7 @@ func _leave() -> int:
 	_odd = null
 	_card = null
 	lesson = null
+	guide = null
 	sim = null
 	shaper.close()
 	planet.set_curl(0.0, Vector3.ZERO)

@@ -7,6 +7,11 @@ const CLAY: Array[int] = [6, 8, 9, 11, 12]       # how much a body carries on is
 ## Teeth for the hedge in spring, fins for the summer lake, spikes before the storms, a tail for the wet autumn slope, wings over the frozen canyon.
 const FIRST := "star281"
 const FIRST_ORDER: Array[int] = [Kin.MOUTH, Kin.FINS, Kin.SPIKES, Kin.TAIL, Kin.WINGS]
+## the short journey of somebody who has never played: three islands that ask for nothing but walking once the part is there. The first step
+## of each part is there from the start, so one brood an island is enough.
+const SHORT := 3
+const SHORT_ORDER: Array[int] = [Kin.MOUTH, Kin.FINS, Kin.TAIL, Kin.SPIKES, Kin.WINGS]
+const PLAIN: Array[int] = [Kin.MOUTH, Kin.FINS, Kin.TAIL, Kin.LEGS]
 
 ## the practice island: a purple Rowump with short legs, and one cliff. Nothing of it is saved.
 const LESSON := "next0"
@@ -17,10 +22,11 @@ var hunter: Kin
 var grazer: Kin
 var order: Array[int] = []       # the family each island asks for
 var islands: Array[Dictionary] = []
+var length := 5                  # how many of the five are played
 
 
 ## past: species played before ({seed, key, ...}, see Kin.to_dict): one of them may come back as a rival.
-static func make(text: String, past: Array = []) -> RunPlan:
+static func make(text: String, past: Array = [], short := false) -> RunPlan:
 	var p := RunPlan.new()
 	p.seed_text = text
 	if text == FIRST or text == LESSON: past = []
@@ -34,11 +40,25 @@ static func make(text: String, past: Array = []) -> RunPlan:
 	p.order.resize(5)
 	if text == FIRST: p.order.assign(FIRST_ORDER)
 	if text == LESSON: p.order.assign([Kin.LEGS, Kin.MOUTH, Kin.TAIL, Kin.FINS, Kin.WINGS])
+	if short and text != LESSON:
+		p.length = SHORT
+		if text == FIRST: p.order.assign(SHORT_ORDER)
+		else:
+			var plain: Array[int] = []
+			for g in PLAIN: if g != p.you.null_gene: plain.append(g)
+			_shuffle(plain, r)
+			plain.resize(SHORT)
+			for g in p.order: if not plain.has(g): plain.append(g)
+			p.order.assign(plain.slice(0, 5))
 	# it starts with the first step of two families, neither of them the one the first island asks for
 	var start: Array[int] = []
 	for g: int in [Kin.EYES, Kin.LEGS, Kin.MOUTH, Kin.TAIL]:
 		if start.size() < 2 and g != p.you.null_gene: start.append(g)
 	for g in start: p.you.set_step(g, 1)
+	if p.length == SHORT:
+		for i in SHORT:
+			p.you.set_step(p.order[i], 1)
+			if p.you.design.of_family(p.order[i]).is_empty(): p.you.design.sprout(p.order[i], text)
 	p.hunter = _rival(text + ":hunter", past, r, [Kin.EYES, Kin.LEGS, Kin.LEGS, Kin.MOUTH, Kin.MOUTH, Kin.TAIL])
 	p.grazer = _rival(text + ":grazer", past, r, [Kin.EYES, Kin.LEGS, Kin.MOUTH])
 	for i in 5:
@@ -48,9 +68,17 @@ static func make(text: String, past: Array = []) -> RunPlan:
 			"seed": "%s:%d" % [text, i], "index": i, "barrier": b, "clay": CLAY[i], "slope": r.randf_range(0.3, 0.75),
 			"wind": 0.85 if (kinds != 1 or b == Kin.SPIKES) else 0.0, "water": r.randf_range(0.4, 0.7) if (kinds != 0 or b == Kin.FINS) else 0.0,
 			"bird": i >= 1, "hunters": [1, 1, 2, 2, 3][i], "grazers": [5, 6, 6, 7, 7][i]})
+	if p.length == SHORT:                         # always clay enough for the part an island asks for
+		for i in SHORT: p.islands[i].clay = maxi(CLAY[i], p.you.clay() + _next_steps(p, i))
 	if text == LESSON: p.islands[0].merge({"wind": 0.0, "water": 0.0, "slope": 0.3, "clay": 9, "bird": false, "hunters": 0, "grazers": 3}, true)
 	for k: Kin in [p.you, p.hunter, p.grazer]: k.grow()
 	return p
+
+
+static func _next_steps(p: RunPlan, i: int) -> int:
+	var n := 0
+	for k in i + 1: n += Kin.clay_of(p.order[k], 2) - Kin.clay_of(p.order[k], 1)
+	return n
 
 
 ## The word of the next run: the first journey until somebody has got to the end of it (or lost three times), then always a new one.

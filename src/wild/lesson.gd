@@ -1,8 +1,9 @@
 class_name Lesson
-extends CanvasLayer
+extends TaskCard
 ## The practice island: one small calm island with one cliff, and one thing to do at a time. Each task stands at the top of the screen until
 ## it is done, and a mark shows where to go. It also keeps the island kind: hearts come in when they are needed, the young grow fast, and
 ## the one hunter comes when it is its turn and goes again.
+## `fresh` before setup(): for somebody who has never played, smaller tasks and the drawing of the keys.
 ## setup(); every frame take() the events of the ticks and step(); table() while the studio table is open. `skipped` when Enter was held.
 
 signal skipped
@@ -27,38 +28,49 @@ const SAYS := {
 	"done": ["Tutorial complete", "Every island needs a different part. Your first journey starts now.", "Every island needs a different part. Your first journey starts now."],
 }
 
+## The same island for somebody who has never held a mouse in a game: one hand, one key, one thing at a time.
+const STEPS_FRESH: Array[String] = ["look", "fwd", "steer", "jump", "run", "call", "eat", "hearts", "nest", "hunter", "wall", "lay", "hatch", "young", "climb"]
+const SAYS_FRESH := {
+	"look": ["Look around", "Move the [mouse] to the left and right.", "Push the [right stick] to the left and right.", ["Mouse"]],
+	"fwd": ["Walk forward", "Hold down [W].", "Push the [left stick] up.", ["W"]],
+	"steer": ["Walk to the arrow", "Hold down [W]. The way you look is the way you walk.\nTurn with the [mouse].", "Push the [left stick] up. The way you look is the way you walk.\nTurn with the [right stick].", ["W", "Mouse"]],
+	"jump": ["Jump", "Press [Space], the long key at the bottom.", "Press [A].", ["Space"]],
+	"run": ["Run", "Hold down [Shift] and [W] at the same time.", "Press the [left stick] in and push it up.", ["Shift", "W"]],
+	"call": ["Call the others", "Press [Q]. Your pack comes to you.\nIf you die, you carry on as one of them.", "Press [LB]. Your pack comes to you.\nIf you die, you carry on as one of them.", ["Q"]],
+	"eat": ["Eat some berries", "Walk to the bush with the arrow.\nThen press the [left mouse button].", "Walk to the bush with the arrow.\nThen press [X].", ["W", "Click"]],
+	"hearts": ["Collect three hearts", "They appear by themselves when your pack has eaten.\nThe number is at the top left.", "They appear by themselves when your pack has eaten.\nThe number is at the top left."],
+	"nest": ["Build a nest", "Walk to the arrow. Then press [E].", "Walk to the arrow. Then press [B].", ["W", "E"]],
+	"hunter": ["Chase the hunter away", "Walk up to it and press the [left mouse button]\na few times.", "Walk up to it and press [X] a few times.", ["W", "Click"]],
+	"wall": ["Try to climb the cliff", "Walk to the arrow and keep holding [W].", "Walk to the arrow and keep going.", ["W"]],
+	"lay": ["Go to a nest", "Your legs are too short, but your young can have longer ones.\nWalk to the arrow and press [E].", "Your legs are too short, but your young can have longer ones.\nWalk to the arrow and press [B].", ["W", "E"]],
+	"hatch": ["Wait for the eggs", "They hatch by themselves, and the young grow up quickly here.", "They hatch by themselves, and the young grow up quickly here."],
+	"young": ["Become the young one", "Press [Tab], at the left edge of the keyboard.\nIts legs are long enough to climb.", "Press [Back].\nIts legs are long enough to climb.", ["Tab"]],
+	"climb": ["Climb up to the egg", "Walk to the arrow. The young ones follow you.\nAt least three of you have to get there.", "Walk to the arrow. The young ones follow you.\nAt least three of you have to get there.", ["W", "Mouse"]],
+	"legs": ["Pick the legs", "Click the picture with the arrow.", "Move to the picture with the arrow and press [A]."],
+	"eggs": ["Now lay the eggs", "Click the dark button at the bottom right.", "Press [Start]."],
+	"again": ["The legs are still too short", "Go back to the nest, press [E]\nand pick the legs this time.", "Go back to the nest, press [B]\nand pick the legs this time.", ["W", "E"]],
+	"done": ["Tutorial complete", "Every island needs a different part.\nThe card at the top always tells you what to do next.", "Every island needs a different part.\nThe card at the top always tells you what to do next."],
+	"good": ["Well done", "", ""],
+}
+
 var sim: WildSim
-var hud: WildHud
 var view: WildView
-var input: WildInput
-var shaper: Shaper
-var less_motion := false
+var steps: Array[String] = STEPS
 var at := 0
 var step_t := 0.0
-var _page := Control.new()
-var _big: Font = load("res://assets/fonts/%s.ttf" % Ink.NAME)
-var _small: Font = load("res://assets/fonts/%s.ttf" % Ink.LINE)
-var _says := ""                       # what stands there now, a key of SAYS
-var _a := 0.0
-var _goes := false                    # the text that is done fades before the next one comes
 var _seen := {}                       # what has happened since this task began
 var _walked := 0.0
 var _was := Vector2.INF
 var _hunter := -1
 var _held := 0.0
-var _table := false
+var _looked := 0.0
+var _yaw := INF
+var _ran := 0.0
+var _good := 0.0                       # a word of praise between two tasks
 var _bush := -1
 var _look_t := 0.0
 var _quiet := true
 var _wrong := false
-
-
-func _init() -> void:
-	layer = 12
-	_page.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_page.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_page.draw.connect(_paint)
-	add_child(_page)
 
 
 func setup(p_sim: WildSim, p_hud: WildHud, p_view: WildView, p_input: WildInput, p_shaper: Shaper) -> void:
@@ -67,9 +79,11 @@ func setup(p_sim: WildSim, p_hud: WildHud, p_view: WildView, p_input: WildInput,
 	view = p_view
 	input = p_input
 	shaper = p_shaper
+	if fresh: steps = STEPS_FRESH
 	calm(sim)
 	if hud:
 		hud.lesson = true
+		hud.roof = 290.0 if fresh else 232.0
 		hud.show_egg = false
 		hud.allows = allows
 
@@ -82,13 +96,13 @@ static func calm(s: WildSim) -> void:
 	s.hearts = 0.0
 
 
-func now() -> String: return STEPS[at] if at < STEPS.size() else "done"
+func now() -> String: return steps[at] if at < steps.size() else "done"
 
 
 ## What the hand may do now: nobody lays eggs before it is their turn.
 func allows(offer: String) -> bool:
 	match offer:
-		"nest": return at >= STEPS.find("nest")
+		"nest": return at >= steps.find("nest")
 		"breed": return now() == "lay"
 	return true
 
@@ -118,6 +132,13 @@ func step(dt: float, quiet := false) -> void:
 		_was = l.pos
 	for b in sim.pack():
 		if b.age < 0.99: b.age = minf(b.age + dt / 9.0, 0.995)          # the last step is left to the rules
+	_good = maxf(_good - dt, 0.0)
+	if fresh:
+		if hud and hud.camera:
+			var y := hud.camera.global_rotation.y
+			if is_finite(_yaw): _looked += absf(wrapf(y - _yaw, -PI, PI))
+			_yaw = y
+		if l and l.alive() and l.vel.length() > l.kin.speed * 1.2: _ran += dt
 	_send_off(dt)
 	var want := {"hearts": 3.0, "nest": sim.price_nest(), "lay": sim.price_brood()}
 	if want.has(now()) and sim.hearts < want[now()]: sim.hearts = minf(sim.hearts + dt * 0.6, want[now()] + 0.01)
@@ -128,6 +149,10 @@ func step(dt: float, quiet := false) -> void:
 func _done() -> bool:
 	match now():
 		"walk": return _walked > 4.0
+		"look": return _looked > 1.2 or hud == null or step_t > 25.0
+		"fwd": return _walked > 1.2
+		"steer": return where().is_finite() and where().distance_to(sim.leader.pos) < 1.7
+		"run": return _ran > 0.7 or step_t > 40.0
 		"hearts": return sim.hearts >= 3.0 and step_t > 6.0
 		"nest": return _seen.has("nest") or sim.nests.size() > 1
 		"hunter":
@@ -154,9 +179,12 @@ func _next() -> void:
 	at += 1
 	step_t = 0.0
 	_seen.clear()
+	_walked = 0.0
+	_ran = 0.0
+	_good = 0.9 if fresh else 0.0
 	_wrong = false
 	if now() == "hunter": _bring_hunter()
-	if hud: hud.show_egg = at >= STEPS.find("climb")
+	if hud: hud.show_egg = at >= steps.find("climb") and not fresh
 	if now() == "wall": sim.missing = -1
 	if now() == "lay" and sim.missing < 0:                       # however the cliff was tried, now it is known
 		sim.missing = sim.isl.barrier
@@ -206,9 +234,12 @@ func _send_off(_dt: float) -> void:
 func where() -> Vector2:
 	var l := sim.leader
 	match now():
-		"walk", "eat":
+		"walk", "steer", "eat":
 			if _bush < 0 or sim.food_left[_bush] <= 0: _bush = _near_bush()
 			return sim.isl.food[_bush] if _bush >= 0 else Vector2.INF
+		"hunter":
+			var h := sim.get_beast(_hunter) if fresh else null
+			return h.pos if h and h.alive() else Vector2.INF
 		"nest":
 			var best := Vector2.INF
 			for p in sim.isl.sites:
@@ -222,7 +253,7 @@ func where() -> Vector2:
 			for n in sim.nests:
 				if not best.is_finite() or l.pos.distance_to(n.p) < l.pos.distance_to(best): best = n.p
 			return best
-		"climb": return Vector2.INF                                  # the dashed egg says that, as on every island
+		"climb": return sim.isl.goal if fresh else Vector2.INF                                  # the dashed egg says that, as on every island
 	return Vector2.INF
 
 
@@ -243,74 +274,44 @@ func _mark(dt: float) -> void:
 	if hud == null or _look_t > 0.0: return
 	_look_t = 0.2
 	var p := where() if sim.leader and sim.leader.alive() else Vector2.INF
-	var near: bool = p.is_finite() and p.distance_to(sim.leader.pos) < 1.2
-	hud.target = Vector3(p.x, view.ground_at(p) + (1.5 if now() == "wall" else 1.05), p.y) if p.is_finite() and not near else Vector3.INF
+	_point(p, view, sim.leader.pos, {"wall": 1.5, "climb": 2.4}.get(now(), 1.05))
 
 
 # --------------------------------------------------------------------- the words
 
-## While the studio table is open: which of its two things comes next.
-func table(on: bool) -> void:
-	_table = on
-	layer = 12 if not on else 8
-
-
 func _wanted() -> String:
 	if _table: return "eggs" if shaper and shaper.kin and sim.can_pass(shaper.kin) else "legs"
 	if _quiet and now() != "done": return ""
+	if _good > 0.0 and now() != "done": return "good"
 	if now() == "lay" and _wrong: return "again"
 	return now()
 
 
+func _words(key: String) -> Array: return SAYS_FRESH[key] if fresh else SAYS[key]
+
+
+func _dots() -> Vector2i: return Vector2i(at, steps.size()) if _says != "done" else Vector2i.ZERO
+
+
+func _foot() -> String: return "Hold [Enter] to skip" if not _quiet and now() != "done" and input and input.device == "keys" else ""
+
+
 func _process(dt: float) -> void:
-	var want := _wanted()
-	if want != _says:
-		_a = move_toward(_a, 0.0, dt * 6.0)
-		if _a <= 0.0: _says = want
-	elif _says != "": _a = move_toward(_a, 1.0, dt * 4.0)
+	super(dt)
 	var enter := not _table and not _quiet and input != null and input.enabled and (Input.is_physical_key_pressed(KEY_ENTER) or Input.is_physical_key_pressed(KEY_KP_ENTER))
 	_held = _held + dt if enter else 0.0
 	if _held > 1.0:
 		_held = -999.0
 		skipped.emit()
-	_page.queue_redraw()
 
 
-func _paint() -> void:
-	var k := minf(_page.size.x / 1920.0, _page.size.y / 1080.0)
-	var mid := _page.size.x * 0.5
-	if _says != "" and _a > 0.01:
-		var t: Array = SAYS[_says]
-		var line: String = t[1 if input == null or input.device == "keys" else 2]
-		var lift := 0.0 if less_motion else (1.0 - _a) * -12.0 * k
-		var px := roundi(26 * k)
-		var wide := maxf(_big.get_string_size(t[0], HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(48 * k)).x, _small.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x + 40.0 * k) + 88.0 * k
-		if _table:                                                # one line there: the animal needs the room
-			var head: float = _big.get_string_size(t[0], HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(32 * k)).x + 26.0 * k
-			var line_w := 0.0
-			for b: Array in Ink._bits(line): line_w += _small.get_string_size(b[0], HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(24 * k)).x + (24.0 * k * 0.72 if b[1] else 0.0)
-			var x := mid - (head + line_w) * 0.5
-			Ink.plate(_page, Rect2(x - 32.0 * k, 22.0 * k + lift, head + line_w + 64.0 * k, 66.0 * k), _a, Ink.PAPER, 33.0 * k)
-			Ink.write(_page, _big, t[0], Vector2(x, 66.0 * k + lift), roundi(32 * k), Ink.INK, _a, 0.0, false)
-			Ink.keyed(_page, _small, line, Vector2(x + head, 64.0 * k + lift), roundi(24 * k), Ink.INK, _a, 0.0, false)
-			return
-		var r := Rect2(mid - wide * 0.5, 30.0 * k + lift, wide, 158.0 * k)
-		Ink.plate(_page, r, _a, Ink.PAPER, 32.0 * k)
-		Ink.write(_page, _big, t[0], Vector2(mid, r.position.y + 58.0 * k), roundi(48 * k), Ink.INK, _a, 0.5, false)
-		Ink.keyed(_page, _small, line, Vector2(mid, r.position.y + 104.0 * k), px, Ink.INK, _a, 0.5, false)
-		# how far it is
-		for i in STEPS.size():
-			var p := Vector2(mid + (i - (STEPS.size() - 1) * 0.5) * 20.0 * k, r.end.y - 21.0 * k)
-			if i < at: _page.draw_circle(p, 5.0 * k, Color(Ink.INK, _a), true, -1.0, true)
-			elif i == at: _page.draw_circle(p, 7.0 * k, Color(Ink.WARM, _a), true, -1.0, true)
-			else: _page.draw_arc(p, 4.5 * k, 0.0, TAU, 20, Color(Ink.SOFT, _a), 1.6 * k, true)
-	if not _table and not _quiet and now() != "done" and input and input.device == "keys":
-		var at_p := Vector2(40.0 * k, _page.size.y - 40.0 * k)
-		var r := Ink.keyed(_page, _small, "Hold [Enter] to skip", at_p, roundi(20 * k), Ink.SOFT, 1.0, 0.0)
-		if _held > 0.0: _page.draw_line(Vector2(r.position.x + 14.0 * k, r.end.y - 2.0 * k), Vector2(lerpf(r.position.x + 14.0 * k, r.end.x - 14.0 * k, minf(_held, 1.0)), r.end.y - 2.0 * k), Ink.WARM, 4.0 * k, true)
+func _paint_foot(k: float) -> void:
+	var r := Ink.keyed(_page, _small, _foot(), Vector2(40.0 * k, _page.size.y - 40.0 * k), roundi(20 * k), Ink.SOFT, 1.0, 0.0)
+	if _held > 0.0: _page.draw_line(Vector2(r.position.x + 14.0 * k, r.end.y - 2.0 * k), Vector2(lerpf(r.position.x + 14.0 * k, r.end.x - 14.0 * k, minf(_held, 1.0)), r.end.y - 2.0 * k), Ink.WARM, 4.0 * k, true)
 
 
 ## The last word, when everybody has reached the egg.
 func finish() -> void:
-	at = STEPS.size()
+	at = steps.size()
+	_good = 0.0
 	if hud: hud.target = Vector3.INF

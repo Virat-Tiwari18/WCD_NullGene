@@ -57,6 +57,8 @@ var _breath_a := 0.0
 var _specials: Array[String] = []
 var _egg_a := 0.0                            # the dashed egg that says where the far nest is
 var lesson := false                          # the practice island speaks for itself: only deaths and prices are said here
+var guided := false                          # a card at the top says what to do: no lessons and no small talk from here
+var roof := 40.0                             # marks stay below this line, at 1080 lines
 var allows := Callable()                     # func(offer) -> bool: what the hand may do now, for the prompts
 var target := Vector3.INF                    # a place to go to: a mark over it, or at the edge of the screen
 var show_egg := true
@@ -145,8 +147,9 @@ func answered(family: int, hunts: bool) -> void:
 func _say_key(key: String, priority := NORMAL, vars := {}, gap := 0.0) -> void:
 	if gap > 0.0 and _clock - float(_last_said.get(key, -1e9)) < gap: return
 	if lesson and not (key.begins_with("died:") or key.begins_with("leader:") or key.begins_with("blocked:") or key in ["short_hearts", "at_nest"]): return
+	if guided and priority == IDLE: return
 	_last_said[key] = _clock
-	say(words.line(key, vars), 3.5 if priority < BIG else 4.5, priority)
+	say(words.line(key, vars), (3.5 if priority < BIG else 4.5) * (1.4 if guided else 1.0), priority)
 
 
 func _first(key: String, priority := IDLE) -> bool:
@@ -377,7 +380,7 @@ func _step_hint(dt: float) -> void:
 			_hint = WildWords.prompt(offer, device, int(price))
 			_hint_dim = sim.hearts < price
 	# at the far nest, and not enough of them
-	if l and l.alive() and sim.over == "" and l.pos.distance_to(sim.isl.goal) < 2.4:
+	if l and l.alive() and not guided and sim.over == "" and l.pos.distance_to(sim.isl.goal) < 2.4:
 		var all := sim.pack()
 		var here := 0
 		for b in all: if b.pos.distance_to(sim.isl.goal) < 1.9: here += 1
@@ -389,7 +392,7 @@ func _step_hint(dt: float) -> void:
 	if _forced != "" and (_hint == "" or _hint_dim):
 		_hint = _forced
 		_hint_dim = false
-	elif not quiet and not lesson and (_hint == "" or _hint_dim):
+	elif not quiet and not lesson and not guided and (_hint == "" or _hint_dim):
 		var what := _lesson()
 		if what != "":
 			_lesson_t[what] = float(_lesson_t.get(what, 0.0)) + dt
@@ -459,8 +462,8 @@ func _paint_egg(size: Vector2, k: float) -> void:
 ## Where a place in the world is on the screen: [the point, whether it is out of the picture, the way to it (0 is up)]. Out of the picture it is at the edge.
 func _spot(top: Vector3, size: Vector2, k: float) -> Array:
 	var edge := 46.0 * k
-	var roof := (232.0 if lesson else 40.0) * k                  # under the task of the practice island
-	var room := Rect2(Vector2(edge, roof), size - Vector2(edge * 2.0, roof + 170.0 * k))
+	var top_line := roof * k                                     # under the card
+	var room := Rect2(Vector2(edge, top_line), size - Vector2(edge * 2.0, top_line + 170.0 * k))
 	var at := camera.unproject_position(top)
 	if not camera.is_position_behind(top) and room.has_point(at): return [at, false, PI]
 	var basis := camera.global_transform.basis
@@ -583,7 +586,7 @@ func _paint_rising(k: float) -> void:
 
 
 func _paint_specials(size: Vector2, k: float) -> void:
-	if _specials.is_empty() or sim.leader == null or quiet: return
+	if _specials.is_empty() or sim.leader == null or quiet or guided: return
 	var chosen := sim.power % _specials.size()
 	var key: String = WildWords.KEYS[input.device if input else "keys"].special
 	for i in _specials.size():

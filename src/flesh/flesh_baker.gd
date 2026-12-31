@@ -980,6 +980,7 @@ func _hard_parts() -> void:
 					_stud(u, Vector3(sin(a), cos(a), 0), 0.062 * p.t * (1.15 - absf(k - 3.0) * 0.12), PALE, 0.55)
 
 
+static var eye_fine := 1              # portraits for the icon and the splash screen are taken with rounder eyes
 func _eye(e: Dictionary) -> void:
 	var c: Vector3 = e.at
 	var r: float = e.r
@@ -989,8 +990,8 @@ func _eye(e: Dictionary) -> void:
 	var y := back.cross(x)
 	var bas := Basis(x, y, back)
 	# the ball itself goes to a surface of its own
-	const RINGS := 9
-	const SEG := 14
+	var RINGS := 9 * eye_fine
+	var SEG := 14 * eye_fine
 	var first := o.eye_v.size()
 	for i in RINGS + 1:
 		var a := PI * i / RINGS

@@ -10,6 +10,7 @@ const DEADZONE := 0.22
 const STICK_YAW := 2.8                        # radians a second at full stick
 const STICK_PITCH := 1.8
 const WHEEL_STEP := 0.07                      # zoom per notch
+const CALM := 0.65                             # for somebody new the picture turns this much slower
 const PAD_ZOOM := 0.6                         # zoom a second on the d-pad
 
 ## action -> keys (physical), mouse buttons, pad buttons, pad axes as [axis, direction]
@@ -36,6 +37,7 @@ const ACTIONS := {
 }
 
 var device := "keys"                          # "keys" or "pad": what the hints name
+var fresh := false                            # somebody who has never played: calmer, and no zoom
 var enabled := true:                          # false while a menu is up: nothing is read
 	set(v):
 		enabled = v
@@ -106,7 +108,7 @@ func _input(event: InputEvent) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not enabled: return
 	if event is InputEventMouseMotion:
-		_look += Vector2(-event.screen_relative.x, event.screen_relative.y) * mouse_sense      # screen pixels: the same turn at any window size
+		_look += Vector2(-event.screen_relative.x, event.screen_relative.y) * mouse_sense * (CALM if fresh else 1.0)      # screen pixels: the same turn at any window size
 		return
 	if event.is_action_pressed("wild_pause"):
 		get_viewport().set_input_as_handled()      # the settings page hears it next and would shut again at once
@@ -119,9 +121,16 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("wild_call"): _call = true
 	if event.is_action_pressed("wild_next"): next_pressed.emit()
 	if event is InputEventJoypadButton and event.is_action_pressed("wild_run"): _pad_run = true
-	if event is InputEventMouseButton:
+	if event is InputEventMouseButton and not fresh:       # a wheel turned by accident would bend the land into a ball
 		if event.is_action_pressed("wild_out"): _zoom += WHEEL_STEP
 		if event.is_action_pressed("wild_in"): _zoom -= WHEEL_STEP
+
+
+## Walking straight on, with nothing else held: then the camera may help to steer.
+func straight_on() -> bool:
+	if not enabled: return false
+	var s := Input.get_vector("wild_left", "wild_right", "wild_back", "wild_fwd", DEADZONE)
+	return s.y > 0.5 and absf(s.x) < 0.3
 
 
 ## What the player wants, with walking turned to the way the camera looks. Pressed-now flags stay until used().
@@ -168,7 +177,7 @@ func take_look(dt: float) -> Vector2:
 func take_zoom(dt: float) -> float:
 	var out := _zoom
 	_zoom = 0.0
-	if not enabled: return 0.0
+	if not enabled or fresh: return 0.0
 	return out + (float(Input.is_joy_button_pressed(pad_id, JOY_BUTTON_DPAD_UP)) - float(Input.is_joy_button_pressed(pad_id, JOY_BUTTON_DPAD_DOWN))) * PAD_ZOOM * dt
 
 

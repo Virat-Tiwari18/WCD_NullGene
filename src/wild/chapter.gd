@@ -6,8 +6,8 @@ extends CanvasLayer
 var _card: PanelContainer
 
 
-func show_for(index: int, family: int, line: String) -> void:
-	show_words("%s of five.  %s." % [WildWords.NUMBER[index], WildWords.SEASONS[index]], WildWords.PLACE[family], line, 0.745)
+func show_for(index: int, family: int, line: String, of := 5) -> void:
+	show_words("%s of %s.  %s." % [WildWords.NUMBER[index], WildWords.number(of), WildWords.SEASONS[index]], WildWords.PLACE[family], line, 0.745)
 
 
 ## A small line, a big one and another small one on a piece of paper; y is its top, 0..1 of the screen.

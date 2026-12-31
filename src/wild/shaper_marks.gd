@@ -105,8 +105,19 @@ func _draw() -> void:
 	Ink.write(self, lines, shaper.key_hint(true), Vector2(eggs.get_center().x, eggs.end.y + 31.0 * s), roundi(20 * s), Ink.SOFT, 1.0, 0.5, false)
 	var back := back_rect()
 	Ink.plate(self, back, 1.0, PAPER, 27.0 * s)
+	if shaper.fresh:
+		var need := shaper.missing >= 0 and shaper.chosen != shaper.missing and shaper.kin.step(shaper.missing) < 2
+		_arrow(slot_rect(shaper.missing).get_center() - Vector2(0, 96.0 * s) if need else Vector2(eggs.get_center().x, eggs.position.y - 34.0 * s), s)
 	Ink.write(self, names, "Back", Vector2(back.get_center().x, back.position.y + 36.0 * s), roundi(26 * s), Ink.WARM if shaper.over_back else INK, 1.0, 0.5, false)
 	Ink.write(self, lines, shaper.key_hint(false), Vector2(back.get_center().x, back.end.y + 33.0 * s), roundi(20 * s), Ink.SOFT, 1.0, 0.5, false)
+
+
+## The same arrow as on the island, over what to click next.
+func _arrow(at: Vector2, s: float) -> void:
+	if not shaper.less_motion: at.y += (5.0 * sin(shaper.clock * 4.5) - 5.0) * s
+	draw_circle(at, 27.0 * s, PAPER, true, -1.0, true)
+	draw_circle(at, 23.0 * s, INK, true, -1.0, true)
+	draw_polyline(PackedVector2Array([at + Vector2(-10.0, -5.0) * s, at + Vector2(0.0, 7.0) * s, at + Vector2(10.0, -5.0) * s]), PAPER, 5.0 * s, true)
 
 
 func _draw_slots(s: float) -> void:

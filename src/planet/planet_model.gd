@@ -34,6 +34,7 @@ var _from := Quaternion.IDENTITY
 var _to := Quaternion.IDENTITY
 var _turn := 1.0
 var _turn_time := 1.0
+var _shown := COUNT                # islands this run does not reach are not drawn
 
 
 ## Builds the ball and the five islands of this run. All of them are still missing.
@@ -46,6 +47,7 @@ func setup(plan: RunPlan) -> void:
 	_dash.clear()
 	_extras.clear()
 	_clouds.clear()
+	_shown = plan.length
 	_grown.resize(COUNT)
 	_grown.fill(0.0)
 	_rate.resize(COUNT)
@@ -142,7 +144,7 @@ func _set_grown(i: int, g: float) -> void:
 	_water.set_shader_parameter("grown", _grown)
 	_mats[i].set_shader_parameter("grown", g)
 	_land[i].visible = g > 0.0
-	_dash[i].visible = g < 0.3
+	_dash[i].visible = g < 0.3 and i < _shown
 	_dash[i].transparency = smoothstep(0.0, 0.3, g)
 	# rocks and berries pop up once the land is nearly there
 	var up := smoothstep(0.7, 1.0, g)

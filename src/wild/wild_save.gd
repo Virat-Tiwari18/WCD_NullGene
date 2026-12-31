@@ -4,6 +4,7 @@ extends RefCounted
 
 const PAST_MAX := 24
 const LINE_MAX := 40
+const FRESH := "user://wild_first.json"      # the run of somebody who plays with every step explained: nobody loses theirs by lending the game
 
 var path := "user://wild.json"
 var run := {}                          # {seed, at, kins, hunter, grazer, hearts}; empty when no run is open

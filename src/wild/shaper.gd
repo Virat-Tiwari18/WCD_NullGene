@@ -54,6 +54,7 @@ const NEVER := "Your species can never grow this part."
 var chosen := -1                    # the family that takes this generation's genetic step
 var less_motion := false
 var device := "keys"
+var fresh := false                  # for somebody who has never played: an arrow over what to click, and only the words that matter
 
 # what ShaperMarks reads
 var icons := ShaperIcons.new()
@@ -76,6 +77,7 @@ var _base := PackedInt32Array()     # the steps without this generation's one
 var _undo: Array[Dictionary] = []
 var _holding := false
 var _open := false
+var _warned := false
 var _field: FleshBaker
 var _mats: Array[ShaderMaterial] = []
 var _glow: ShaderMaterial
@@ -134,6 +136,7 @@ func open(p_kin: Kin, p_clay: int, p_missing: int, p_meat: float, p_studio: Stud
 	trades = []
 	_holding = false
 	_said_t = 0.0
+	_warned = false
 	line = ""
 	_apply_steps()
 	_changed()
@@ -609,6 +612,11 @@ func _changed() -> void:
 ## Lay the eggs: hand the new generation over.
 func finish() -> void:
 	if not _open: return
+	if fresh and missing >= 0 and not _warned and chosen != missing and kin.step(missing) < 2 and missing != kin.null_gene:
+		_warned = true                                    # once; whoever wants it that way presses again
+		_shake(missing)
+		say("Pick the part in the dashed ring first.")
+		return
 	_end_lap()
 	_drag = {}
 	_holding = false
@@ -1264,6 +1272,9 @@ func _lines() -> void:
 	elif _over.get("kind", "") == "ball":
 		line = "Body"
 		sub_line = "Stick: move.   Triggers: thickness." if pad else "Drag: move.   Scroll: thickness.   Shift+scroll: width.   Alt+drag: pull out a new lump."
+	if fresh and slot < 0:
+		line = ""
+		sub_line = ""
 	if pad: line = line.replace("F: ", "Y: ")                # the special part has another button there
 	if _said_t > 0.0: line = _said
 

@@ -39,6 +39,8 @@ var zoom: float:                             # 0 behind the leader, 1 far above;
 		_zoom = clampf(v, 0.0, 1.0)
 		_zoom_to = _zoom
 var less_motion := false
+var helps := false                           # for somebody who has never played: it turns by itself, and straight on leads to `toward`
+var toward := Vector2.INF                    # the place the card at the top sends to
 var planet: Node3D = null                    # if set, has set_curl(k, centre)
 
 var cam: Camera3D
@@ -206,7 +208,7 @@ func step(dt: float) -> void:
 	_clock += dt
 	if input:
 		var turn := input.take_look(dt) if _air_t < 0.0 else input.take_look(dt) * 0.0
-		if turn.length() > 0.0005: _still = 0.0
+		if turn.length() > (0.003 if helps else 0.0005): _still = 0.0      # a hand that only rests on the mouse is not steering
 		yaw = wrapf(yaw + turn.x, -PI, PI)
 		pitch = clampf(pitch + turn.y, PITCH_LOW, PITCH_HIGH)
 		_zoom_to = clampf(_zoom_to + input.take_zoom(dt), 0.0, 1.0)
@@ -284,10 +286,31 @@ func _follow(body: FleshBody, dt: float) -> void:
 
 ## Walking with the mouse left alone brings the camera slowly round behind. Walking towards it does not spin it.
 func _swing(vel: Vector2, dt: float) -> void:
+	if helps:
+		_lead(vel, dt)
+		return
 	if _still < 2.0 or vel.length() < 0.3: return
 	var diff := wrapf(atan2(-vel.x, -vel.y) - yaw, -PI, PI)
 	var rate := 1.1 * clampf(cos(diff) + 0.35, 0.0, 1.0) * (0.5 if less_motion else 1.0)
 	yaw = wrapf(yaw + diff * (1.0 - exp(-rate * dt)), -PI, PI)
+
+
+## The same for somebody who has never steered a camera: sooner, and holding W is enough to get to the arrow. A hand on the mouse always wins.
+func _lead(vel: Vector2, dt: float) -> void:
+	if _still < 0.8: return
+	pitch = lerpf(pitch, atan2(UP - LOOK_UP, BACK + LOOK_AHEAD), 1.0 - exp(-0.8 * dt))      # looking at the sky or the ground does not last
+	if vel.length() < 0.25: return
+	var ease_in := smoothstep(0.8, 1.5, _still) * (0.6 if less_motion else 1.0)
+	if input and input.straight_on():
+		if not toward.is_finite(): return
+		var to := toward - Vector2(_focus.x, _focus.z)
+		if to.length() < 0.6: return
+		var off := wrapf(atan2(-to.x, -to.y) - yaw, -PI, PI)
+		var most := lerpf(1.0, 2.4, smoothstep(0.7, 1.8, absf(off)))      # behind you: round quickly, or you walk away from it
+		yaw = wrapf(yaw + clampf(off * 1.6, -most, most) * ease_in * dt, -PI, PI)
+		return
+	var diff := wrapf(atan2(-vel.x, -vel.y) - yaw, -PI, PI)
+	yaw = wrapf(yaw + diff * (1.0 - exp(-1.7 * ease_in * clampf(cos(diff) + 0.35, 0.0, 1.0) * dt)), -PI, PI)
 
 
 func _pack_size() -> int:

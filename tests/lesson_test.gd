@@ -17,24 +17,28 @@ func _init() -> void:
 	ok(int(p.islands[0].hunters) == 0 and not p.islands[0].bird and float(p.islands[0].wind) == 0.0, "a calm island")
 	for n in 6: _play(n, false)
 	_play(9, true)
+	for n in 6: _play(n, false, true)
+	_play(9, true, true)
 	_lost()
 	for key: String in Lesson.STEPS: ok(Lesson.SAYS.has(key), "words for %s" % key)
+	for key: String in Lesson.STEPS_FRESH + ["legs", "eggs", "again", "done", "good"]: ok(Lesson.SAYS_FRESH.has(key), "words for somebody new for %s" % key)
 	print("%d fails" % _bad)
 	quit(_bad)
 
 
-static func make() -> Array:
+static func make(fresh := false) -> Array:
 	var p := RunPlan.make(RunPlan.LESSON)
 	var kins: Array[Kin] = [p.you]
 	var s := WildSim.make(p.island(0, Tuning.new()), p.islands[0], kins, p.hunter, p.grazer, 4, 2.0)
 	var l := Lesson.new()
+	l.fresh = fresh
 	l.setup(s, null, null, null, null)
 	return [s, l]
 
 
 ## slow: lays eggs without the legs the first time.
-func _play(n: int, slow: bool) -> void:
-	var a := make()
+func _play(n: int, slow: bool, fresh := false) -> void:
+	var a := make(fresh)
 	var s: WildSim = a[0]
 	var l: Lesson = a[1]
 	s._r.seed = n
@@ -56,7 +60,7 @@ func _play(n: int, slow: bool) -> void:
 		if s.over == "gone": s.again()
 	var list := ""
 	for k: String in times: list += "%s %.0f  " % [k, times[k]]
-	ok(s.over == "won", "player %d%s reaches the egg after %.0f s, pack %d: %s" % [n, " who forgets the legs" if slow else "", s.time, s.pack().size(), list])
+	ok(s.over == "won", "player %d%s%s reaches the egg after %.0f s, pack %d: %s" % [n, " who is new" if fresh else "", " who forgets the legs" if slow else "", s.time, s.pack().size(), list])
 	l.free()
 
 
