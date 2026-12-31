@@ -116,6 +116,30 @@ func _by_hand() -> void:
 	check(t.kin.design.parts.size() <= Design.MAX_PARTS and room < 40, "there is an end to the parts")
 
 
+## The first animal of somebody new: the card stands there from the start, goes with the first part, and comes back only after six bare seconds.
+func _first_card() -> void:
+	var plan := RunPlan.make("card", [], false)
+	var s := Shaper.new()
+	s.fresh = true
+	root.add_child(s)
+	s.open(plan.bare(), RunPlan.START_CLAY, -1, 0.0, null, true)
+	var from_start := s.first_card() and s.first_words() == "Drag a picture onto the body."
+	for f in Kin.COUNT:
+		if s.add_part(f) >= 0: break
+	s._count_bare(0.1)
+	var gone := not s.first_card()
+	s.undo()
+	s._count_bare(5.0)
+	var not_yet := not s.first_card()
+	s._count_bare(1.5)
+	check(from_start and gone and not_yet and s.first_card(), "the first card: there, gone with the first part, back after six bare seconds (%s %s %s)" % [from_start, gone, not_yet])
+	s.device = "pad"
+	check(s.first_words() == "Move to a picture and press [A].", "and in the words of the pad")
+	s.fresh = false
+	check(not s.first_card(), "somebody who has played gets no card")
+	s.queue_free()
+
+
 ## With the pad in the hand only one thing looks chosen, whatever the mouse left behind.
 func _one_mark() -> void:
 	var s: Shaper = _make("shaper-pad", 12)[0]
@@ -153,6 +177,7 @@ func _initialize() -> void:
 	await process_frame
 	await _fits()
 	_one_mark()
+	_first_card()
 	var made := _make("shaper-a", 12)
 	var s: Shaper = made[0]
 	var parent: Kin = made[1]

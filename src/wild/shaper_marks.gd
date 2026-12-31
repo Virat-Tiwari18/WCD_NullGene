@@ -140,8 +140,47 @@ func _draw() -> void:
 		elif not shaper.first: _arrow(Vector2(eggs_rect().get_center().x, eggs_rect().position.y - 34.0 * s), s)
 	Ink.write(self, names, "Back", Vector2(back.get_center().x, back.position.y + 36.0 * s), roundi(26 * s), Ink.WARM if shaper.over_back else INK, 1.0, 0.5, false)
 	Ink.write(self, lines, shaper.key_hint(), Vector2(back.get_center().x, back.end.y + 33.0 * s), roundi(20 * s), Ink.SOFT, 1.0, 0.5, false)
+	if shaper.first_card(): _draw_first(s)
 	_draw_how(s)
 	_draw_in_hand(s)
+
+
+## One card at the top for the first animal somebody ever makes: the button to hold, an arrow, what to do and what it costs.
+func _draw_first(s: float) -> void:
+	var pad := shaper.device == "pad"
+	var one := shaper.first_words()
+	var two := "Every part costs clay."
+	var big := roundi(26 * s)
+	var small := roundi(22 * s)
+	var words := maxf(lines.get_string_size(one, HORIZONTAL_ALIGNMENT_LEFT, -1, big).x, lines.get_string_size(two, HORIZONTAL_ALIGNMENT_LEFT, -1, small).x)
+	var sign_w := 118.0 * s                       # the picture of the hand and its arrow
+	var r := Rect2(span().x * 0.5 - (words + sign_w + 68.0 * s) * 0.5, 30.0 * s, words + sign_w + 68.0 * s, 108.0 * s)
+	Ink.plate(self, r, 1.0, PAPER, 30.0 * s)
+	var mid := Vector2(r.position.x + 50.0 * s, r.get_center().y)
+	if pad: Ink.keyed(self, lines, "[A]", mid + Vector2(0.0, 11.0 * s), roundi(30 * s), INK, 1.0, 0.5, false)
+	else: _mouse(mid, s)
+	var from := mid + Vector2(38.0, 0.0) * s
+	var to := from + Vector2(48.0, 0.0) * s
+	draw_line(from, to, INK, 4.0 * s, true)
+	draw_colored_polygon(PackedVector2Array([to + Vector2(12.0, 0.0) * s, to + Vector2(-4.0, -9.0) * s, to + Vector2(-4.0, 9.0) * s]), INK)
+	var x := r.position.x + sign_w + 36.0 * s
+	Ink.write(self, lines, one, Vector2(x, r.position.y + 47.0 * s), big, INK, 1.0, 0.0, false)
+	Ink.write(self, lines, two, Vector2(x, r.position.y + 83.0 * s), small, Ink.SOFT, 1.0, 0.0, false)
+
+
+## A mouse as the card on the island draws it, filled, with the left button in coral.
+func _mouse(mid: Vector2, s: float) -> void:
+	var box := StyleBoxFlat.new()
+	box.bg_color = INK
+	box.set_corner_radius_all(int(20.0 * s))
+	var m := Rect2(mid - Vector2(20.0, 32.0) * s, Vector2(40.0, 64.0) * s)
+	draw_style_box(box, m)
+	var left := StyleBoxFlat.new()
+	left.bg_color = CORAL
+	left.corner_radius_top_left = int(17.0 * s)
+	draw_style_box(left, Rect2(m.position + Vector2(3.0, 3.0) * s, Vector2(15.0, 22.0) * s))
+	draw_line(m.position + Vector2(2.0, 27.0) * s, m.position + Vector2(38.0, 27.0) * s, PAPER, 2.0 * s, true)
+	draw_line(m.position + Vector2(20.0, 2.0) * s, m.position + Vector2(20.0, 27.0) * s, PAPER, 2.0 * s, true)
 
 
 ## The part between its picture and the body. Taken off the body it hangs, about to go.

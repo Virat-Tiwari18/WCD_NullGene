@@ -73,6 +73,9 @@ var trades: Array[Dictionary] = []  # {text, up, age}
 var trade_at := Vector2.ZERO
 var trade_fade := 1.0               # the words step aside while the animal runs over them
 var over_slot := -1
+const BARE_AGAIN := 6.0              # seconds a body is empty again before the card comes back
+var _bare_t := 0.0                    # seconds the first body has had nothing on it, after something was
+var _dressed := false                 # it has had a part
 var over_eggs := -1                 # which of the two nests of eggs the hand is over
 var brood := 0
 var over_back := false
@@ -159,6 +162,8 @@ func open(p_kin: Kin, p_clay: int, p_missing: int, p_meat: float, p_studio: Stud
 	_holding = false
 	_said_t = 0.0
 	_warned = false
+	_dressed = false
+	_bare_t = 0.0
 	line = ""
 	_apply_steps()
 	_changed()
@@ -813,6 +818,22 @@ func finish(how := -1) -> void:
 	done.emit(kin)
 
 
+## What to do with a bare body, for the hands in use.
+func first_words() -> String: return "Move to a picture and press [A]." if device == "pad" else "Drag a picture onto the body."
+
+
+## The card for somebody who has never made one: from the start, gone with the first part, back when the body has been bare for a while.
+func first_card() -> bool: return first and fresh and kin != null and kin.design.parts.is_empty() and (not _dressed or _bare_t >= BARE_AGAIN)
+
+
+func _count_bare(delta: float) -> void:
+	if not first: return
+	if kin.design.parts.is_empty(): _bare_t += delta
+	else:
+		_dressed = true
+		_bare_t = 0.0
+
+
 ## Show a line at the bottom for a moment.
 func say(text: String) -> void:
 	_said = text
@@ -1420,6 +1441,7 @@ func _process(delta: float) -> void:
 		_wheel_t -= delta
 		if _wheel_t <= 0.0: _end_wheel()
 	_pad_sticks(delta)
+	_count_bare(delta)
 	_due(delta)
 	_bake()
 	_frame(1.0 - exp(-6.0 * delta))
@@ -1598,8 +1620,8 @@ func _lines() -> void:
 	if over_paint.get("row", -1) == 2 and int(over_paint.i) == Looks.PATTERNS:
 		line = "Fur. Keeps the hunger down in the first frost."
 		sub_line = ""
-	# a bare body, and nothing else to say
-	if first and line == "" and kin.design.parts.is_empty() and in_hand.is_empty() and over_eggs < 0: line = "Make your animal. Every part costs clay."
+	# a bare body, and nothing else to say. Somebody new has it on a card at the top instead
+	if first and not fresh and line == "" and kin.design.parts.is_empty() and in_hand.is_empty() and over_eggs < 0: line = "%s Every part costs clay." % first_words()
 	if _said_t > 0.0: line = _said
 
 
