@@ -463,7 +463,7 @@ func _passing(what: String) -> void:
 			if practising(): hud.tell("This cliff is in the way.", 2.6)
 			elif at == 0: hud.tell(words.line("arrive:barrier"), 2.6)
 		"you":
-			if practising(): hud.tell("You're the %s in the middle." % plan.you.name, 3.0)
+			if practising() or (fresh() and at == 0): hud.tell("You're the %s in the middle." % plan.you.name, 3.0)
 			elif at == 0: hud.tell(words.line("arrive:you", {"name": plan.you.name}) if plan.seed_text == RunPlan.FIRST else "You're the %s in the middle. Feed your pack and lay eggs." % plan.you.name, 5.0)
 		"home":
 			_glimpse = false

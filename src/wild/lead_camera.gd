@@ -307,7 +307,9 @@ func _lead(vel: Vector2, dt: float) -> void:
 		if to.length() < 0.6: return
 		var off := wrapf(atan2(-to.x, -to.y) - yaw, -PI, PI)
 		var most := lerpf(1.0, 2.4, smoothstep(0.7, 1.8, absf(off)))      # behind you: round quickly, or you walk away from it
-		yaw = wrapf(yaw + clampf(off * 1.6, -most, most) * ease_in * dt, -PI, PI)
+		var past := to - vel * dt                 # the place swings round you as you walk by. Without this you would circle a berry close by for ever
+		var swing := clampf(wrapf(atan2(-past.x, -past.y) - atan2(-to.x, -to.y), -PI, PI), -3.0 * dt, 3.0 * dt)
+		yaw = wrapf(yaw + clampf(off * 1.6, -most, most) * ease_in * dt + swing * smoothstep(0.8, 1.5, _still), -PI, PI)
 		return
 	var diff := wrapf(atan2(-vel.x, -vel.y) - yaw, -PI, PI)
 	yaw = wrapf(yaw + diff * (1.0 - exp(-1.7 * ease_in * clampf(cos(diff) + 0.35, 0.0, 1.0) * dt)), -PI, PI)

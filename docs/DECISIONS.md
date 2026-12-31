@@ -101,3 +101,17 @@ Shown first as pictures and a clip from a look study made of the real game (`tes
 | Credits | Virat Tiwari, Winter Capstone Project, Digis and IITGN. Godot and Blender first, then the AI models, then "Code written with AI", then Spore as inspiration. |
 | What the parts promise | The one line per part at the table is written plainly and checked against the rules. The throwing arm promised longer throws and did not have them. Now it throws twice as far. |
 | Which version is the main one on GitHub | The one that is handed in. `main` was moved forward to it on 31 December. The first version stays on branch `first-version`. |
+
+### For somebody who has never played (31 December, 11:00 to 14:00)
+
+| Question | Decision |
+|---|---|
+| Who should be able to play it? | Also somebody who has never played a game. This is about how confusing it is and has nothing to do with how hard it is. |
+| Which controls? | WASD and the mouse stay. They are explained better, and the camera helps more. |
+| Who gets the simple version? | The game asks once at the start: "Have you played games like this before?" It can be changed in the settings. |
+| What does the game do for a new player? | It always shows the next step, with one line and one arrow on every island. The pack, jumping, running and the switch to the young one stay in the player's hands. |
+| How long is it for a new player? | Tutorial, three islands, then the ending. |
+| What if a new player loses? | Easy mode as it is. |
+| Whose run is it? | New players have their own saved game, so the run of whoever owns the computer is not touched. |
+| Icon | A: the purple animal, smiling, on yellow. |
+| Splash screen | 1: five animals looking up from the bottom edge, with the name of the game and "A game by Virat Tiwari" in the look of the title. |

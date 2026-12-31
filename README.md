@@ -2,7 +2,7 @@
 
 A game by Virat Tiwari for the Winter Capstone Project, Digis and IITGN.
 
-You lead a small pack of clay animals across five islands. Each island has a barrier you can only get past with a body part you don't have yet. You find out which one by failing, and your next generation can grow it.
+You lead a small pack of clay animals across the islands of a small clay planet. Each island has a barrier you can only get past with a body part you don't have yet. You find out which one by failing, and your next generation can grow it.
 
 The theme of the brief was The Missing Piece. In this game the missing piece is always a part of your own species.
 
@@ -12,7 +12,14 @@ The theme of the brief was The Missing Piece. In this game the missing piece is 
 
 Windows 10 or 11, 64-bit. Unzip the folder and start `NullGene.exe`. Nothing needs to be installed. If Windows shows a blue "Windows protected your PC" window, choose More info, then Run anyway. It appears because the file is not signed.
 
-The game opens with a short tutorial. A journey takes 20 to 30 minutes. The first journey is the same for everyone, and every one after that is generated new.
+The first time you start it, the game asks whether you have played games like this before.
+
+- **No, this is new to me.** Every step is explained with a picture of the keys to press, in the tutorial and on every island after it. The camera turns towards the next place by itself, easy mode is on, and the journey has three islands. It takes 10 to 20 minutes.
+- **Yes.** A short tutorial, then a journey of five islands. It takes 20 to 30 minutes.
+
+You can change this later under Settings, New player help. Both ways keep their own saved game. The first journey is the same for everyone, and every one after that is generated new.
+
+![The first island for a new player: the card at the top says what to do next and which keys to press](docs/book/img/guide.jpg)
 
 ## How it works
 
@@ -44,7 +51,7 @@ Your species also has one family of parts it can never grow, its null gene. The 
 | C or Ctrl | Crouch |
 | Tab | Switch to the grown young one |
 | Scroll wheel | Zoom |
-| Esc | Pause, settings, easy mode, all controls |
+| Esc | Pause, settings, easy mode, new player help, all controls |
 | F11 | Fullscreen |
 
 Gamepads work too. The game saves at the start of every island.
@@ -79,13 +86,13 @@ Gamepads work too. The game saves at the start of every island.
 godot --headless --path . --export-release "Windows" build/NullGene.exe
 ```
 
-To check that an exported file runs, start it like this. It saves pictures of the opening card, the title and the tutorial island next to the given path, then quits. It does not touch a saved game.
+To check that an exported file runs, start it like this. It saves pictures of the splash screen, the title and the tutorial island next to the given path, then quits. It does not touch a saved game.
 
 ```text
 NullGene.exe -- --shot C:\path\to\proof.png
 ```
 
-The run is saved in `user://wild.json` and the settings in `user://settings.cfg`. The tests are described in [docs/CODE.md](docs/CODE.md).
+The run is saved in `user://wild.json`, the run of a new player in `user://wild_first.json`, and the settings in `user://settings.cfg`. The tests are described in [docs/CODE.md](docs/CODE.md).
 
 ## Credits
 

@@ -2,7 +2,7 @@
 
 **Status: finished.** This describes the game as it is handed in on 31 December 2026. The illustrated version is the [design document (PDF)](Null%20Gene%20design%20document.pdf). The reasons behind it are in [DECISIONS.md](DECISIONS.md), the scripts in [CODE.md](CODE.md).
 
-You lead a small pack of clay animals in third person across five islands on a small clay planet. Each island has one barrier across the way. When you fail at it, the part you are missing appears as a dashed outline on your body. You feed the pack to get hearts, pay for nests and eggs with them, and grow that part in your young.
+You lead a small pack of clay animals in third person across five islands on a small clay planet, or three if you are new to games. Each island has one barrier across the way. When you fail at it, the part you are missing appears as a dashed outline on your body. You feed the pack to get hearts, pay for nests and eggs with them, and grow that part in your young.
 
 The first version (29 December), where you shaped a species and watched fourteen of them walk an island alone, is described in [DESIGN_HERD.md](DESIGN_HERD.md). Its pictures are in `docs/captures/`.
 
@@ -33,12 +33,28 @@ The first journey is the same for everybody (`RunPlan.FIRST`): a yellow Zewump t
 
 A small island with one cliff (`RunPlan.LESSON`, `src/wild/lesson.gd`). Twelve tasks, one at a time, with a marker that shows where. It covers walking, jumping, calling the pack, eating, hearts, building a nest, fighting a hunter, failing at a barrier, growing a part, switching to the young one and reaching the egg. It takes about three minutes, cannot be lost, can be skipped, and can be played again from the title.
 
+### For people who have never played a game
+
+The rules stay the same. What changes is how much a player has to know, remember and do at the same time.
+
+- **One question at the start.** "Have you played games like this before?" Whoever answers "No, this is new to me" gets everything below. It can be changed under Settings, New player help.
+- **One thing at a time.** The tutorial has fifteen tasks instead of twelve, and each one asks for a single action. After each one a short "Well done" shows that it worked.
+- **The keys are drawn.** The card at the top shows a small keyboard and a mouse, with the keys that are needed now marked dark.
+- **The next step on every island.** The same card stays after the tutorial (`src/wild/guide.gd`) with one line and one arrow: see what is in the way, eat, build a nest, lay eggs, wait for the young, become one of them, cross, call the others. Everything else that is normally written on the screen is hidden.
+- **The camera helps.** Holding W is enough to get to the arrow, because the camera turns towards it. The mouse is slower and the scroll wheel does nothing.
+- **At the table** an arrow points at the part to pick and then at "Lay eggs". There is always enough clay for the part.
+- **A shorter journey.** Three islands with the hedge, the lake and the wet slope, then the same ending. Easy mode is on.
+- **Its own saved game**, so two people can use the same computer.
+
+To check this, a test plays the real game and does only what the card says: it presses only the keys that are drawn and never moves the mouse to look around. It reaches the ending.
+
 ## 2. How it looks and reads
 
 - **Painted clay.** Three soft steps of light, painted edges, a thin dark outline, thumbprints and paper grain. Strong flat colours, big white eyes under caps of clay.
 - **A dashed line means missing.** The letter in the title, the part on your body, the free nest sites, the null gene on the table, the islands you have not reached.
 - **Unexplored land is white clay.** Ground and plants stand there from the start. Their colour spreads as the pack walks through.
 - **Text.** `Bagel Fat One` for names and `DM Mono` for lines. Every word is dark ink on its own piece of paper, never below 20 px at 1080p, with a contrast of at least 4.5 to 1.
+- **The splash screen and the icon.** The name with its missing letter, "A game by Virat Tiwari", and five animals that look up from the bottom edge, blink and duck away. The name stands exactly where the title shows it, so one becomes the other. The icon is one of the five, purple on yellow.
 - **Few signs.** The number of hearts and one dot per animal. Hungry animals droop, tired ones pant.
 - **Spore** was the reference for how free a body can be. Nothing should look as if it came from there.
 

@@ -580,6 +580,7 @@ func _paint_rising(k: float) -> void:
 		if camera.is_position_behind(at): continue
 		var t: float = h.t
 		var p := camera.unproject_position(at) + Vector2(0, -34.0 * k * t * (0.5 if less_motion else 1.0))
+		if not p.is_finite() or p.length() > 20000.0: continue      # right beside the lens it lands far off the screen, too far to draw
 		var a := clampf(minf(t / 0.12, (1.0 - t) / 0.35), 0.0, 1.0)
 		_shape(p, 11.5 * k, Color(PAPER, a * 0.8))
 		_shape(p, 9.0 * k, Color(CORAL, a))

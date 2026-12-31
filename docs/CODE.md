@@ -13,9 +13,9 @@ The rule for the whole project: **the rules know nothing about pictures.** `Wild
 | File | Role |
 | --- | --- |
 | `src/wild/kin.gd` | `Kin`: one species. Its genome (`steps[13]`, `branch`, `null_gene`), shape, looks and generation, what a part costs (`COST`), what the numbers do (`measure`, `grow`), and what a generation knows (`WITS`). |
-| `src/wild/run_plan.gd` | `RunPlan`: a whole journey from one word: five barriers in order, islands, clay limits, rivals. `FIRST` is the first journey everybody gets, `LESSON` the tutorial island. |
+| `src/wild/run_plan.gd` | `RunPlan`: a whole journey from one word: five barriers in order, islands, clay limits, rivals. `FIRST` is the first journey everybody gets, `LESSON` the tutorial island. With `short` a journey has three islands with the plainest barriers. |
 | `src/wild/wild_sim.gd` | `WildSim`: the rules of one island. Fixed tick `DT = 1/60`. Walking, pack, hunters, grazers, barriers, weather, sea, fish, bird, eggs and hearts. |
-| `src/wild/wild_save.gd` | `WildSave`: `user://wild.json` with the journey in progress, earlier species and whether the tutorial is done. Only usable values are read back. |
+| `src/wild/wild_save.gd` | `WildSave`: `user://wild.json` (new players: `user://wild_first.json`) with the journey in progress, earlier species and whether the tutorial is done. Only usable values are read back. |
 | `src/core/island.gd` | `Island`: the ground of one island on a 45 x 33 grid, barrier, food, nests, boulders. Made by `make_wild()`. |
 | `src/core/sea.gd` | `Sea`: shore, depth and rocks round an island. Rules and picture both read it, so nobody swims through a rock you can see. |
 | `src/core/odd.gd` | `Odd`: the mutations to choose from after an island. |
@@ -25,9 +25,11 @@ The rule for the whole project: **the rules know nothing about pictures.** `Wild
 | File | Role |
 | --- | --- |
 | `src/wild/wild_game.gd` | `WildGame`: from the opening card to the ending. Which island, when the table opens, who takes over, what is saved. |
-| `src/wild/lesson.gd` | `Lesson`: the tutorial island, twelve tasks one after another, and what is made easy for it. |
+| `src/wild/task_card.gd` | `TaskCard`: the card at the top with a task, the picture of the keys and the arrow in the world. |
+| `src/wild/lesson.gd` | `Lesson`, a `TaskCard`: the tutorial island, twelve tasks one after another, fifteen smaller ones for new players, and what is made easy for it. |
+| `src/wild/guide.gd` | `Guide`, a `TaskCard`: the next step on every island for new players. `pick()` reads the rules and decides which one. |
 | `src/wild/wild_input.gd` | `WildInput`: keyboard, mouse and gamepad become one `Wish`. |
-| `src/wild/lead_camera.gd` | `LeadCamera`: the camera behind the leader. Looks over followers and round rocks, flies over a new island. |
+| `src/wild/lead_camera.gd` | `LeadCamera`: the camera behind the leader. Looks over followers and round rocks, flies over a new island. With `helps` it turns towards the arrow while W is held. |
 | `src/wild/wild_view.gd` | `WildView`: draws the island, the animals, food, nests, weather and time of day. |
 | `src/wild/barrier_view.gd` | One look for each of the ten barriers. |
 | `src/wild/big_fish.gd`, `big_bird.gd`, `sea_life.gd`, `home_marks.gd`, `splats.gd` | The fish at the edge of the map, the bird, the mussels, the stones round a hunter's home, the clay drops of the dead. |
@@ -43,7 +45,8 @@ The rule for the whole project: **the rules know nothing about pictures.** `Wild
 | File | Role |
 | --- | --- |
 | `src/ui/ink.gd` | `Ink`: the only place that writes text. Dark ink on its own piece of paper, nothing below 20 px at 1080p. Use `Ink.write()`, `Ink.keyed()` for keys such as `[E]`, or `Ink.dress()` for a `Label`. |
-| `src/ui/opening.gd` | The first card: "A game by Virat Tiwari". |
+| `src/ui/opening.gd` | The splash screen: the name, "A game by Virat Tiwari" and the five animals. `assets/boot.png` is its first frame, which the engine shows while it loads. |
+| `src/ui/first_time.gd` | `FirstTime`: the question whether somebody has played before. |
 | `src/ui/title.gd` | The title and its buttons. |
 | `src/ui/settings.gd` | Pause, settings and the list of controls. |
 
@@ -157,6 +160,7 @@ godot --headless --path . --script res://tests/NAME.gd
 | --- | --- |
 | `wild_core` | The rules: every barrier stops who lacks the part and lets pass who has it, food, hearts, saving, speed of a tick |
 | `lesson_test` | The tutorial: order of the tasks, and that every one can be done |
+| `guide_test` | The help for new players: somebody who does only what the card says wins journeys of three islands |
 | `ink_test` | Contrast and size of all text, and that no script writes text past `Ink` |
 | `wild_input_test` | Keyboard, mouse and gamepad, and the sentences |
 | `shaper_test`, `lap_test` | The studio table, and the lap an animal trots on it |
@@ -181,6 +185,8 @@ The `look_*.tscn` scenes start the real game, play a scene and save pictures. Th
 ```text
 python tools/gpu_run.py --timeout 300 -- res://tests/look_journey.tscn -- ending
 python tools/gpu_run.py --timeout 300 -- res://tests/look_lesson.tscn
+python tools/gpu_run.py --timeout 580 -- res://tests/look_newcomer.tscn -- journey
+python tools/gpu_run.py --timeout 100 -- res://tests/look_opening.tscn
 python tools/gpu_run.py --timeout 300 -- res://tests/look_places.tscn -- title table hud
 ```
 

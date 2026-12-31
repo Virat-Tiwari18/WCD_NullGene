@@ -17,6 +17,14 @@ put('title', T + 'title_plain.jpg', 1920, (0, 0, 1, .9))
 put('start', T + '01_title.jpg', 1280)
 put('lesson', T + '103_eat.jpg', 1280)
 put('lesson2', T + '120_table.jpg', 1280)
+# the splash screen, the question and the help for new players: tests/look_opening.tscn, tests/look_newcomer.tscn -- journey
+N = '.local/shots/newcomer/'
+put('splash', '.local/shots/opening/o_160.png', 1280)
+put('ask', '.local/shots/opening/ask.png', 1280)
+put('first', N + '0_t_wall.jpg', 1280)
+put('pick', N + '0_table_legs.jpg', 1280)
+put('guide', N + '2_find.jpg', 1280)
+put('guide2', N + '2_cross.jpg', 1280)
 # frames of filmed journeys: tests/look_journey.tscn -- islands=3 live, from=3 islands=2 live, from=4 live cross
 for n, f in {'missing': 'X/0080', 'fall': 'X/0067', 'egg': 'A/0008', 'over': 'A/0011', 'feed': 'A/0022', 'hedge': 'A/0049', 'teeth': 'A/0054', 'pack': 'A/0113', 'home': 'B/0107',
              'larder': 'A/0118', 'beach': 'A/0085', 'totem': 'A/0133', 'swim': 'A/0129', 'bird': 'B/0018', 'tail': 'B/0074', 'snow': 'B/0099', 'dusk': 'B/0107', 'empty': 'B/0081'}.items():
