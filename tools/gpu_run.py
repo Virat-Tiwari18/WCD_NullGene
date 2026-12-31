@@ -19,13 +19,29 @@ def alive(pid):
     return re.search(rf"\b{pid}\b", out) is not None
 
 
+def drop(text):
+    """Remove the lock, but only while it is still the one that says `text`: somebody else may have a fresh one by now."""
+    aside = LOCK.with_name(f"gpu.lock.{os.getpid()}.old")
+    try:
+        if LOCK.read_text(encoding="utf-8", errors="replace").strip() != text:
+            return
+        os.replace(LOCK, aside)
+        if aside.read_text(encoding="utf-8", errors="replace").strip() == text:
+            aside.unlink()
+        else:
+            os.replace(aside, LOCK)
+    except OSError:
+        pass
+
+
 def take(what):
     end, said = time.time() + WAIT, None
     while time.time() < end:
         try:
+            mine = f"WinCap_Dig_2, {what}, PID {os.getpid()}, {time.strftime('%Y-%m-%d %H:%M:%S')}"
             with open(LOCK, "x", encoding="utf-8") as f:
-                f.write(f"WinCap_Dig_2, {what}, PID {os.getpid()}, {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
-            return
+                f.write(mine + "\n")
+            return mine
         except FileExistsError:
             pass
         try:
@@ -34,7 +50,7 @@ def take(what):
             continue
         pid = re.search(r"pid\D{0,3}(\d+)", text, re.I)
         if pid and not alive(pid[1]):
-            LOCK.unlink(missing_ok=True)
+            drop(text)
             continue
         if text != said:
             print(f"[gpu] waiting: {text}", flush=True)
@@ -49,7 +65,7 @@ def main():
     timeout = float(own[own.index("--timeout") + 1]) if "--timeout" in own else 120
     exe = own[own.index("--exe") + 1] if "--exe" in own else GODOT
     cmd = [exe] + ([] if "--exe" in own else ["--path", str(ROOT)]) + ["--resolution", "1920x1080", "--max-fps", "60", *game]
-    take(" ".join(game)[:80] or "game")
+    mine = take(" ".join(game)[:80] or "game")
     proc = None
     try:
         proc = subprocess.Popen(cmd, cwd=ROOT)
@@ -61,7 +77,7 @@ def main():
     finally:
         if proc and proc.poll() is None:
             subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
-        LOCK.unlink(missing_ok=True)
+        drop(mine)
     sys.exit(code)
 
 

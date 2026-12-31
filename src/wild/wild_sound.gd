@@ -7,7 +7,8 @@ extends Node3D
 const POOL := 16
 const DIR := "res://assets/audio/"
 ## loudness of each bed at full, dB
-const BED_DB: Dictionary = {"wind": -9.0, "storm": -7.0, "night": -12.0, "hum": -5.0}
+const BED_DB: Dictionary = {"wind": -9.0, "storm": -7.0, "night": -12.0, "hum": -5.0, "sea": -13.0, "rain": -9.0}
+const PULSE_FROM := 0.08           # less danger than this and the heart is not heard
 const DAY: Array[int] = [-12, -10, -8, -5, -3, 0, 2, 4, 7, 9]
 const NIGHT: Array[int] = [-12, -9, -7, -5, -2, 0, 3, 5, 7, 10]
 const SPECIAL: Dictionary = {WildSim.Ev.LASH: "whoosh", WildSim.Ev.CHARGE: "whoosh", WildSim.Ev.DASH: "whoosh", WildSim.Ev.DOME: "thud",
@@ -39,6 +40,9 @@ var _next_warm := 0.0
 var _next_chatter := 5.0
 var _next_hoot := 0.0
 var _table := false
+var _heart: AudioStreamPlayer        # one only: never two beats at once
+var _threat := 0.0                   # 0..1, smoothed: how near the thing that wants the pack is
+var _beat_in := 0.0                  # seconds to the next beat
 
 
 func setup(p_sim: WildSim, p_view: Node3D) -> void:
@@ -50,6 +54,8 @@ func setup(p_sim: WildSim, p_view: Node3D) -> void:
 	_walked.clear()
 	_rushing.clear()
 	_table = false
+	_threat = 0.0
+	_beat_in = 0.0
 	if _pool.is_empty(): _make_players()
 	_warm()
 
@@ -79,6 +85,9 @@ func _make_players() -> void:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
 		_notes.append(p)
+	_heart = AudioStreamPlayer.new()
+	_heart.stream = _stream("pulse")
+	add_child(_heart)
 
 
 func _player_3d() -> AudioStreamPlayer3D:
@@ -102,6 +111,8 @@ func set_table(on: bool) -> void:
 	if not on: return
 	# at once: nobody may be calling step() while the table is up
 	_later.clear()
+	_threat = 0.0
+	if _heart: _heart.stop()
 	for n: String in _beds:
 		_amp[n] = 0.0
 		(_beds[n] as Node).call("stop")
@@ -121,7 +132,7 @@ func _stream(n: String) -> AudioStream:
 
 
 ## A one-shot at a place. When all 16 are busy the least important and oldest gives way.
-func _shot(s: AudioStream, n: String, at: Vector3, db: float, pitch := 1.0, rank := 1) -> void:
+func _shot(s: AudioStream, n: String, at: Vector3, db: float, pitch := 1.0, rank := 1, reach := 3.0) -> void:
 	if s == null or Sfx.mute or Sfx.sound <= 0 or not is_inside_tree(): return
 	var best := -1
 	for i in POOL:
@@ -135,6 +146,7 @@ func _shot(s: AudioStream, n: String, at: Vector3, db: float, pitch := 1.0, rank
 	_since[best] = _time
 	p.stream = s
 	p.pitch_scale = clampf(pitch, 0.3, 3.0)
+	p.unit_size = reach
 	p.volume_db = db + Sfx.to_db(Sfx.sound)
 	p.global_position = at
 	p.play()
@@ -142,13 +154,13 @@ func _shot(s: AudioStream, n: String, at: Vector3, db: float, pitch := 1.0, rank
 
 
 ## A file, at most once every `gap` seconds.
-func _fx(n: String, at: Vector3, db: float, pitch := 1.0, rank := 1, gap := 0.05) -> void:
+func _fx(n: String, at: Vector3, db: float, pitch := 1.0, rank := 1, gap := 0.05, reach := 3.0) -> void:
 	if _time < float(_gate.get(n, 0.0)): return
 	_gate[n] = _time + gap
-	_shot(_stream(n), n, at, db, pitch * _r.randf_range(0.95, 1.05), rank)
+	_shot(_stream(n), n, at, db, pitch * _r.randf_range(0.95, 1.05), rank, reach)
 
 
-func _voice(b: WildSim.Beast, word: String, db := -4.0, rank := 2) -> void:
+func _voice(b: WildSim.Beast, word: String, db := -4.0, rank := 2, tone := 1.0) -> void:
 	if b == null or (rank < 3 and _time < float(_spoke.get(b.id, 0.0))): return
 	var s := Voice.ready(b.kin, word)
 	if s == null:
@@ -158,7 +170,7 @@ func _voice(b: WildSim.Beast, word: String, db := -4.0, rank := 2) -> void:
 	var pitch := 0.95 + 0.1 * fposmod(b.seed * 0.137, 1.0)
 	if b.young(): pitch *= 1.8
 	elif b.do == WildSim.Do.OLD: pitch *= 0.84
-	_shot(s, word, _at(b), db, pitch, rank)
+	_shot(s, word, _at(b), db, pitch * tone, rank)
 
 
 func _later_voice(id: int, word: String, delay: float, db: float, rank := 2) -> void:
@@ -178,6 +190,11 @@ func _on(p: Vector2) -> Vector3:
 	return Vector3(p.x, _ground(p) + 0.1, p.y)
 
 
+## A place on the water.
+func _sea_at(p: Vector2) -> Vector3:
+	return Vector3(p.x, Sea.LEVEL + 0.1, p.y)
+
+
 ## A heavy body steps and lands low, a small one high.
 func _weight(b: WildSim.Beast) -> float:
 	return clampf(1.1 / (pow(b.kin.bulk, 0.6) * maxf(b.size, 0.3)), 0.6, 1.9)
@@ -191,7 +208,7 @@ func take(events: Array) -> void:
 		var here := _at(sim.leader) if sim.leader else Vector3.ZERO
 		# the beast named first, where there is one
 		var b: WildSim.Beast = null
-		if e.size() > 1 and e[1] is int and ev not in [WildSim.Ev.MISSING, WildSim.Ev.GONE, WildSim.Ev.SNAP]: b = sim.get_beast(e[1])
+		if e.size() > 1 and e[1] is int and ev not in [WildSim.Ev.MISSING, WildSim.Ev.GONE, WildSim.Ev.SNAP, WildSim.Ev.FISH]: b = sim.get_beast(e[1])
 		var at := _at(b) if b else here
 		if SPECIAL.has(ev):
 			_fx(SPECIAL[ev], at, -5.0, 0.6 if ev == WildSim.Ev.STINK else 1.0, 3)
@@ -201,11 +218,14 @@ func take(events: Array) -> void:
 				_fx("bite", at, -4.0, 1.0, 3)
 				_voice(sim.get_beast(e[2]), "hurt", -3.0, 3)
 			WildSim.Ev.DIED:
+				if str(e[2]) == "fish": continue          # swallowed: nothing is left to splat or to complain
 				_fx("splash", at, -10.0, 1.3, 2)
 				_voice(b, "die", -2.0, 4)
 			WildSim.Ev.ATE:
 				var food := _on(e[2])
-				if int(e[3]) < 2: _fx("pop", food, -9.0, _r.randf_range(0.85, 1.3), 1, 0.08)
+				var kind := int(e[3])
+				if kind < 2: _fx("pop", food, -9.0, _r.randf_range(0.85, 1.3), 1, 0.08)
+				elif kind == 4: _fx("shell", at, -7.0, _r.randf_range(0.85, 1.2), 2, 0.08)     # a mussel; 3 is meat
 				_fx("chew", at, -10.0 if b == sim.leader else -17.0, _weight(b) if b else 1.0, 1, 0.16)
 				if _time >= float(_gate.get("eat", 0.0)):
 					_gate["eat"] = _time + 1.1
@@ -312,6 +332,27 @@ func take(events: Array) -> void:
 				_voice(b, "hurt", -9.0, 1)
 			WildSim.Ev.POISON:
 				_fx("bubble", at, -9.0, 1.0, 2)
+			WildSim.Ev.WADE:
+				_fx("splash", at, -14.0, 1.35, 1, 0.3)
+			WildSim.Ev.SWIM:
+				_fx("splash", at, -8.0, 1.0, 2, 0.3)
+			WildSim.Ev.ASHORE:
+				_fx("splash", at, -6.0, 0.9, 3)
+				_fx("sfx_glug", at, -8.0, 1.0, 3)
+				_voice(b, "gasp", -5.0, 3)
+			WildSim.Ev.FISH:
+				# state 1 far and soft, 2 nearer, 3 it comes up
+				var up := _sea_at(e[2])
+				match int(e[1]):
+					1: _fx("fish", up, -14.0, 1.0, 4, 1.0, 8.0)
+					2: _fx("fish", up, -6.0, 1.0, 4, 1.0, 8.0)
+					3:
+						_fx("whoosh", up, -2.0, 0.5, 5, 0.3, 6.0)
+						_fx("splash", up, 0.0, 0.8, 5, 0.0, 6.0)
+			WildSim.Ev.EATEN:
+				_fx("gulp", _sea_at(e[2]), 0.0, 1.0, 5, 0.6, 8.0)
+			WildSim.Ev.GROWL:
+				_voice(b, "roar", -8.0, 4, 0.7)
 
 
 # --------------------------------------------------------------------- every frame
@@ -330,6 +371,7 @@ func step(dt: float) -> void:
 		_animals(dt)
 		_chatter()
 		_music()
+	_pulse(dt)
 	_ambience(dt)
 
 
@@ -359,7 +401,10 @@ func _animals(dt: float) -> void:
 		_foot[b.id] = half
 		if b.up or speed < 0.25: continue
 		var db := -9.0 if b == lead else -18.0
-		if sim.depth(b.pos) > 0.08: _fx("splash", _at(b), db - 8.0, 1.7, 0, 0.14)
+		# swimming: one soft splash a stroke; wading: quieter the deeper the legs are
+		if b.swims: _fx("splash", _at(b), -26.0, 1.2, 0, 0.14)
+		elif b.wade > 0.05: _fx("splash", _at(b), db - 8.0 - 6.0 * b.wade, 1.7 - 0.5 * b.wade, 0, 0.14)
+		elif sim.depth(b.pos) > 0.08: _fx("splash", _at(b), db - 8.0, 1.7, 0, 0.14)
 		else: _fx("sfx_step", _at(b), db + minf(speed, 3.0), _weight(b), 0, 0.055)
 
 
@@ -392,11 +437,45 @@ func _danger() -> bool:
 	return false
 
 
+## 0..1: the worst of what is after the pack right now, as the leader would feel it.
+func _danger_near() -> float:
+	var lead := sim.leader
+	if lead == null or sim.over != "": return 0.0
+	var ears := lead.kin.step(Kin.EARS)
+	var far := 7.0 if ears == 0 else (9.0 if ears == 1 else 12.0)
+	var most := 0.0
+	for b in sim.beasts:
+		if b.role != WildSim.Role.HUNTER or not b.alive(): continue
+		var w := 0.0
+		match b.mind:
+			WildSim.Mind.STALK: w = 0.75
+			WildSim.Mind.RUSH: w = 1.0
+			WildSim.Mind.GUARD: w = 0.55
+		if w > 0.0: most = maxf(most, w * clampf(1.0 - (b.pos.distance_to(lead.pos) - 1.5) / (far - 1.5), 0.0, 1.0))
+	if int(sim.bird.id) == lead.id:
+		if int(sim.bird.state) == 1: most = maxf(most, 0.55)
+		elif int(sim.bird.state) == 2: most = 1.0
+	return maxf(most, clampf((float(sim.fish.near) - 0.35) / 0.65, 0.0, 1.0))
+
+
+## A heart that is heard before the hunter is seen: faster and a little louder the nearer it is.
+func _pulse(dt: float) -> void:
+	var want := 0.0 if _table else _danger_near()
+	_threat = move_toward(_threat, want, dt / (0.5 if want > _threat else 2.5))
+	_beat_in = maxf(_beat_in - dt, 0.0)
+	if _threat <= PULSE_FROM or _beat_in > 0.0 or _table: return
+	_beat_in = 60.0 / (62.0 + 50.0 * _threat)
+	if Sfx.mute or Sfx.sound <= 0 or _heart.stream == null: return
+	_heart.volume_db = -20.0 + 13.0 * _threat + Sfx.to_db(Sfx.sound)
+	_heart.play()
+	played["pulse"] = int(played.get("pulse", 0)) + 1
+
+
 ## Very sparse single notes, pentatonic: kalimba by day, a darker marimba at night, fewer when something is wrong.
 func _music() -> void:
 	if _time < _next_note: return
 	var danger := _danger()
-	_next_note = _time + _r.randf_range(2.0, 6.0) * (2.5 if danger else 1.0)
+	_next_note = _time + _r.randf_range(2.0, 6.0) * (2.5 if danger else 1.0) * (1.5 if sim.rain > 0.2 else 1.0)
 	if Sfx.mute or Sfx.music <= 0 or (danger and _r.randf() < 0.4): return
 	var night := sim.dark > 0.5
 	_degree += _r.randi_range(-2, 2)
@@ -412,14 +491,17 @@ func _music() -> void:
 	played["note"] = int(played.get("note", 0)) + 1
 
 
-## The beds: wind that rises with the gust, the storm, the night, and the hum of the thing that stares.
+## The beds: wind that rises with the gust, the storm, the night, the sea as near as it is, the rain, and the hum of the thing that stares.
 func _ambience(dt: float) -> void:
 	var isl := sim.isl
 	var lead := sim.leader
-	var want := {"wind": 0.0, "storm": 0.0, "night": 0.0, "hum": 0.0}
+	var want := {"wind": 0.0, "storm": 0.0, "night": 0.0, "hum": 0.0, "sea": 0.0, "rain": 0.0}
 	if not _table:
 		want.wind = (0.22 if isl.windy else 0.10) + 0.78 * sim.gust
 		want.night = sim.dark
+		want.rain = sim.rain
+		var sea: Sea = isl.get("sea")
+		if sea and lead: want.sea = 0.85 * clampf(1.0 + sea.beyond(lead.pos) / 11.0, 0.10, 1.0)
 		if isl.barrier == Kin.SPIKES and lead:
 			want.storm = clampf(1.0 - (absf(lead.pos.x - isl.band_x(lead.pos.y)) - Island.BAND_HALF[isl.barrier]) / 9.0, 0.25, 1.0)
 		if isl.watcher:

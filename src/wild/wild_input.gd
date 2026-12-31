@@ -109,6 +109,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_look += Vector2(-event.screen_relative.x, event.screen_relative.y) * mouse_sense      # screen pixels: the same turn at any window size
 		return
 	if event.is_action_pressed("wild_pause"):
+		get_viewport().set_input_as_handled()      # the settings page hears it next and would shut again at once
 		pause_pressed.emit()
 		return
 	if event.is_action_pressed("wild_act"): _act = true

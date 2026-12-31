@@ -331,6 +331,10 @@ func _row_input(event: InputEvent, k: int) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if is_open and event is InputEventJoypadButton and event.pressed:
+		_pad((event as InputEventJoypadButton).button_index)
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		var k := event as InputEventKey
 		if k.keycode == KEY_F11:
@@ -360,6 +364,21 @@ func _unhandled_input(event: InputEvent) -> void:
 				_confirm(ROWS[_sel])
 		_refresh()
 		get_viewport().set_input_as_handled()
+
+
+## The same with a pad: the cross chooses and changes, A confirms, B or Start goes back.
+func _pad(b: JoyButton) -> void:
+	if help_open:
+		if b in [JOY_BUTTON_A, JOY_BUTTON_B, JOY_BUTTON_START]: show_help(false)
+		return
+	match b:
+		JOY_BUTTON_B, JOY_BUTTON_START: close()
+		JOY_BUTTON_DPAD_UP: _sel = _step(-1, _visible_rows())
+		JOY_BUTTON_DPAD_DOWN: _sel = _step(1, _visible_rows())
+		JOY_BUTTON_DPAD_LEFT: _change(ROWS[_sel], -1)
+		JOY_BUTTON_DPAD_RIGHT: _change(ROWS[_sel], 1)
+		JOY_BUTTON_A: _confirm(ROWS[_sel])
+	_refresh()
 
 
 func _step(dir: int, vis: Array) -> int:

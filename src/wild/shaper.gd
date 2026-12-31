@@ -19,6 +19,11 @@ const UNDO_STEPS := 30
 const COPIES_NOT: Array[int] = [Kin.MOUTH, Kin.NOSE, Kin.SHELL]      # the body draws only one of these, down the middle
 const REACH: Array[float] = [0.14, 0.15, 0.16, 0.13, 0.13, 0.14, 0.12, 0.16, 0.10, 0.09, 0.12, 0.12, 0.10]
 const NO_CLAY := "No clay left. Something has to go."
+const LAP_AFTER := 0.25            # seconds between the choice and the lap, at the earliest
+const LAP_ACT_AT := 0.55           # how far round the act comes, when it can be done running
+const LAP_LONGEST := 3.6           # seconds of running: a slow animal is hurried to fit
+const BACK_TIME := 0.2             # a hand stops the lap: this long to get home
+const RUNNING_ACTS: Array[int] = [Kin.EYES, Kin.MOUTH, Kin.LEGS, Kin.ARMS, Kin.FINS, Kin.WINGS, Kin.EARS]
 const GLOW := """
 shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, shadows_disabled;
@@ -57,6 +62,7 @@ var sub_line := ""
 var mark: Dictionary = {}           # {at, r}: the ring on the ball under the hand, screen pixels
 var trades: Array[Dictionary] = []  # {text, up, age}
 var trade_at := Vector2.ZERO
+var trade_fade := 1.0               # the words step aside while the animal runs over them
 var over_slot := -1
 var over_eggs := false
 var over_back := false
@@ -94,6 +100,13 @@ var _wheel_tag := ""
 var _wheel_t := 0.0
 var _rest_t := 0.0                   # just after a hand let go: the fine bake waits, another drag may follow
 var _before: Dictionary = {}        # the numbers before the change that is under way
+var _lap_due := -1                   # the family the animal still has to show off
+var _lap_wait := 0.0
+var _lap: Dictionary = {}            # the lap that runs, see _start_lap
+var _back: Dictionary = {}           # on the way home after a hand stopped it: {t, at, yaw, air}
+var _lap_look := Vector3.ZERO        # the camera looking after it
+var _lap_far := 0.0
+var _puff: Array[Dictionary] = []    # the glands' little balls: {mi, vel, age}
 
 
 # ------------------------------------------------------------------ open and close
@@ -111,6 +124,7 @@ func open(p_kin: Kin, p_clay: int, p_missing: int, p_meat: float, p_studio: Stud
 	studio = p_studio
 	chosen = -1
 	focus = -1
+	_forget_lap()
 	_base = kin.steps.duplicate()
 	_undo = []
 	_drag = {}
@@ -158,6 +172,7 @@ func close() -> void:
 	if not _open: return
 	_open = false
 	for c in get_children(): c.queue_free()
+	_forget_lap()
 	body = null
 	_marks = null
 	_layer = null
@@ -234,6 +249,7 @@ func choose(f: int) -> bool:
 		if _base[f] == 2: _set_bit(f, meat >= 0.5)
 		_wobble(2.6)
 	_changed()
+	_owe_lap(chosen)
 	return true
 
 
@@ -262,6 +278,7 @@ func set_branch(hunter: bool) -> void:
 	_push()
 	_set_bit(chosen, hunter)
 	_changed()
+	_owe_lap(chosen)
 
 
 func _set_bit(f: int, on: bool) -> void:
@@ -575,6 +592,7 @@ func _tidy() -> void:
 
 
 func _changed() -> void:
+	_end_lap()
 	_tidy()
 	kin.grow()
 	_field = null
@@ -585,6 +603,7 @@ func _changed() -> void:
 ## Lay the eggs: hand the new generation over.
 func finish() -> void:
 	if not _open: return
+	_end_lap()
 	_drag = {}
 	_holding = false
 	kin.grow()
@@ -635,6 +654,9 @@ func _cam() -> Camera3D:
 
 
 func _offset() -> Vector3:
+	# while it runs, everything measures from where it stood
+	if not _lap.is_empty(): return _lap.stand
+	if not _back.is_empty(): return _back.stand
 	var n := body.flesh.nodes.size()
 	return body.place(float((n - 1) / 2) / (n - 1), Vector3.ZERO)
 
@@ -765,6 +787,7 @@ func _hover(at: Vector2) -> void:
 	for f in Kin.COUNT:
 		if _marks.slot_rect(f).has_point(at): over_slot = f
 	_over = {}
+	if not _lap.is_empty(): return
 	if over_slot < 0 and not over_eggs and not over_back:
 		_over = _pick(at)
 		_over_left = _skin_under(at).at.x < 0.0
@@ -778,6 +801,7 @@ func _take_hold() -> void:
 
 
 func _press(at: Vector2, alt: bool) -> void:
+	_end_lap()
 	if chosen >= 0 and kin.step(chosen) == 3:
 		var names := _marks.branch_rects(chosen)
 		for k in 2:
@@ -945,6 +969,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _click(e: InputEventMouseButton) -> void:
 	_mouse = e.position
+	if e.pressed: _end_lap()
 	match e.button_index:
 		MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN:
 			if e.pressed: _wheeled(1.0 if e.button_index == MOUSE_BUTTON_WHEEL_UP else -1.0, e.shift_pressed, e.ctrl_pressed)
@@ -978,6 +1003,7 @@ func _take_off(i: int) -> void:
 
 func _key(e: InputEventKey) -> void:
 	device = "keys"
+	_end_lap()
 	if e.keycode == KEY_Z:
 		undo()
 		return
@@ -996,6 +1022,7 @@ func _key(e: InputEventKey) -> void:
 
 func _pad(button: int) -> void:
 	device = "pad"
+	_end_lap()
 	_end_wheel()
 	over_slot = -1
 	match button:
@@ -1079,6 +1106,7 @@ func _process(delta: float) -> void:
 		_wheel_t -= delta
 		if _wheel_t <= 0.0: _end_wheel()
 	_pad_sticks(delta)
+	_due(delta)
 	_bake()
 	_frame(1.0 - exp(-6.0 * delta))
 	_pose(delta)
@@ -1131,10 +1159,16 @@ func _frame(k: float) -> void:
 		var want := clampf(maxf(top / (2.0 * 0.56), across / (2.0 * 1.78 * 0.40)) / half, 3.4, 16.0)
 		_dist = lerpf(_dist, want, k)
 		_target = _target.lerp(Vector3(0.0, Studio.TABLE_Y + top * 0.5, f.box.get_center().z), k)
-	var d := _dist * _zoom
+	var away := Vector3.ZERO
+	# half the way over the table and most of the way up: a leap must not leave the picture
+	if not _lap.is_empty(): away = Vector3(body.at.x * 0.5, body.air * 0.8, body.at.z * 0.5)
+	var after := 1.0 - pow(1.0 - k, 1.0 if not _lap.is_empty() else 2.5)     # quicker back than out
+	_lap_look = _lap_look.lerp(away, after)
+	_lap_far = lerpf(_lap_far, 0.0 if _lap.is_empty() else 1.0, after)
+	var d := _dist * _zoom * (1.0 + 0.12 * _lap_far + 0.12 * maxf(_lap_look.y, 0.0))
 	var dir := Vector3(sin(_cam_yaw) * cos(_cam_pitch), sin(_cam_pitch), -cos(_cam_yaw) * cos(_cam_pitch))
-	cam.global_position = _target + dir * d
-	cam.look_at(_target, Vector3.UP)
+	cam.global_position = _target + _lap_look + dir * d
+	cam.look_at(_target + _lap_look, Vector3.UP)
 	cam.v_offset = -0.20 * d * half
 	# the light stays where it is to the eye, as if the animal turned on the table
 	studio.key.rotation_degrees = Vector3(-50.0, -128.0 - rad_to_deg(_cam_yaw), 0.0)
@@ -1143,8 +1177,16 @@ func _frame(k: float) -> void:
 func _pose(delta: float) -> void:
 	var cam := _cam()
 	body.less_motion = less_motion
+	var dt := minf(delta, 0.05)
+	_roll_puff(dt)
+	if not _lap.is_empty():
+		_run_lap(dt)
+		body.step(dt)
+		body.nudge_spine(kin.design.spine)
+		return
+	if not _back.is_empty(): _go_back(dt)
 	body.look = body.head_at() + Vector3(0.0, 0.0, -3.0)          # the head stays still so that it can be pointed at
-	body.step(minf(delta, 0.05))
+	body.step(dt)
 	body.nudge_spine(kin.design.spine)
 	var at := _mouse
 	if device == "pad" and not _over.is_empty(): at = _screen(_over_at())
@@ -1180,8 +1222,19 @@ func _marking() -> void:
 	b.resize(24)
 	_glow.set_shader_parameter("a", a)
 	_glow.set_shader_parameter("b", b)
-	trade_at = _screen(Vector3(0.0, body.flesh.box.get_center().y, body.flesh.box.get_center().z))
-	trade_at.x = minf(trade_at.x + maxf(body.flesh.box.size.z, body.flesh.box.size.x) * 0.5 * _scale_at(Vector3.ZERO), _marks.span().x - 260.0)
+	# while it runs the words stay where they were, and fade if it runs into them
+	var clear := 1.0
+	if _lap.is_empty():
+		trade_at = _screen(Vector3(0.0, body.flesh.box.get_center().y, body.flesh.box.get_center().z))
+		trade_at.x = minf(trade_at.x + maxf(body.flesh.box.size.z, body.flesh.box.size.x) * 0.5 * _scale_at(Vector3.ZERO), _marks.span().x - 260.0)
+	else:
+		var u := _marks.unit()
+		var words := Rect2(trade_at + Vector2(0.0, -40.0) * u, Vector2(220.0, 130.0) * u)
+		var at := body.place(0.5, Vector3(0.0, body.flesh.box.get_center().y, 0.0))
+		var on := _cam().unproject_position(at)
+		var across := on.distance_to(_cam().unproject_position(at + _cam().global_basis.x * _half_size()))
+		if on.distance_to(on.clamp(words.position, words.end)) < across: clear = 0.0
+	trade_fade = move_toward(trade_fade, clear, get_process_delta_time() * 6.0)
 
 
 func _lines() -> void:
@@ -1206,6 +1259,287 @@ func _lines() -> void:
 		line = "Its shape."
 		sub_line = "stick moves   triggers thicker" if pad else "drag moves   wheel thicker   shift wider   alt pulls a new end"
 	if _said_t > 0.0: line = _said
+
+
+# ------------------------------------------------------------------ the lap: one small round to show what the new part is for
+
+## True while it runs round the table.
+func lapping() -> bool:
+	return not _lap.is_empty()
+
+
+func _owe_lap(f: int) -> void:
+	_lap_due = f
+	_lap_wait = LAP_AFTER
+
+
+func _forget_lap() -> void:
+	_lap_due = -1
+	_lap = {}
+	_back = {}
+	_lap_look = Vector3.ZERO
+	_lap_far = 0.0
+	_puff = []
+
+
+# start it once the hand is free and the fine skin is on
+func _due(delta: float) -> void:
+	if _lap_due < 0: return
+	_lap_wait = maxf(_lap_wait - delta, 0.0)
+	if _lap_wait > 0.0 or baking() or not _drag.is_empty() or _wheel_tag != "" or _rest_t > 0.0: return
+	if less_motion or studio == null:
+		_lap_due = -1
+		return
+	_start_lap(_lap_due)
+	_lap_due = -1
+
+
+func _start_lap(f: int) -> void:
+	var third := kin.step(f) == 3
+	var hunter := third and kin.hunter_branch(f)
+	var way := _free_round(clampf(0.9 + 0.55 * body.flesh.box.size.z, 1.3, 2.3))
+	var r := way.y
+	var round_len := TAU * r
+	var speed := kin.speed / WildSim.S * (1.0 if not third else (1.2 if hunter else 0.85))
+	_back = {}
+	_over = {}
+	_lap = {"f": f, "r": r, "side": way.x, "len": round_len, "v": maxf(speed, round_len / LAP_LONGEST), "s": 0.0, "t": 0.0,
+		"act": -1.0, "act_time": 1.1 if not third else (0.95 if hunter else 1.3), "high": 1.0 if not third else (0.7 if hunter else 1.3),
+		"beat": 0, "stand": _offset()}
+
+
+# half the animal, in units, as a ball round its middle
+func _half_size() -> float:
+	var size := body.flesh.box.size
+	return 0.42 * maxf(size.y, maxf(size.x, size.z))
+
+
+# which way round and how wide, so that it stays in the picture and off the loose clay: (side 1 or -1, radius). Tries the
+# camera as it will follow.
+func _free_round(r: float) -> Vector2:
+	var cam := _cam()
+	var was := cam.global_transform
+	var view := get_viewport().get_visible_rect().size
+	var u := view.y / 1080.0
+	var free := clay - mini(used_clay(), clay)
+	var balls := Rect2(Vector2(70.0, 728.0) * u, Vector2(290.0, 50.0 * ceilf(free / 6.0)) * u)
+	var dir := Vector3(sin(_cam_yaw) * cos(_cam_pitch), sin(_cam_pitch), -cos(_cam_yaw) * cos(_cam_pitch))
+	var d := _dist * _zoom * 1.12
+	var mid := body.flesh.ride + body.flesh.box.get_center().y
+	var best := Vector2(1.0, r)
+	var least := INF
+	for wide: float in [1.0, 0.85, 0.7, 0.55]:
+		for side: float in [1.0, -1.0]:
+			var bad := (1.0 - wide) * 300.0            # a wide round is the better one
+			for k in range(1, 16):
+				var phi := TAU * k / 16.0
+				var rr := maxf(r * wide, 1.0)
+				var at := Vector3(side * rr * (1.0 - cos(phi)), Studio.TABLE_Y + mid, -rr * sin(phi))
+				var follow := _target + Vector3(at.x, 0.0, at.z) * 0.5 * minf(k / 5.0, 1.0)     # it is late at the start
+				cam.global_position = follow + dir * d
+				cam.look_at(follow, Vector3.UP)
+				if cam.is_position_behind(at):
+					bad += 2000.0
+					continue
+				var p := cam.unproject_position(at)
+				var half := p.distance_to(cam.unproject_position(at + cam.global_basis.x * _half_size()))
+				if free > 0: bad += maxf(half - p.distance_to(p.clamp(balls.position, balls.end)), 0.0) * 2.5
+				bad += maxf(half - p.x, 0.0) * 0.3 + maxf(p.x + half - view.x, 0.0) * 0.3 + maxf(p.y - (view.y - 230.0 * u), 0.0) + p.y * 0.002
+			if bad < least:
+				least = bad
+				best = Vector2(side, maxf(r * wide, 1.0))
+	cam.global_transform = was
+	return best
+
+
+func _run_lap(dt: float) -> void:
+	var l := _lap
+	var f: int = l.f
+	var total: float = l.len
+	var act_time: float = l.act_time
+	var s: float = l.s
+	l.t = float(l.t) + dt
+	var running := f in RUNNING_ACTS
+	if running and float(l.act) < 0.0 and s >= total * LAP_ACT_AT: l.act = 0.0
+
+	# how fast: eased in and out, and slow enough that a running act has room before the end
+	var v: float = l.v
+	if running and float(l.act) >= 0.0: v = minf(v, total * (1.0 - LAP_ACT_AT) / act_time)
+	var rest := total - s
+	var pace := v * smoothstep(0.0, 1.0, minf(float(l.t) / 0.35, 1.0) * 0.85 + 0.15) * clampf(sqrt(rest / (v * 0.225)), 0.12, 1.0)
+	s = minf(s + pace * dt, total)
+	l.s = s
+
+	var was := body.at
+	var side: float = l.side
+	var r: float = l.r
+	var phi := s / r
+	if s >= total: body.at = Vector3(0.0, Studio.TABLE_Y, 0.0)
+	else: body.at = Vector3(side * r * (1.0 - cos(phi)), Studio.TABLE_Y, -r * sin(phi))
+	body.yaw = 0.0 if s >= total else -side * phi
+	body.vel = Vector2(body.at.x - was.x, body.at.z - was.z) / dt
+
+	_calm_body()
+	if float(l.act) < 0.0 and s >= total: l.act = 0.0
+	if float(l.act) >= 0.0 and float(l.act) < 1.0:
+		var k := minf(float(l.act) + dt / act_time, 1.0)
+		l.act = k
+		_act(f, k)
+	if s >= total and float(l.act) >= 1.0:
+		_calm_body()
+		body.vel = Vector2.ZERO
+		_lap = {}
+		_back = {}
+
+
+# the moods the lap may have set, back to nothing
+func _calm_body() -> void:
+	body.air = 0.0
+	body.crouch = 0.0
+	body.swim = 0.0
+	body.glide = 0.0
+	body.hold = 0.0
+	body.wag = 0.0
+	body.angry = 0.0
+	body.look = Vector3.INF
+
+
+# once each time k passes `at`
+func _beat(k: float, at: float, number: int) -> bool:
+	if k < at or int(_lap.beat) >= number: return false
+	_lap.beat = number
+	return true
+
+
+# up from a to b, down from c to d
+static func _swell(k: float, a: float, b: float, c: float, d: float) -> float:
+	return smoothstep(a, b, k) * (1.0 - smoothstep(c, d, k))
+
+
+# a place seen from the head, turned `side` radians from straight ahead
+func _seen(side: float, up: float, far: float) -> Vector3:
+	return body.head_at() + Vector3(0.0, up, 0.0) + Vector3(0.0, 0.0, -far).rotated(Vector3.UP, body.yaw + side)
+
+
+# the act itself, k 0..1
+func _act(f: int, k: float) -> void:
+	var high: float = _lap.high
+	var bump := _swell(k, 0.0, 0.2, 0.8, 1.0)
+	match f:
+		Kin.EYES:
+			if k < 0.3: body.look = _seen(1.1, 0.0, 3.0)
+			elif k < 0.55: body.look = _seen(-1.1, 0.0, 3.0)
+			elif k < 0.82: body.look = _seen(0.0, 2.5, 2.0)
+			if _beat(k, 0.85, 1): body.set("_blink", 1.0)
+		Kin.MOUTH:
+			if _beat(k, 0.1, 1) or _beat(k, 0.55, 2): body.bite()
+		Kin.LEGS:
+			var j := clampf((k - 0.1) / 0.75, 0.0, 1.0)
+			body.air = 0.9 * high * 4.0 * j * (1.0 - j)
+			if _beat(k, 0.1, 1): body.poke(3.0)
+			if _beat(k, 0.85, 2): body.poke(-3.5)
+		Kin.ARMS:
+			body.hold = bump * (0.72 + 0.28 * sin(k * TAU * 4.0))
+		Kin.TAIL:
+			body.wag = 1.0 if k < 0.95 else 0.0
+			body.yaw = PI * _swell(k, 0.0, 0.4, 0.6, 1.0) * float(_lap.side)
+		Kin.SHELL:
+			body.crouch = _swell(k, 0.0, 0.18, 0.66, 0.72)
+			if _beat(k, 0.7, 1): body.poke(3.5 * high)
+		Kin.FINS:
+			body.swim = bump
+			body.air = 0.35 * high * bump
+		Kin.WINGS:
+			body.air = 1.0 * high * _swell(k, 0.0, 0.4, 0.45, 0.92)
+			body.glide = 0.3 if k < 0.45 else _swell(k, 0.45, 0.55, 0.85, 0.95)
+			if _beat(k, 0.92, 1): body.poke(-2.0)
+		Kin.SPIKES:
+			body.angry = bump
+			if _beat(k, 0.12, 1): body.poke(4.0)
+			if _beat(k, 0.42, 2) or _beat(k, 0.68, 3): body.poke(-4.0 * high)
+		Kin.FEELERS:
+			body.look = _seen(0.0, -1.6, 0.9)
+			body.crouch = 0.28 * bump
+		Kin.NOSE:
+			body.look = _seen(sin(k * TAU * 2.0) * 0.8, -1.6, 0.9)
+			body.crouch = 0.22 * bump
+			if _beat(k, 0.45, 1) or _beat(k, 0.75, 2): body.poke(1.0)
+		Kin.EARS:
+			if body.has_method("fidget"):
+				if _beat(k, 0.05, 1) or _beat(k, 0.55, 2): body.call("fidget", "ear")
+			elif k < 0.75: body.look = _seen(0.7, 0.9, 2.0)
+		Kin.GLANDS:
+			body.crouch = 0.45 * _swell(k, 0.0, 0.3, 0.42, 0.5)
+			body.angry = 0.6 * _swell(k, 0.0, 0.3, 0.42, 0.5)
+			if _beat(k, 0.46, 1):
+				body.poke(-2.0)
+				_puff_out()
+	if k >= 1.0: _calm_body()
+
+
+# a hand wants the animal: home within a quarter of a second, and no lap is owed any more
+func _end_lap() -> void:
+	_lap_due = -1
+	if _lap.is_empty() or body == null: return
+	_back = {"t": 0.0, "at": body.at, "yaw": body.yaw, "air": body.air, "stand": _lap.stand}
+	_lap = {}
+	_calm_body()
+	body.air = _back.air
+
+
+func _go_back(dt: float) -> void:
+	var t := minf(float(_back.t) + dt / BACK_TIME, 1.0)
+	_back.t = t
+	var e := 1.0 - (1.0 - t) * (1.0 - t)
+	var was := body.at
+	var from: Vector3 = _back.at
+	body.at = from.lerp(Vector3(0.0, Studio.TABLE_Y, 0.0), e)
+	body.yaw = lerp_angle(float(_back.yaw), 0.0, e)
+	body.air = float(_back.air) * (1.0 - e)
+	body.vel = Vector2(body.at.x - was.x, body.at.z - was.z) / dt
+	if t >= 1.0:
+		body.at = Vector3(0.0, Studio.TABLE_Y, 0.0)
+		body.yaw = 0.0
+		body.air = 0.0
+		body.vel = Vector2.ZERO
+		_back = {}
+
+
+# six small balls of the gland colour, out of the back
+func _puff_out() -> void:
+	var colour := Color("e8327c") if absf(kin.looks.base.h - 0.93) > 0.10 else Color("8fe02a")
+	if kin.has(Kin.GLANDS, false): colour = Color("ffd21f")
+	var mesh := SphereMesh.new()
+	mesh.radius = 1.0
+	mesh.height = 2.0
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = colour
+	mat.roughness = 0.75
+	var back := body.place(0.25, Vector3(0.0, body.flesh.box.end.y, body.flesh.nodes[0].z * 0.5))
+	for i in 6:
+		var mi := MeshInstance3D.new()
+		mi.mesh = mesh
+		mi.material_override = mat
+		add_child(mi)
+		mi.global_position = back
+		var a := TAU * i / 6.0 + 0.4
+		_puff.append({"mi": mi, "vel": Vector3(cos(a) * 1.3, 0.7 + 0.3 * (i % 3), sin(a) * 1.3), "age": 0.0, "r": 0.09 + 0.02 * (i % 2)})
+
+
+func _roll_puff(dt: float) -> void:
+	for i in range(_puff.size() - 1, -1, -1):
+		var p := _puff[i]
+		p.age = float(p.age) + dt
+		p.vel = (p.vel as Vector3) + Vector3(0.0, -5.0, 0.0) * dt
+		var mi: MeshInstance3D = p.mi
+		var at := mi.position + (p.vel as Vector3) * dt
+		at.y = maxf(at.y, Studio.TABLE_Y + 0.02)
+		if at.y <= Studio.TABLE_Y + 0.02: p.vel = Vector3.ZERO
+		mi.position = at
+		mi.scale = Vector3.ONE * float(p.r) * clampf((1.3 - float(p.age)) * 2.5, 0.0, 1.0)
+		if float(p.age) > 1.3:
+			mi.queue_free()
+			_puff.remove_at(i)
 
 
 # ------------------------------------------------------------------ clay: a ball for every piece the body may carry

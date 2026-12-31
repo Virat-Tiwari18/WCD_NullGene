@@ -55,6 +55,7 @@ var _rising: Array[Dictionary] = []           # {at: Vector3, t}
 var _dangers: Array[Dictionary] = []          # {kind, id, a}
 var _breath_a := 0.0
 var _specials: Array[String] = []
+var _seasoned := false                       # the time of the year has been mentioned
 
 
 func _init() -> void:
@@ -162,7 +163,7 @@ func take(events: Array) -> void:
 				if sim.leader and int(e[1]) == sim.leader.id:
 					_taught["eat"] = true
 					var kind: int = e[3]
-					_first("first_meat" if kind == 3 else ("first_nut" if kind == 2 else "first_berry"))
+					_first(["first_berry", "first_berry", "first_nut", "first_meat", "first_mussel"][clampi(kind, 0, 4)])
 			WildSim.Ev.HEART:
 				var b := sim.get_beast(e[1])
 				if b: _rising.append({"at": _place(b) + Vector3.UP * 0.35, "t": 0.0})
@@ -201,6 +202,24 @@ func take(events: Array) -> void:
 				if not e[2]: _say_key("bird_kept")
 			WildSim.Ev.SNAP:
 				_first("first_snap", NORMAL)
+			WildSim.Ev.WADE:
+				_first("first_wade")
+			WildSim.Ev.SWIM:
+				_first("first_swim", NORMAL)
+			WildSim.Ev.DEEP:
+				_say_key("deep", NORMAL, {}, 25.0)
+			WildSim.Ev.ASHORE:
+				if sim.leader and int(e[1]) == sim.leader.id: _say_key("ashore", IMPORTANT, {}, 8.0)
+			WildSim.Ev.FISH:
+				if int(e[1]) == 1: _say_key("fish", IMPORTANT, {}, 20.0)
+				elif int(e[1]) == 2:
+					_say_key("fish_fin", BIG, {}, 12.0)
+					_danger("fish", -1)
+			WildSim.Ev.GROWL:
+				_say_key("growl", IMPORTANT, {}, 14.0)
+				_danger("guard", int(e[1]))
+			WildSim.Ev.RAIN:
+				if e[1]: _say_key("rain", IDLE, {}, 90.0)
 			WildSim.Ev.GONE:
 				_say_key("gone:hunter" if int(e[1]) == WildSim.Role.HUNTER else "gone:grazer", BIG)
 			WildSim.Ev.OLD:
@@ -221,6 +240,10 @@ func _warned(e: Array) -> void:
 		_say_key("bird", NORMAL, {}, 40.0)
 	elif kind == "gust":
 		_first("gust")
+	_danger(kind, id)
+
+
+func _danger(kind: String, id: int) -> void:
 	for d in _dangers:
 		if d.kind == kind and d.id == id: return
 	_dangers.append({"kind": kind, "id": id, "a": 0.0})
@@ -253,6 +276,13 @@ func step(dt: float) -> void:
 	if alive: _specials = sim.powers(l.kin)
 	else: _specials.clear()
 
+	if alive and not _once.has("first_home"):
+		for h in sim.homes:
+			if int(h.id) >= 0 and l.pos.distance_to(h.p) < float(h.r) + 2.2: _first("first_home", NORMAL)
+	if not _seasoned and sim.time > 6.0:
+		_seasoned = true
+		_say_key("season:%d" % sim.season(), IDLE)
+
 	var whole := int(sim.hearts)
 	if whole > _hearts_was and not less_motion: _bump = 1.0
 	_hearts_was = whole
@@ -275,6 +305,10 @@ func _danger_lives(d: Dictionary) -> bool:
 			if h == null or not h.alive() or h.mind not in [WildSim.Mind.STALK, WildSim.Mind.RUSH]: return false
 			var prey := sim.get_beast(h.prey)
 			return prey != null and prey.role == WildSim.Role.PACK
+		"guard":
+			var h := sim.get_beast(d.id)
+			return h != null and h.alive() and (h.mind == WildSim.Mind.GUARD or (h.mind == WildSim.Mind.RUSH and h.leash))
+		"fish": return int(sim.fish.state) in [2, 3]
 		"bird": return int(sim.bird.state) in [1, 2]
 	return sim.beat.kind == d.kind
 
@@ -283,16 +317,17 @@ func _danger_lives(d: Dictionary) -> bool:
 func _danger_on(d: Dictionary) -> bool:
 	var l := sim.leader
 	if l == null or not l.alive() or not _danger_lives(d): return false
-	if d.kind == "gust" or l.kin.step(Kin.EARS) >= 1 or l.kin.step(Kin.FEELERS) >= 1: return true
+	if d.kind in ["gust", "fish", "guard"] or l.kin.step(Kin.EARS) >= 1 or l.kin.step(Kin.FEELERS) >= 1: return true
 	return _danger_from(d).distance_to(l.pos) <= l.kin.sight
 
 
 ## The place it comes from, on the ground.
 func _danger_from(d: Dictionary) -> Vector2:
 	match str(d.kind):
-		"hunter":
+		"hunter", "guard":
 			var h := sim.get_beast(d.id)
 			return h.pos if h else sim.leader.pos
+		"fish": return sim.fish.p
 		"bird": return sim.bird.p
 	return sim.leader.pos - sim.isl.wind_dir * 6.0
 
@@ -303,10 +338,10 @@ func _step_hint(dt: float) -> void:
 		if _was_at.is_finite() and l.pos.distance_to(_was_at) < 1.0: _walked += l.pos.distance_to(_was_at)
 		_was_at = l.pos
 		if _walked > 2.0: _taught["walk"] = true
-	_hint = _forced
+	_hint = ""
 	_hint_dim = false
 	var device := input.device if input else "keys"
-	if _hint == "" and l:
+	if l:
 		var offer := sim.offers()
 		if offer == "grab" and not l.kin.can_tool(): offer = ""
 		if offer != "":
@@ -315,8 +350,11 @@ func _step_hint(dt: float) -> void:
 			elif offer == "breed": price = sim.price_brood()
 			_hint = WildWords.prompt(offer, device, int(price))
 			_hint_dim = sim.hearts < price
-	# a lesson goes where nothing else is offered, or where the offer cannot be paid for anyway
-	if _hint == "" or (_hint_dim and _forced == ""):
+	# what the hand can do here comes first. The young one that waits, then a lesson, go where nothing is offered or the offer cannot be paid for
+	if _forced != "" and (_hint == "" or _hint_dim):
+		_hint = _forced
+		_hint_dim = false
+	elif _hint == "" or _hint_dim:
 		var lesson := _lesson()
 		if lesson != "":
 			_lesson_t[lesson] = float(_lesson_t.get(lesson, 0.0)) + dt

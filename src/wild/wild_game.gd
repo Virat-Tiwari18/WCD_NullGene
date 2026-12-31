@@ -42,6 +42,10 @@ var _dead_t := 0.0
 var _said_wits := 1
 var _odd: OddWords
 var _curled := false                   # the land is bent into a ball: marks tied to flat places are put away
+var _globe_of: RunPlan                 # the run the globe has been built for
+var _closing := false                  # the studio table is being put away
+static var _ahead := -1                # the worker that makes what is the same on every island, -1 none
+static var _made := false
 
 
 func _ready() -> void:
@@ -78,7 +82,10 @@ func _ready() -> void:
 	_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_fade.modulate.a = 0.0
 	top.add_child(_fade)
-	settings.closed.connect(func() -> void: _play_input(state == S.PLAY))
+	settings.opened.connect(func() -> void: if title: title.input_enabled = false)          # Enter is for the page, not for the title behind it
+	settings.closed.connect(func() -> void:
+		_play_input(state == S.PLAY)
+		if title: title.input_enabled = true)
 	settings.changed.connect(func(_k: String, _v: Variant) -> void: _settings())
 	settings.title_requested.connect(func() -> void:
 		settings.close()
@@ -116,6 +123,32 @@ func _picture(path: String) -> void:
 	get_viewport().get_texture().get_image().save_png(path)
 
 
+func _exit_tree() -> void:
+	_made_ahead()
+
+
+## Whoever goes to another window finds the game waiting. Not for bots: they have no input.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and state == S.PLAY and input and input.enabled: _pause()
+
+
+## The bird, the nest, the owl: the same on every island and more than a second of work, made on a worker while the title is up.
+static func _make_ahead() -> void:
+	if _made or _ahead >= 0: return
+	_ahead = WorkerThreadPool.add_task(func() -> void:
+		BigBird.bake()
+		GoalView.bake()
+		Voice.hoot(), false, "for every island")
+
+
+## Waits until that is done. Nothing that uses it may start before.
+static func _made_ahead() -> void:
+	if _ahead < 0: return
+	WorkerThreadPool.wait_for_task_completion(_ahead)
+	_ahead = -1
+	_made = true
+
+
 func _settings() -> void:
 	Sfx.set_levels(settings.sound, settings.music)
 	if sim: sim.gentle = settings.gentle
@@ -148,10 +181,16 @@ func to_title() -> void:
 		if title: title.queue_free()
 		title = null)
 	title.begin()
+	_make_ahead()
 	_fade_to(0.0)
 
 
+## The letters fall, the paper closes over them, and only then the heavy work begins.
 func _start() -> void:
+	var e := _epoch
+	await _wait(0.2 if settings.less_motion else 0.8)
+	await _fade_to(1.0)
+	if e != _epoch: return
 	if save.has_run(): resume()
 	else: begin(str(Time.get_unix_time_from_system()).sha1_text().left(8))
 
@@ -180,24 +219,34 @@ func travel(i: int, hearts: float, count := 4) -> void:
 	var e := _leave()
 	state = S.TRAVEL
 	at = i
+	save.keep(plan.seed_text, at, line, plan.hunter, plan.grazer, hearts)      # whoever stops while the planet turns has won the last island all the same
 	settings.show_title = true
 	studio.table.visible = false
 	globe.visible = true
 	globe.less_motion = settings.less_motion
-	globe.setup(plan)
+	if _globe_of != plan:                                  # half a second, so only once a run
+		globe.setup(plan)
+		_globe_of = plan
 	globe.process_mode = Node.PROCESS_MODE_INHERIT
 	var colours: Array[Color] = []
 	for k in i: colours.append(line[mini(k, line.size() - 1)].looks.base)
 	globe.set_done(i, colours)
 	_look_at_globe()
+	await _settle()
+	if e != _epoch: return
 	_fade_to(0.0)
 	globe.turn_to(i, 1.6)
-	if i in [2, 4] and not brain.is_valid():
+	if i in [2, 4] and not brain.is_valid() and _odds() < i / 2:
 		await _change(e)
 		if e != _epoch: return
 	await _wait(1.7)
 	if e != _epoch: return
 	globe.grow(i, 1.4)
+	await _wait(1.6)
+	await _fade_to(1.0)
+	if e != _epoch: return
+	# building the island holds the picture for a second: that happens under the closed paper
+	_made_ahead()
 	var d: Dictionary = plan.islands[i]
 	d["last"] = i == 4
 	d["next"] = plan.order[i + 1] if i < 4 else -1
@@ -212,20 +261,19 @@ func travel(i: int, hearts: float, count := 4) -> void:
 	var built := [false]
 	view.ready_to_play.connect(func() -> void: built[0] = true)
 	view.setup(sim, studio)
-	await _wait(1.8)
 	while e == _epoch and not built[0]: await get_tree().process_frame
-	if e != _epoch: return
-	await _fade_to(1.0)
 	if e != _epoch: return
 	globe.visible = false
 	studio.table.visible = true
 	view.visible = true
+	view.step(1.0 / 60.0)                                  # now everybody has a body, and the camera finds its leader
 	camera = LeadCamera.new()
 	add_child(camera)
 	camera.less_motion = settings.less_motion
 	camera.planet = planet
 	camera.setup(studio.rig.camera, view, sim, input)
 	camera.glimpse_over.connect(func() -> void: _glimpse = false)
+	view.shook.connect(camera.shake)
 	hud = WildHud.new()
 	hud.less_motion = settings.less_motion
 	add_child(hud)
@@ -237,9 +285,23 @@ func travel(i: int, hearts: float, count := 4) -> void:
 	_curled = false
 	_glimpse = false
 	_said_wits = line[line.size() - 1].generation
+	await _settle()
+	if e != _epoch: return
 	state = S.PLAY
 	_play_input(true)
 	_fade_to(0.0)
+
+
+## How many things have gone odd in the line so far: one is due before the third island and one before the last.
+func _odds() -> int:
+	var n := 0
+	for k in 12: n += line[line.size() - 1].odd >> k & 1
+	return n
+
+
+## A few frames under the closed paper: whatever is drawn for the first time gets ready there.
+func _settle(frames := 4) -> void:
+	for _i in frames: await get_tree().process_frame
 
 
 func _look_at_globe() -> void:
@@ -278,6 +340,7 @@ func _process(dt: float) -> void:
 func _play(dt: float) -> void:
 	if view == null or settings.is_open: return
 	hud.quiet = _glimpse or state != S.PLAY
+	view.still = hud.quiet
 	if state == S.PLAY and not _glimpse:
 		var w: WildSim.Wish = brain.call(sim) if brain.is_valid() else input.read(camera.yaw)
 		if w.grab and sim.offers() == "breed":
@@ -370,6 +433,8 @@ func open_table() -> void:
 	if brain.is_valid(): return
 	await _fade_to(1.0)
 	if e != _epoch: return
+	camera.zoom = 0.0                                      # from far above the land is bent into a ball: the table stands on flat ground
+	planet.set_curl(0.0, Vector3.ZERO)
 	view.visible = false
 	hud.hide_all(true)
 	sound.set_table(true)
@@ -378,7 +443,8 @@ func open_table() -> void:
 	shaper.device = input.device
 	var all := sim.meat_eaten + sim.plants_eaten
 	shaper.open(line[line.size() - 1], plan.islands[at].clay, sim.missing, sim.meat_eaten / all if all > 0.0 else 0.0, studio)
-	_fade_to(0.0)
+	await _settle()
+	if e == _epoch and not _closing: _fade_to(0.0)
 
 
 func _close_table() -> void:
@@ -396,12 +462,21 @@ func _close_table() -> void:
 	_fade_to(0.0)
 
 
-func _no_eggs() -> void: _close_table()
+## The table takes no second answer while it is put away: Enter twice would lay two broods and pay for both.
+func _no_eggs() -> void:
+	if _closing: return
+	_closing = true
+	await _close_table()
+	_closing = false
 
 
 func _eggs(k: Kin) -> void:
+	if _closing: return
+	_closing = true
+	var e := _epoch
 	await _close_table()
-	lay(k)
+	_closing = false
+	if e == _epoch: lay(k)
 
 
 ## The eggs are laid, the others answer, and the run is written down.
@@ -453,6 +528,7 @@ func _after_death() -> void:
 	if sim.again():
 		state = S.PLAY
 		_clock = 0.0
+		_play_input(true)                                  # a pause while they were all dead had taken it away
 		return
 	var e := _epoch
 	state = S.WON
@@ -510,6 +586,7 @@ func _fade_to(a: float, t := 0.28) -> void:
 	_fade_tween = create_tween()
 	_fade_tween.tween_property(_fade, "modulate:a", a, t)
 	await get_tree().create_timer(t).timeout
+	await get_tree().process_frame                         # the last step of the tween comes after the timer: now the full paper has been drawn
 
 
 ## Three words in the air beside the planet: what has gone odd in the line. A click, 1 to 3, or left, right and A.

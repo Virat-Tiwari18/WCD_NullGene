@@ -16,6 +16,9 @@ const PITCH_HIGH := deg_to_rad(55.0)
 const FAR_PITCH := deg_to_rad(68.0)
 const FAR_DIST := 45.0
 const FLOOR := 0.18                          # never closer to the ground than this
+const SEA_FLOOR := 0.45                      # nor this close to the water
+const SWIM_BACK := 0.15                      # further back behind a swimmer
+const SWIM_LOW := deg_to_rad(6.0)            # and never level with the water
 const LOOK_NEAR := 0.15                      # pushed right in, it looks at the animal itself
 const LIFT := 0.5                            # up this much when something pushes it right in
 const CLOSE := 0.8                           # a hill never pulls it nearer to the head than this
@@ -49,6 +52,7 @@ var _still := 9.0                            # seconds since the player turned t
 var _reach := 1.0                            # part of the arm left when something is in the way
 var _fov := FOV
 var _shake := 0.0
+var _swim := 0.0
 var _clock := 0.0
 var _look_at: Node3D = null
 var _glimpse_t := -1.0                       # below 0: none
@@ -116,8 +120,10 @@ func step(dt: float) -> void:
 	var arm := Vector2(BACK + LOOK_AHEAD, UP - LOOK_UP).length()
 	arm += PACK_BACK * _pack_size()
 	arm *= 1.0 - 0.10 * (sim.dark if sim else 0.0)
+	_swim = lerpf(_swim, body.swim if body else 0.0, 1.0 - exp(-2.5 * dt))
+	arm *= 1.0 + SWIM_BACK * _swim
 	arm = lerpf(arm, FAR_DIST, _zoom * _zoom)
-	var tip := lerpf(pitch, FAR_PITCH, far)
+	var tip := lerpf(maxf(pitch, lerpf(PITCH_LOW, SWIM_LOW, _swim)), FAR_PITCH, far)
 	var ahead := lerpf(LOOK_AHEAD, 0.2, smoothstep(deg_to_rad(12.0), PITCH_HIGH, pitch)) * (1.0 - smoothstep(0.0, 0.5, _zoom))
 	var pivot := _focus + Vector3.UP * (LOOK_UP - 9.0 * smoothstep(0.75, 1.0, _zoom)) + fwd * ahead
 	var at := pivot - fwd * cos(tip) * arm + Vector3.UP * sin(tip) * arm
@@ -128,7 +134,7 @@ func step(dt: float) -> void:
 	_reach = reach if dt <= 0.0 else lerpf(_reach, reach, 1.0 - exp(-(18.0 if reach < _reach else 3.0) * dt))
 	at = head.lerp(at, _reach)
 	at.y += (1.0 - _reach) * LIFT                  # close up it looks over the animal, not into its back
-	at.y = maxf(at.y, _ground(at) + FLOOR)
+	at.y = maxf(at.y, _floor(at))
 
 	_shake = _shake * exp(-6.0 * dt) if _shake > 0.002 else 0.0
 	var knock := Vector3(sin(_clock * 71.0), sin(_clock * 53.0 + 1.0), 0.0) * _shake * 0.05
@@ -177,16 +183,28 @@ func _pack_size() -> int:
 	return n
 
 
+## The land, or the water where there is no land.
 func _ground(p: Vector3) -> float:
 	var h: float = view.ground_at(Vector2(p.x, p.z))
-	return h
+	return maxf(h, Sea.LEVEL) if _over_sea(p) > 0.0 else h
+
+
+## The lowest the camera may be here.
+func _floor(p: Vector3) -> float:
+	return _ground(p) + lerpf(FLOOR, SEA_FLOOR, _over_sea(p))
+
+
+## 0 over land .. 1 over the water.
+func _over_sea(p: Vector3) -> float:
+	var sea: Sea = view.sim.isl.sea if view and view.sim else null
+	return smoothstep(-0.3, 0.7, sea.beyond(Vector2(p.x, p.z))) if sea else 0.0
 
 
 ## How much of the way from the leader's head to the camera is free of hill and boulder. Five samples. Never closer than CLOSE.
 func _clear(from: Vector3, to: Vector3) -> float:
 	for i in range(1, 6):
 		var p := from.lerp(to, i / 5.0)
-		var floor_y := _ground(p) + (FLOOR if i == 5 else 0.06)
+		var floor_y := _floor(p) if i == 5 else _ground(p) + 0.06
 		var hit := p.y < floor_y
 		if sim and not hit:
 			for q in sim.isl.boulders:
@@ -223,7 +241,7 @@ func _glimpse(follow: Transform3D, dt: float) -> Transform3D:
 	var close := Transform3D(Basis(), spot).looking_at(aim, Vector3.UP)
 	var out := follow.interpolate_with(close, k)
 	out.origin.y += sin(PI * k) * (0.3 if less_motion else 0.6)   # over the hills on the way
-	out.origin.y = maxf(out.origin.y, _ground(out.origin) + FLOOR)
+	out.origin.y = maxf(out.origin.y, _floor(out.origin))
 	return out
 
 
@@ -238,5 +256,5 @@ func _sees(aim: Vector3, spot: Vector3) -> bool:
 
 func _glimpse_spot(aim: Vector3, side: Vector3, turn: float) -> Vector3:
 	var spot := aim + side.rotated(Vector3.UP, turn) * 1.5 + Vector3.UP * 0.55
-	spot.y = maxf(spot.y, _ground(spot) + FLOOR)
+	spot.y = maxf(spot.y, _floor(spot))
 	return spot

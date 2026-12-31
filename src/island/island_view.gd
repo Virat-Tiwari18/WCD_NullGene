@@ -1056,6 +1056,11 @@ static func dress_dashes(mesh: ArrayMesh, fading := false) -> Array[StandardMate
 	return [under, ink]
 
 
+## A corner of the slab's top as it is drawn: ring j (0 the middle, TOP_RINGS the edge) on spoke a. Skins on the land use the same corners.
+func slab_corner(j: int, a: int) -> Vector2:
+	return Vector2.from_angle(TAU * a / NA) * ((_outline[a] - LIP) * j / TOP_RINGS)
+
+
 ## The real height of the clay at a point, whatever has been revealed (props stand on this and rise by the reveal).
 func real_ground(at: Vector2) -> float:
 	return _lerp_grid(_hf, at.x, at.y) if not _hf.is_empty() else BLANK_Y

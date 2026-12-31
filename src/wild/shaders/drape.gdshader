@@ -6,6 +6,8 @@ render_mode diffuse_burley, specular_schlick_ggx;
 #include "res://src/island/clay.gdshaderinc"
 
 uniform sampler2D seen : filter_linear, repeat_disable, hint_default_black;
+uniform sampler2D heights : filter_linear, repeat_disable, hint_default_black;
+uniform vec2 hf_size = vec2(177.0, 129.0);
 uniform vec2 grid = vec2(45.0, 33.0);
 uniform float blank_y = 0.8;
 uniform int mode = 0;
@@ -19,20 +21,23 @@ void vertex() {
 	float s = textureLod(seen, (cu.yz + (grid - 1.0) * 0.5 + 0.5) / grid, 0.0).r;
 	float ss = smoothstep(0.0, 1.0, s);
 	float hs = ss + 0.12 * sin(PI * ss);
-	VERTEX.y = mix(blank_y, cu.x, hs) + 0.014;
+	VERTEX.y = mix(blank_y, cu.x, hs) + 0.006;
 	wp = VERTEX;
 	wn = NORMAL;
 	risen = ss;
 	across = cu.w;
 	planet(VERTEX, NORMAL, MODEL_MATRIX);
-	// the slab under it is a coarser mesh: come towards the eye along the line of sight, so it cannot poke through
-	VERTEX += normalize(CAMERA_POSITION_WORLD - VERTEX) * 0.18;
+	// it is cut out of the slab's own triangles: a hair towards the eye is enough, and more would hide the legs of whoever climbs
+	VERTEX += normalize(CAMERA_POSITION_WORLD - VERTEX) * 0.012;
+}
+
+float land_y(vec2 p) {
+	return textureLod(heights, ((p + (grid - 1.0) * 0.5) * 4.0 + 0.5) / hf_size, 0.0).r;
 }
 
 void fragment() {
 	if (risen < 0.55) discard;
 	vec3 n = normalize(wn);
-	float steep = 1.0 - clamp(n.y, 0.0, 1.0);
 	vec3 col = vec3(0.6);
 	float rough = 0.85;
 	float spec = 0.15;
@@ -42,7 +47,9 @@ void fragment() {
 		float li = floor(lay);
 		float lf = fract(lay);
 		float hv = hash12(vec2(li, 2.0));
-		if (steep < 0.16 || wp.y < 1.02) discard;
+		// from the height map, not from the corners: those lie too far apart for a clean upper edge
+		vec2 rise = vec2(land_y(wp.xz + vec2(0.15, 0.0)) - land_y(wp.xz - vec2(0.15, 0.0)), land_y(wp.xz + vec2(0.0, 0.15)) - land_y(wp.xz - vec2(0.0, 0.15))) / 0.3;
+		if (1.0 - 1.0 / sqrt(1.0 + dot(rise, rise)) < 0.16 || wp.y < 1.02) discard;
 		col = mix(vec3(0.48, 0.24, 0.15), vec3(0.80, 0.55, 0.34), hv);
 		col = mix(col, vec3(0.62, 0.34, 0.28), step(0.7, hash12(vec2(li, 8.0))));
 		col *= mix(0.45, 1.0, smoothstep(0.0, 0.20, lf));

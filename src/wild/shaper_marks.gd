@@ -186,8 +186,9 @@ func _draw_trades(s: float) -> void:
 		var w: Dictionary = shaper.trades[i]
 		var age: float = w.age
 		if age < 0.0: continue
-		var a := clampf(age * 5.0, 0.0, 1.0) * clampf((2.8 - age) * 2.0, 0.0, 1.0)
+		var a := clampf(age * 5.0, 0.0, 1.0) * clampf((2.8 - age) * 2.0, 0.0, 1.0) * shaper.trade_fade
 		var rise := 0.0 if shaper.less_motion else minf(age, 2.8) * 9.0
+		if a <= 0.01: continue
 		var p := at + Vector2(22.0, i * 34.0 - rise) * s
 		var up: bool = w.up
 		var d := -1.0 if up else 1.0

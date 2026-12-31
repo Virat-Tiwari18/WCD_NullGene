@@ -4,6 +4,7 @@ extends Node3D
 ## It decides nothing. setup() once, then every frame take() the sim's events and step() it.
 
 signal ready_to_play                       # island built and all bodies baked
+signal shook(amount: float)                # something heavy hit the water: the camera knocks
 
 const SHADERS := "res://src/wild/shaders/"
 const EGG_HIGH := 0.30                     # metres
@@ -12,6 +13,8 @@ const CRUMBS := 48
 const LITTER_TILE := 7.0
 const PUFFS := 14
 const NIGHT_PAPER := Color("#3d3a52")
+const WATER_RINGS := 16                    # rings on the sea at once
+const WATER_BODIES := 8
 const INK := Color("#2b2622")
 const DASH := 0.040                        # metres of a dash and of the gap after it
 const GAP := 0.028
@@ -21,6 +24,7 @@ const EGG_PART := {Kin.EYES: 0, Kin.LEGS: 1, Kin.SHELL: 2, Kin.FINS: 3, Kin.SPIK
 var less_motion := false
 var goal_override := -99                   # set before setup() to say what lies in the far egg (-1 none)
 var body_usec := 0                         # what all the animals' step() took last frame
+var still := false                         # the rules stand still (a look at a rival, a win): so does everybody
 
 var sim: WildSim
 var studio: Studio
@@ -36,6 +40,14 @@ var _frame := 0
 var _splats: Splats
 var _bird: BirdView
 var _bird_at := Vector2.ZERO
+# the sea
+var rings: Array[Vector4] = []             # on the water: x, z, seconds old, strength; its shader takes them
+var bodies: Array[Vector4] = []            # who stands or swims in it: x, z, radius, metres a second
+var ways: Array[Vector2] = []              # and which way each of them goes
+var _fish: BigFish
+var _homes: HomeMarks
+var _sea_life: SeaLife
+var _growl := -1                           # the home whose owner has just growled
 # food
 var _berry_mm: Array[MultiMesh] = []       # per food kind
 var _berry_mat: Array[ShaderMaterial] = []
@@ -97,6 +109,10 @@ class Rec:
 	var speak_in := -1.0
 	var hurt := -1.0
 	var dark := -1.0
+	var hurt_was := 0.0
+	var sunk := 0.0                         # how far it has come down since the rules stopped
+	var hit_from := Vector2.INF             # where the last blow came from, if anybody knows
+	var drip := 0.0                         # seconds on dry land until it shakes the sea off
 	var mats: Array[ShaderMaterial] = []
 
 
@@ -134,6 +150,17 @@ func setup(p_sim: WildSim, p_studio: Studio) -> void:
 	_bird = BigBird.new()
 	add_child(_bird)
 	_bird.setup(land, less_motion)
+	_fish = BigFish.new()
+	add_child(_fish)
+	_fish.setup(ground_at, less_motion)
+	_fish.burst.connect(_fish_bursts)
+	_homes = HomeMarks.new()
+	_homes.less_motion = less_motion
+	add_child(_homes)
+	_homes.setup(sim.isl, land.real_ground, land)
+	_sea_life = SeaLife.new()
+	add_child(_sea_life)
+	_sea_life.setup(sim.isl, _bed_at, land)
 	_hour_setup()
 	if sim.leader:
 		land.reveal(sim.leader.pos, maxf(sim.leader.kin.sight * 1.8, 9.0))
@@ -198,12 +225,32 @@ func _part(mesh: Mesh, mat: Material, parent: Node3D = null) -> MeshInstance3D:
 
 # ------------------------------------------------------------------ what the others ask
 
+## What feet stand on as it is drawn now: the land, its rounded edge, and the bed of the sea beyond.
 func ground_at(p: Vector2) -> float:
+	var sea := sim.isl.sea
+	if sea and sim.isl.coast[sim.isl.node_at(p.x, p.y)] < 1.2:
+		var d := sea.beyond(p)
+		if d > -Sea.LIP: return sea.floor_at(p, d)
 	return land.ground(p)
 
 
 func _ground_xz(x: float, z: float) -> float:
-	return land.ground(Vector2(x, z))
+	return ground_at(Vector2(x, z))
+
+
+func _bed_at(p: Vector2) -> float:
+	return sim.isl.sea.floor_at(p, sim.isl.sea.beyond(p)) if sim.isl.sea else land.real_ground(p)
+
+
+## A ring that runs out over the water. strength about 0.3 a foot, 1 a body that falls in.
+func ring(p: Vector2, strength := 0.5) -> void:
+	if rings.size() >= WATER_RINGS: rings.pop_front()
+	rings.append(Vector4(p.x, p.y, 0.0, strength))
+
+
+## Drops thrown up out of the water.
+func splash(p: Vector2, drops: int, up := 1.6, out := 0.5) -> void:
+	_fish.splash(p, drops, 0.10, up, out)
 
 
 func body_of(id: int) -> FleshBody:
@@ -249,9 +296,39 @@ func take(events: Array) -> void:
 			WildSim.Ev.POUNCE:
 				var r := _rec_of(int(e[1]))
 				if r and r.body and r.scale > 0.0: r.body.bite()
+			WildSim.Ev.BITE:
+				var r := _rec_of(int(e[2]))
+				var q := sim.get_beast(int(e[1]))
+				if r and q: r.hit_from = q.pos
 			WildSim.Ev.LAND:
 				var b := body_of(int(e[1]))
-				if b: b.poke(-clampf(float(e[2]) * 0.55, 0.6, 3.0))
+				var q := sim.get_beast(int(e[1]))
+				if b: b.land(float(e[2]))
+				if q and q.out > 0.1:
+					ring(q.pos, clampf(float(e[2]) * 0.25, 0.4, 1.0))
+					splash(q.pos, 8, clampf(float(e[2]) * 0.5, 0.8, 2.2))
+			WildSim.Ev.SWIM:
+				var q := sim.get_beast(int(e[1]))
+				if q:
+					ring(q.pos, 0.7)
+					splash(q.pos, 6, 1.0)
+			WildSim.Ev.ASHORE:
+				var r := _rec_of(int(e[1]))
+				ring(e[2], 1.0)
+				splash(e[2], 10, 1.8)
+				if r and r.body:
+					r.pos = e[3]
+					r.drip = 0.5
+					r.body.snap_feet()
+					r.body.land(4.0)
+			WildSim.Ev.EATEN:
+				# inside the mouth: nothing melts, nothing is left
+				var r: Rec = _recs.get(int(e[1]))
+				if r: _drop(r)
+			WildSim.Ev.GROWL:
+				_speak(int(e[1]), 0.7)
+				for h in sim.homes.size():
+					if int(sim.homes[h].id) == int(e[1]): _growl = h
 			WildSim.Ev.JUMP:
 				var b := body_of(int(e[1]))
 				if b: b.poke(2.0)
@@ -289,6 +366,9 @@ func _dies(id: int, how: String) -> void:
 	var r: Rec = _recs.get(id)
 	if r == null: return
 	if how == "bird" and r.carried: return
+	if how == "fish":
+		_drop(r)
+		return
 	r.dead = 0.0
 
 
@@ -309,6 +389,7 @@ func step(dt: float) -> void:
 	_eggs_step(dt)
 	_small(dt)
 	_weather(dt)
+	_water(dt)
 	_dashed(dt)
 	_splats.step(dt)
 	if _win >= 0.0:
@@ -367,6 +448,8 @@ func _dress(r: Rec) -> void:
 		add_child(r.body)
 		r.body.ground = _ground_xz
 		r.body.less_motion = less_motion
+		r.body.on_step = _steps_on.bind(r)
+		r.body.on_shake = _shakes
 	r.body.setup(bank.flesh(r.kin), r.mats)
 	r.body.mi.set_instance_shader_parameter("tint", r.tint)
 	r.hurt = -1.0
@@ -424,30 +507,45 @@ func _animate(r: Rec, b: WildSim.Beast, dt: float, cam: Camera3D) -> void:
 	r.acc = 0.0
 
 	var deep: float = sim.isl.bog[sim.isl.node_at(r.pos.x, r.pos.y)]
-	var swims := deep > 0.12 and not b.up and b.kin.step(Kin.FINS) >= 1
+	var swims := b.swims or (deep > 0.12 and not b.up and b.kin.step(Kin.FINS) >= 1)
 	var air := b.air
+	if still and sim.over == "won":                      # whoever jumped into the nest comes down in it
+		r.sunk += step_dt * 2.0
+		air = maxf(air - r.sunk, 0.0)
+	body.swim = move_toward(body.swim, 1.0 if swims else 0.0, step_dt * 3.0)
+	body.wade = b.wade
+	body.size = WildSim.S * b.size * r.scale
+	# in deep water it hangs under the surface, and over the sea the rules count its height from just below it
+	if b.up and b.out > -0.3: at.y = maxf(at.y, Sea.LEVEL - 0.18)
+	elif body.swim > 0.0: at.y = lerpf(at.y, (Sea.LEVEL if b.out > -0.3 else at.y) - 0.12 * body.size, body.swim)
 	if r.hop >= 0.0:
 		r.hop += step_dt
 		air += sin(PI * clampf(r.hop / 0.55, 0.0, 1.0)) * 0.30
 		if r.hop > 0.55:
 			r.hop = -1.0
 			body.poke(-2.0)
-	body.size = WildSim.S * b.size * r.scale
 	body.at = at - Vector3(0, b.sink * 0.35, 0)
 	body.air = air
 	body.yaw = b.yaw
-	body.vel = b.vel
+	body.vel = Vector2.ZERO if still else b.vel          # nobody walks on the spot
 	body.crouch = b.crouch
-	body.swim = move_toward(body.swim, 1.0 if swims else 0.0, step_dt * 3.0)
-	body.glide = 1.0 if b.glide else 0.0
+	body.glide = 1.0 if b.glide and not still else 0.0
 	body.chew = 1.0 if b.do == WildSim.Do.EAT else 0.0
 	var old := b.do == WildSim.Do.OLD
 	body.asleep = move_toward(body.asleep, 1.0 if old else 0.0, step_dt * 1.5)
 	body.scared = 0.0 if old else b.fear
-	body.angry = 1.0 if b.role == WildSim.Role.HUNTER and b.mind == WildSim.Mind.RUSH else 0.0
+	body.angry = (1.0 if b.mind == WildSim.Mind.RUSH else (0.6 if b.mind == WildSim.Mind.GUARD else 0.0)) if b.role == WildSim.Role.HUNTER else 0.0
 	body.pant = clampf(1.0 - b.breath, 0.0, 1.0) if b.breath < 0.45 or b.winded else 0.0
 	body.hold = 1.0 if b.hold >= 0 else 0.0
 	body.look = Vector3.INF if old else _look(r, b, cam)
+	if b.hurt > r.hurt_was + 0.25:
+		body.flinch((r.hit_from if r.hit_from.is_finite() else _blow_from(b)) - b.pos)
+		r.hit_from = Vector2.INF
+	r.hurt_was = b.hurt
+	if b.swims: r.drip = 0.6
+	elif r.drip > 0.0 and b.out < -0.2 and not b.up:
+		r.drip -= step_dt
+		if r.drip <= 0.0: body.shake_off()
 	body.step(step_dt)
 	var hurt := snappedf(b.hurt, 0.05)
 	if hurt != r.hurt:
@@ -459,6 +557,30 @@ func _animate(r: Rec, b: WildSim.Beast, dt: float, cam: Camera3D) -> void:
 		body.mi.set_instance_shader_parameter("dark", dim)
 
 
+## Where a blow without a known sender came from: the nearest stranger, or straight ahead.
+func _blow_from(b: WildSim.Beast) -> Vector2:
+	var best := b.pos + Vector2(-sin(b.yaw), -cos(b.yaw))
+	var d := 2.5
+	for q in sim.beasts:
+		if q.role == b.role or not q.alive() or q.pos.distance_to(b.pos) > d: continue
+		d = q.pos.distance_to(b.pos)
+		best = q.pos
+	return best
+
+
+## A foot has landed: in the water that makes a ring.
+func _steps_on(at: Vector3, _limb: int, strength: float, r: Rec) -> void:
+	var b := sim.get_beast(r.id)
+	if b == null or b.wade < 0.06 or b.up: return
+	ring(Vector2(at.x, at.z), clampf(strength * 0.45, 0.12, 0.6))
+	if strength > 0.7: splash(Vector2(at.x, at.z), 3, 0.9, 0.4)
+
+
+## In the middle of a shake: drops fly off the back.
+func _shakes(at: Vector3) -> void:
+	_fish.splash(Vector2(at.x, at.z), 10, 0.12, 1.3, 1.1, at.y)
+
+
 func _head(id: int) -> Vector3:
 	var b := body_of(id)
 	return b.head_at() if b and b.flesh else Vector3.INF
@@ -467,7 +589,7 @@ func _head(id: int) -> Vector3:
 func _look(r: Rec, b: WildSim.Beast, cam: Camera3D) -> Vector3:
 	match r.role:
 		WildSim.Role.HUNTER:
-			return _head(b.prey) if b.prey >= 0 and (b.mind == WildSim.Mind.STALK or b.mind == WildSim.Mind.RUSH) else Vector3.INF
+			return _head(b.prey) if b.prey >= 0 and b.mind in [WildSim.Mind.STALK, WildSim.Mind.RUSH, WildSim.Mind.GUARD] else Vector3.INF
 		WildSim.Role.GRAZER:
 			for q in sim.beasts:
 				if q.role != WildSim.Role.GRAZER and q.alive() and q.pos.distance_to(b.pos) < 3.5: return _head(q.id)
@@ -1099,6 +1221,38 @@ func _bird_step(dt: float) -> void:
 		shadow.set_shader_parameter("rim_w", 0.28)
 		shadow.set_shader_parameter("rim", cur[BirdView.RIM] * 0.6)
 		shadow.set_shader_parameter("soft", 0.06)
+
+
+# ------------------------------------------------------------------ the sea
+
+## Who is in it, the rings, the fish, the mussels and the hunters' homes.
+func _water(dt: float) -> void:
+	for i in range(rings.size() - 1, -1, -1):
+		rings[i].z += dt
+		if rings[i].z > 2.2: rings.remove_at(i)
+	bodies.clear()
+	ways.clear()
+	var wet: Array[WildSim.Beast] = []
+	for b in sim.beasts:
+		if b.alive() and not b.up and b.wade > 0.04: wet.append(b)
+	if wet.size() > WATER_BODIES and sim.leader:
+		var me := sim.leader.pos
+		wet.sort_custom(func(a: WildSim.Beast, q: WildSim.Beast) -> bool: return a.pos.distance_squared_to(me) < q.pos.distance_squared_to(me))
+		wet.resize(WATER_BODIES)
+	for b in wet:
+		var r: Rec = _recs.get(b.id)
+		if r == null or r.body == null or r.body.flesh == null: continue
+		bodies.append(Vector4(r.pos.x, r.pos.y, r.body.flesh.box.size.x * 0.42 * r.body.size, b.vel.length()))
+		ways.append(b.vel.normalized() if b.vel.length() > 0.05 else Vector2(-sin(b.yaw), -cos(b.yaw)))
+	_fish.show_at(dt, sim.fish, sim.isl)
+	_homes.show_at(dt, sim.homes, _growl)
+	_growl = -1
+	_sea_life.show_at(dt, sim.food_left)
+
+
+func _fish_bursts(p: Vector2, strength: float) -> void:
+	ring(p, strength)
+	shook.emit(strength)
 
 
 # ------------------------------------------------------------------ day, night and heat

@@ -2,7 +2,7 @@
 
     python tools/audio/make_wild.py            writes assets/audio/wild/*.wav (22050 Hz, mono, 16 bit) and prints what each one measures
 
-Deterministic: every sound has its own seeded noise. Beds (wind, storm, night, hum) end where they begin, so they loop.
+Deterministic: every sound has its own seeded noise. Beds (wind, storm, night, hum, sea, rain) end where they begin, so they loop.
 """
 import os
 import wave
@@ -312,13 +312,111 @@ def hum():
     return x * (0.85 + 0.15 * np.sin(2 * np.pi * 0.75 * t))
 
 
+def pulse():
+    """One heartbeat, two soft thumps. The overtone and the felt are what a small speaker can carry at all.
+    Silent from 0.52 s on, so the next beat of a fast heart cuts nothing off."""
+    s = 0.7
+    x = np.zeros(int(s * SR))
+    for at, g in [(0.0, 1.0), (0.22, 10 ** (-4 / 20))]:
+        n = int(0.40 * SR)
+        e = env(n, 0.014, 0.16 if at == 0.0 else 0.11)
+        low = sweep(0.40, 52, 38, 0.6)
+        high = sweep(0.40, 104, 76, 0.6) * env(n, 0.014, 0.08) * 0.7
+        felt = noise("pulse%d" % int(at * 100), 0.40, 45, 200) * env(n, 0.008, 0.03) * 0.3
+        place(x, low * e + high + felt, at, g)
+    t = t_of(s)
+    return x * np.where(t < 0.40, 1.0, 0.5 + 0.5 * np.cos(np.pi * np.clip((t - 0.40) / 0.12, 0, 1)))
+
+
+def rolled(x):
+    """A signal that already runs round: start it where the seam is quietest."""
+    step = np.abs(x - np.roll(x, 1))
+    w = int(0.01 * SR)
+    loud = np.fft.irfft(np.fft.rfft(x * x) * np.fft.rfft(np.ones(w) / w, len(x)), len(x))
+    score = np.where(step < 0.0015 * np.abs(x).max(), loud, np.inf)
+    return np.roll(x, -int(np.argmin(score)))
+
+
+def sea():
+    """Two swells that overlap, each with a quiet hiss as it runs out over the sand."""
+    s = 11.0
+    t = t_of(s)
+    x = noise("sea-floor", s, 150, 500, 2) * 0.10
+    for name, at, gain, rise, fall in [("a", 2.2, 1.0, 1.5, 1.7), ("b", 7.4, 0.75, 1.2, 1.5)]:
+        u = (t - at + s / 2) % s - s / 2                       # seconds from the crest, round the loop
+        swell = np.where(u < 0, np.exp(-(u / rise) ** 2), np.exp(-(u / fall) ** 2))
+        hiss = np.where(u < 0.4, np.exp(-((u - 0.4) / 0.35) ** 2), np.exp(-((u - 0.4) / 1.3) ** 2))
+        x += noise("sea-low-" + name, s, 150, 700, 2) * swell * gain
+        x += noise("sea-mid-" + name, s, 500, 1400, 3) * swell ** 2 * gain * 0.45
+        x += noise("sea-hiss-" + name, s, 1100, 1800, 3) * hiss * gain * 0.22
+    return rolled(x)
+
+
+def rain():
+    """Soft rain on clay: a very low wash and about ninety damp taps a second."""
+    s = 7.0
+    n = int(s * SR)
+    x = noise("rain-wash", s, 900, 5000, 3) * 0.07
+    r = rng("rain-taps")
+    for _ in range(int(90 * s)):
+        length = r.uniform(0.003, 0.009)
+        f = r.uniform(500, 1800)
+        m = int(length * SR)
+        k = np.arange(m) / m
+        tap = np.sin(2 * np.pi * f * np.arange(m) / SR + r.uniform(0, 6.28)) * np.sin(np.pi * k ** 0.45) ** 2 * np.exp(-2.2 * k)
+        i = int(r.integers(0, n))
+        x[(i + np.arange(m)) % n] += tap * r.uniform(0.12, 0.55) ** 1.0
+    return rolled(band(x, 400, 5200, 3))
+
+
+def fish():
+    """Something very big, very far down: a low moan through two throats, like a heavy door on a ship."""
+    s = 2.6
+    t = t_of(s)
+    u = t / s
+    f = 70 - 25 * u ** 0.8 + 2.2 * np.sin(2 * np.pi * 3.1 * t) * np.clip(u * 2.5, 0, 1)
+    ph = 2 * np.pi * np.cumsum(f) / SR
+    x = sum(np.sin(k * ph) / k ** 0.8 for k in range(1, 22))
+    x *= 1 + 0.12 * band(rng("fish-creak").uniform(-1, 1, len(t)), 4, 22) / 0.04
+    hz = np.fft.rfftfreq(len(x), 1 / SR)
+    throat = 0.16 + 1.0 / (1 + ((hz - 190) / 60) ** 2) + 0.7 / (1 + ((hz - 560) / 90) ** 2)
+    x = np.fft.irfft(np.fft.rfft(x) * throat / (1 + (hz / 1100) ** 4), len(x))
+    e = np.sin(np.pi / 2 * np.clip(t / 0.5, 0, 1)) ** 2 * np.clip((s - t) / 1.1, 0, 1) ** 1.6
+    return x * e
+
+
+def gulp():
+    """A rush of water, one enormous swallow, and what falls back."""
+    s = 1.3
+    x = np.zeros(int(s * SR))
+    k = t_of(0.55) / 0.55
+    place(x, noise("gulp-rush", 0.55, 150, 1400, 3) * np.sin(np.pi * k ** 1.3) ** 2, 0.0, 0.55)
+    n = int(0.42 * SR)
+    place(x, (sweep(0.42, 90, 40, 0.7) + sweep(0.42, 180, 80, 0.7) * 0.45) * env(n, 0.04, 0.11), 0.36, 1.0)
+    place(x, noise("gulp-throat", 0.2, 120, 600) * env(int(0.2 * SR), 0.02, 0.05), 0.38, 0.4)
+    r = rng("gulp-drops")
+    for i in range(16):
+        f = r.uniform(420, 1300)
+        place(x, sweep(0.05, f, f * 1.6) * env(int(0.05 * SR), 0.005, 0.014), r.uniform(0.7, 1.2), r.uniform(0.08, 0.22))
+    return x
+
+
+def shell():
+    """A small dry crack: a mussel giving in."""
+    x = np.zeros(int(0.18 * SR))
+    for i, (at, g) in enumerate([(0.0, 1.0), (0.028, 0.55), (0.05, 0.3)]):
+        place(x, noise("shell%d" % i, 0.05, 1200, 3800) * env(int(0.05 * SR), 0.0012, 0.007), at, g)
+    place(x, mallet(820.0, 0.1, [(1.0, 1.0, 0.018), (1.7, 0.4, 0.01)], 0.002), 0.0, 0.45)
+    return x
+
+
 if __name__ == "__main__":
     for name, x, peak in [
         ("splash", splash(), 0.7), ("chew", chew(), 0.6), ("pop", pop(), 0.55), ("stone", knock("stone", 310), 0.7),
         ("thorn", thorn("thorn", 0.3, 9, 0.22), 0.55), ("gap", thorn("gap", 0.7, 30, 0.45), 0.7), ("snap", snap(), 0.8), ("bite", bite(), 0.7),
         ("whoosh", whoosh(), 0.45), ("thud", thud(), 0.75), ("puff", puff(), 0.6), ("zap", zap(), 0.55), ("bubble", bubble(), 0.55),
         ("plink", plink(), 0.55), ("nest", nest(), 0.7), ("egg", egg(), 0.65), ("bird", bird(), 0.75), ("echo", echo(), 0.55),
-        ("sizzle", sizzle(), 0.35), ("win", win(), 0.75), ("kalimba", kalimba(523.25), 0.6), ("marimba", marimba(261.63), 0.6)]:
+        ("sizzle", sizzle(), 0.35), ("win", win(), 0.75), ("pulse", pulse(), 0.7), ("fish", fish(), 0.7), ("gulp", gulp(), 0.75), ("shell", shell(), 0.55), ("kalimba", kalimba(523.25), 0.6), ("marimba", marimba(261.63), 0.6)]:
         save(name, x, peak, 0.03)
-    for name, x, peak in [("wind", wind(), 0.55), ("storm", storm(), 0.7), ("night", night(), 0.45), ("hum", hum(), 0.55)]:
+    for name, x, peak in [("wind", wind(), 0.55), ("storm", storm(), 0.7), ("night", night(), 0.45), ("hum", hum(), 0.55), ("sea", sea(), 0.5), ("rain", rain(), 0.4)]:
         save(name, x, peak, looped=True)

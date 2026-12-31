@@ -353,6 +353,15 @@ static func _mi(node_name: String, mesh: Mesh, mat: Material) -> MeshInstance3D:
 	return m
 
 
+## The meshes every nest shares. The game makes them on a worker while the title is up.
+static func bake() -> void:
+	_cached("nest", _nest_mesh)
+	egg_half(true)
+	egg_half(false)
+	_cached("shell", _shell_mesh)
+	_cached("crumb", _crumb_mesh)
+
+
 static func _cached(key: String, maker: Callable) -> Mesh:
 	if not _meshes.has(key):
 		_meshes[key] = maker.call()

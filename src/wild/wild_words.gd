@@ -39,6 +39,7 @@ const LINES := {
 	"died:spikes": ["It bit something that bites back.", "Spikes. It should have asked first.", "A poor choice of dinner."],
 	"died:shock": ["A short, bright lesson.", "It found the wrong button.", "That one is fully charged and finished."],
 	"died:poison": ["It ate something it should not have.", "Poison works slowly. It worked.", "Green in the end."],
+	"died:fish": ["The sea has an appetite.", "Swallowed whole. Quick, at least.", "It never even chewed."],
 	"died:other": ["One of you is a splat now.", "The pack is one shorter.", "It returned to being clay."],
 	# ---- who leads
 	"leader:died": ["You are someone else now.", "The job passes to the next one.", "Promoted, under difficult circumstances."],
@@ -60,6 +61,22 @@ const LINES := {
 	"blocked:tool": ["Hands, yes. Ideas, not yet.", "You do not know what it is for.", "It is a stick. That is all you know."],
 	"tired": ["Out of breath.", "The lungs have resigned.", "Sit down a moment."],
 	"gasp": ["You ran out of breath and into a lesson.", "Panting is not a strategy.", "Breath is not infinite. Noted."],
+	# ---- the sea
+	"deep": ["These feet do not swim.", "That is as far as legs go.", "Webbed feet would have an opinion on this."],
+	"ashore": ["The sea gave you back. Slightly used.", "Out of breath, out of the water.", "You swam well. Not far, but well."],
+	"fish": ["Something under there is longer than you.", "The water got darker. On its own.", "You are not alone out here. You are lunch out here."],
+	"fish_fin": ["That is a fin. There is more of it below.", "It is going round you. That is rarely a compliment.", "Now would be a good time to be on land."],
+	"blocked:shell": ["Shut. They have heard about you.", "A mussel is mostly door. You have no key.", "It takes a mouth to open one."],
+	# ---- somebody's home
+	"growl": ["You are standing in somebody's home.", "That growl was the polite version.", "It lives here. You do not."],
+	"home_free": ["Nobody lives here now. The bushes do not mind.", "The home is empty. So is its owner.", "A nice place. Recently vacant."],
+	# ---- rain and the time of the year
+	"rain": ["Rain. Clay is not fond of rain.", "Everything gets slippery now. Including you.", "Wet clay remembers every step."],
+	"season:0": ["Spring. Everything is soft, including the enemies.", "Spring. The bushes are generous. Do not get used to it.", "Spring. Everybody is hungry and in a good mood about it."],
+	"season:1": ["High summer. Dry, bright, and full of teeth.", "High summer. Long days. Long for whom is still open.", "High summer. The shade is taken."],
+	"season:2": ["Late summer. The wind has started to practise.", "Late summer. The sky is getting ideas.", "Late summer. The grass has given up on being green."],
+	"season:3": ["Autumn. It rains, and the evenings come early.", "Autumn. The hill is a slide now.", "Autumn. Even the leaves are leaving."],
+	"season:4": ["The first frost. Hunger walks faster.", "The first frost. Those with fur are smug about it.", "The first frost. The berries are optional this year."],
 	# ---- night, sky and others
 	"night": ["Night. The hunters feel bolder.", "It gets dark. Some of them like that.", "The sun has left. So should you, probably."],
 	"day": ["Morning. Most of you are still here.", "Light again. Count yourselves.", "The night is over. It was not personal."],
@@ -78,6 +95,10 @@ const LINES := {
 	"first_jump": ["Briefly airborne.", "Look at you go. Briefly.", "Off the ground. Back again."],
 	"first_hunter": ["Something is watching you eat.", "You have been noticed.", "That one has teeth and a plan."],
 	"first_heart": ["A heart. They add up.", "The pack is content. Love is being saved.", "One heart. Frugal romance."],
+	"first_wade": ["Wet feet. It gets deeper.", "The sea. It is mostly for looking at.", "Cold, salty and full of plans."],
+	"first_swim": ["Webs. The coast just got longer.", "You float. Your breath does not.", "The long way round is open. Bring air."],
+	"first_mussel": ["Mussels. The sea's packed lunch.", "Salty, chewy, free.", "Something soft that hides in a door."],
+	"first_home": ["Stones on stones. Somebody marks its ground.", "Little towers, claw marks. That is a front door.", "The best bushes stand in the worst company."],
 	"first_snap": ["The floor just tried to bite somebody.", "There are mouths in the ground.", "Watch your feet. Something else is."],
 }
 

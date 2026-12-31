@@ -317,41 +317,42 @@ func _step_stones() -> void:
 # ------------------------------------------------------------------ cliff, glaze, canyon: a skin on the land
 
 func _build_drape(u0: float, u1: float, mode: int) -> void:
-	var du := 0.12
-	var dz := 0.2
-	var nu := int((u1 - u0) / du) + 1
-	var nz := int(31.0 / dz) + 1
+	# cut out of the slab's own triangles: it lies on the land everywhere, so it need not be pulled far in front of it (that hid the legs)
+	const NA := IslandView.NA
+	const RINGS := IslandView.TOP_RINGS
+	var at := PackedVector2Array()
+	at.resize((RINGS + 1) * NA)
+	var u := PackedFloat32Array()
+	u.resize((RINGS + 1) * NA)
+	for j in RINGS + 1:
+		for a in NA:
+			var p := land.slab_corner(j, a)
+			at[j * NA + a] = p
+			u[j * NA + a] = p.x - isl.band_x(p.y)
 	var v := PackedVector3Array()
-	v.resize(nu * nz)
 	var n := PackedVector3Array()
-	n.resize(nu * nz)
 	var cu := PackedFloat32Array()
-	cu.resize(nu * nz * 4)
-	var ok := PackedByteArray()
-	ok.resize(nu * nz)
-	for j in nz:
-		var z := -15.5 + j * dz
-		var mid := isl.band_x(z)
-		for i in nu:
-			var u := u0 + i * du
-			var p := Vector2(mid + u, z)
-			var y := land.real_ground(p)
-			var k := j * nu + i
-			v[k] = Vector3(p.x, y, p.y)
-			var gx := land.real_ground(p + Vector2(0.15, 0)) - land.real_ground(p - Vector2(0.15, 0))
-			var gz := land.real_ground(p + Vector2(0, 0.15)) - land.real_ground(p - Vector2(0, 0.15))
-			n[k] = Vector3(-gx / 0.3, 1.0, -gz / 0.3).normalized()
-			cu[k * 4] = y
-			cu[k * 4 + 1] = p.x
-			cu[k * 4 + 2] = p.y
-			cu[k * 4 + 3] = u
-			ok[k] = 1 if _on_land(p, 0.35) else 0
 	var idx := PackedInt32Array()
-	for j in nz - 1:
-		for i in nu - 1:
-			var a := j * nu + i
-			if ok[a] + ok[a + 1] + ok[a + nu] + ok[a + nu + 1] < 4: continue
-			idx.append_array([a, a + 1, a + nu + 1, a, a + nu + 1, a + nu])
+	var number := PackedInt32Array()       # corner of the slab -> corner here, -1 not used yet
+	number.resize((RINGS + 1) * NA)
+	number.fill(-1)
+	for j in RINGS:
+		for a in NA:
+			var b := (a + 1) % NA
+			var quad: Array[int] = [j * NA + a, (j + 1) * NA + a, (j + 1) * NA + b, j * NA + b]
+			if maxf(maxf(u[quad[0]], u[quad[1]]), maxf(u[quad[2]], u[quad[3]])) < u0: continue
+			if minf(minf(u[quad[0]], u[quad[1]]), minf(u[quad[2]], u[quad[3]])) > u1: continue
+			for q in quad:
+				if number[q] >= 0: continue
+				number[q] = v.size()
+				var p := at[q]
+				var y := land.real_ground(p)
+				v.append(Vector3(p.x, y, p.y))
+				var gx := land.real_ground(p + Vector2(0.15, 0)) - land.real_ground(p - Vector2(0.15, 0))
+				var gz := land.real_ground(p + Vector2(0, 0.15)) - land.real_ground(p - Vector2(0, 0.15))
+				n.append(Vector3(-gx / 0.3, 1.0, -gz / 0.3).normalized())
+				cu.append_array([y, p.x, p.y, u[q]])
+			idx.append_array([number[quad[0]], number[quad[1]], number[quad[2]], number[quad[0]], number[quad[2]], number[quad[3]]])
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = v

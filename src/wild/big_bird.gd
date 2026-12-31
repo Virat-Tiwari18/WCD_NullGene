@@ -14,9 +14,7 @@ var body: FleshBody
 func setup(island_view: IslandView, p_less_motion := false) -> void:
 	super.setup(island_view, p_less_motion)
 	if body: return
-	if _flesh == null: _bake()
-	for c in _bird.get_children():
-		if c is GeometryInstance3D: (c as GeometryInstance3D).visible = false
+	if _flesh == null: bake()
 	body = FleshBody.new()
 	_bird.add_child(body)
 	body.setup(_flesh, FleshBody.materials(_looks))
@@ -25,7 +23,26 @@ func setup(island_view: IslandView, p_less_motion := false) -> void:
 	body.angry = 0.6
 
 
-static func _bake() -> void:
+## The base class makes a bird of its own here. This one brings its body along, so only what the poses move is left, empty.
+func _make_bird() -> void:
+	_bird = Node3D.new()
+	_bird.name = "Bird"
+	add_child(_bird)
+	for i in 2:
+		_wings.append(_empty())
+		_feet.append(_empty())
+	_beak_lo = _empty()
+	_face_mat = ShaderMaterial.new()
+
+
+func _empty() -> MeshInstance3D:
+	var m := MeshInstance3D.new()
+	_bird.add_child(m)
+	return m
+
+
+## Nearly half a second: the game does it on a worker while the title is up.
+static func bake() -> void:
 	var d := Design.new()
 	d.spine = [Vector4(0.0, 0.46, 0.15, 1.0), Vector4(0.02, 0.20, 0.27, 1.05), Vector4(0.04, -0.10, 0.31, 1.05), Vector4(0.20, -0.36, 0.19, 1.0), Vector4(0.36, -0.52, 0.23, 1.1)]
 	d.plan = 2

@@ -49,6 +49,10 @@ var _vel_was := Vector2.ZERO
 var _acc := Vector2.ZERO
 var _pitch := 0.0
 var _roll := 0.0
+var _slope := Vector2.ZERO           # how the ground lies under it: tip and roll
+var _lie := Basis()                  # the same as a turn, for the soles
+var _tilt := 1.0                     # how much of the slope the body takes: all of it, less when it stands on one pair of legs
+var _drop := 0.0                     # lowered by this much, so that the feet downhill reach the ground
 var _lean := 0.0
 var _look_yaw := 0.0
 var _look_pitch := 0.0
@@ -166,6 +170,8 @@ func setup(f: Flesh, mats: Array[ShaderMaterial]) -> void:
 		rows[key] = true
 	var keys := rows.keys()
 	keys.sort()
+	_tilt = 0.45 if keys.size() == 1 else 1.0
+	_drop = 0.0
 	for q in _feet:
 		var r := keys.find(snappedf((q.l.foot as Vector3).z, 0.12))
 		var side: float = q.l.side
@@ -494,12 +500,14 @@ func step(dt: float) -> void:
 		var side := Vector2(-fwd.y, fwd.x)
 		var r := _g(at.x + side.x * span * 0.6, at.z + side.y * span * 0.6)
 		var l := _g(at.x - side.x * span * 0.6, at.z - side.y * span * 0.6)
-		tp = clampf(atan2(f - b, 2.0 * span), -0.9, 0.9) * (1.0 - swim)      # in deep water the body lies level
-		tr = clampf(atan2(l - r, 1.2 * span), -0.6, 0.6) * (1.0 - swim)
-	var ks := 1.0 if _fresh else 1.0 - exp(-9.0 * dt)
+		tp = clampf(atan2(f - b, 2.0 * span), -1.15, 1.15) * (1.0 - swim)      # in deep water the body lies level
+		tr = clampf(atan2((r - l) * cos(tp), 1.2 * span), -1.0, 1.0) * (1.0 - swim)          # above 0 the animal's right side is the high one
+	var ks := 1.0 if _fresh else 1.0 - exp(-14.0 * dt)
 	var push := clampf(-_acc.dot(fwd) * ds * 0.010, -0.16, 0.16)
-	_pitch = lerpf(_pitch, tp * 0.85 - push + (-0.18 * glide), ks)
-	_roll = lerpf(_roll, tr * 0.55, ks)
+	_slope = _slope.lerp(Vector2(tp, tr), ks)
+	_lie = Basis(Vector3.RIGHT, _slope.x) * Basis(Vector3.BACK, _slope.y)
+	_pitch = lerpf(_pitch, tp * _tilt - push + (-0.18 * glide), ks)
+	_roll = lerpf(_roll, tr * _tilt, ks)
 	_lean = lerpf(_lean, clampf(_turn * minf(v, 4.0) * 0.035, -0.30, 0.30) * (1.0 + 0.6 * glide), ks)
 
 	# ---- steps
@@ -543,6 +551,7 @@ func step(dt: float) -> void:
 	if legs and v > 0.12: high += (cos(phase * TAU * 2.0) * 0.022 * (1.0 + fast)) * flesh.ride
 	elif not legs: high = maxf(flesh.ride * sq, 0.02) + hop
 	high += flesh.ride * 0.04 * wade
+	if legs: high -= _drop
 	# the water stands 0.12 above the point it swims over: the back stays out
 	if swim > 0.0: high = lerpf(high, 0.12 - _back * 0.45 + 0.03 * calm * sin(time * 7.0 + _seed), swim)
 	# wings: the beat, and the body that goes down as they go up
@@ -575,7 +584,9 @@ func step(dt: float) -> void:
 	if not legs: high += (absf(tilt_z) * flesh.box.size.x + absf(tilt_x) * flesh.box.size.z) * 0.3 * (1.0 - swim)
 	var bas := Basis(Vector3.RIGHT, _pitch + tilt_x) * Basis(Vector3(0, 0, 1), _roll + _lean + tilt_z) * Basis.from_scale(Vector3(wide, sq, wide))
 	if legs and v > 0.12: bas = bas * Basis(Vector3(0, 0, 1), sin(phase * TAU) * 0.035) * Basis(Vector3.UP, sin(phase * TAU) * 0.05)
-	var body := Transform3D(bas, Vector3(push_l.x, high, push_l.z))
+	# it leans with the slope about the place it stands on, so hips and feet keep their distance
+	var stand := Basis(Vector3.RIGHT, _slope.x * _tilt) * Basis(Vector3.BACK, _slope.y * _tilt)
+	var body := Transform3D(bas, stand * Vector3(0, high, 0) + Vector3(push_l.x, 0, push_l.z))
 
 	# ---- where it looks
 	var ly := clampf(_turn * 0.10, -0.6, 0.6)
@@ -640,16 +651,17 @@ func step(dt: float) -> void:
 		_paddle = fposmod(_paddle + (0.9 + 0.35 * minf(v, 4.0)) * dt, 1.0)
 		_beat = fposmod(_beat + (1.6 + 0.4 * minf(v, 4.0)) * dt, 1.0)
 	var foot_i := -1
+	var need := 0.0
 	for q in _feet:
 		foot_i += 1
 		var l: Dictionary = q.l
 		var foot: Vector3 = l.foot
 		var hf: float = l.hf if l.has("hf") else 0.05
-		var home := t * Vector3(foot.x * (1.0 + 0.12 * crouch + 0.5 * limp), 0, foot.z * (1.0 + 0.06 * crouch))
-		home.y = _g(home.x, home.z)
-		q["home"] = home
+		var home := t * (stand * Vector3(foot.x * (1.0 + 0.12 * crouch + 0.5 * limp), 0, foot.z * (1.0 + 0.06 * crouch)))
+		q["home"] = home                       # its height is worked out where it is needed
 		var w: Vector3
 		if _fresh:
+			home.y = _g(home.x, home.z)
 			q.plant = home
 			q.from = home
 			q.swing = false
@@ -673,11 +685,11 @@ func step(dt: float) -> void:
 				if on_step.is_valid() and not _fresh and flying < 0.1 and swim < 0.5:
 					on_step.call(q.plant, foot_i, lerpf(0.4, 1.0, fast) * size / 0.4)
 			w = q.plant
-			if Vector2(w.x - home.x, w.z - home.z).length() > float(l.len) * size * 1.05:
-				q.plant = home
-				w = home
-		var loc := back * w
-		loc.y += hf + lift
+			if Vector2(w.x - home.x, w.z - home.z).length() > float(l.len) * size * 1.05: w = home
+			w.y = _g(w.x, w.z)                 # the land may have risen or sunk since the foot came down
+			q.plant = w
+		var loc := back * w + _lie.y * hf
+		loc.y += lift
 		if flying > 0.0:
 			var kick := phase * TAU + float(q.off) * TAU
 			loc = loc.lerp(Vector3(foot.x * 0.95, high - flesh.ride * 0.72 + 0.05 * sin(kick), foot.z + 0.12), flying)
@@ -694,6 +706,12 @@ func step(dt: float) -> void:
 			loc = loc.lerp(spot, scratch / (0.5 if less_motion else 1.0))
 		q.now = q.now.lerp(loc, 1.0 if _fresh else 1.0 - exp(-38.0 * dt))
 		_solve(q, q.now, bas, lift)
+		if lift <= 0.0 and flying <= 0.0 and swim <= 0.0:
+			var root := _att(l.u, l.root)
+			var reach := (float(l.l1) + float(l.l2)) * 0.985
+			var flat := Vector2(root.x - q.now.x, root.z - q.now.z).length_squared()
+			need = maxf(need, root.y + _drop - q.now.y - sqrt(maxf(reach * reach - flat, 0.0)))
+	_drop = lerpf(_drop, clampf(need, 0.0, flesh.ride * 0.3), 1.0 - exp(-14.0 * dt))
 
 	# ---- hands
 	for q in _hands:
@@ -856,7 +874,7 @@ func _solve(q: Dictionary, foot: Vector3, bas: Basis, lift: float) -> void:
 	skel.set_bone_pose(b[0], Transform3D(r1, root))
 	skel.set_bone_pose(b[1], Transform3D(r2, knee))
 	var toe := Basis(Vector3.RIGHT, -minf(lift * 3.2, 0.9)) if l.has("knee") and lift > 0.0 else Basis()
-	if not l.has("walks") or l.walks: skel.set_bone_pose(b[2], Transform3D(Basis(Vector3.RIGHT, _pitch) * toe, foot))
+	if not l.has("walks") or l.walks: skel.set_bone_pose(b[2], Transform3D(_lie * toe, foot))
 	else: skel.set_bone_pose(b[2], Transform3D(shin, foot))
 
 

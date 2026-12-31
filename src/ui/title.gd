@@ -184,9 +184,14 @@ func begin() -> void:
 
 # --------------------------------------------------------------------------------------------- the click
 
-## The word, in screen pixels: where the gap is, for clicks and hover.
+## The word, in screen pixels: where the gap is.
 func gap_rect() -> Rect2:
 	return _word.gap_rect()
+
+
+## The whole word, for clicks and hover: whoever misses the gap still means it.
+func word_rect() -> Rect2:
+	return _word.word_rect().grow(24.0)
 
 
 func start() -> void:
@@ -214,17 +219,30 @@ func _unhandled_input(event: InputEvent) -> void:
 	if _went or not input_enabled:
 		return
 	if event is InputEventMouseMotion:
-		_hover_gap = gap_rect().grow(24.0).has_point((event as InputEventMouseMotion).position)
+		_hover_gap = word_rect().has_point((event as InputEventMouseMotion).position)
 		_word.creeping = _hover_gap and not less_motion
 	elif event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
-		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT and gap_rect().grow(24.0).has_point(mb.position):
+		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT and word_rect().has_point(mb.position):
 			start()
+	elif event is InputEventJoypadButton:
+		var b := event as InputEventJoypadButton
+		if b.pressed and _confirm != null: _answer(b.button_index == JOY_BUTTON_A)
+		elif b.pressed and b.button_index in [JOY_BUTTON_A, JOY_BUTTON_START]: start()
+		elif b.pressed and b.button_index == JOY_BUTTON_B: _to_settings()
 	elif event is InputEventKey:
 		var k := event as InputEventKey
 		if k.pressed and not k.echo and k.keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]:
 			if _confirm == null:
 				start()
+		elif k.pressed and not k.echo and k.keycode == KEY_ESCAPE:
+			if _confirm: _answer(false)
+			else: _to_settings()
+
+
+func _to_settings() -> void:
+	get_viewport().set_input_as_handled()          # the settings page hears it next and would shut again at once
+	settings_requested.emit()
 
 
 func _process(delta: float) -> void:
@@ -299,6 +317,10 @@ class _Word extends Control:
 
 	func gap_rect() -> Rect2:
 		return Rect2(xs[MISSING], baseline - 160.0, widths[MISSING], 175.0)
+
+	func word_rect() -> Rect2:
+		var last := WORD.length() - 1
+		return Rect2(xs[0], baseline - 160.0, xs[last] + widths[last] - xs[0], 175.0)
 
 	## The letter's contours from the font, flattened. Empty if the font does not give them: then a dashed ring is used.
 	func _outline_of(ch: String) -> Array[PackedVector2Array]:
