@@ -43,6 +43,11 @@ var _said_wits := 1
 var _odd: OddWords
 var _curled := false                   # the land is bent into a ball: marks tied to flat places are put away
 var _globe_of: RunPlan                 # the run the globe has been built for
+var knows := {}                        # lessons learnt and first times seen: they are not said again on the next island
+var lost := 0                          # how many of the pack this run has cost
+var flights := true                    # tests: false goes straight to the pack
+var _word := ""                        # the word of the run that the title is about to start
+var _card: Chapter
 var _closing := false                  # the studio table is being put away
 static var _ahead := -1                # the worker that makes what is the same on every island, -1 none
 static var _made := false
@@ -109,7 +114,8 @@ func _shots(path: String) -> void:
 	await _picture(path)
 	if title: title.queue_free()
 	title = null
-	begin("shot")
+	flights = false
+	begin(RunPlan.FIRST)
 	var t := 0.0
 	while state != S.PLAY and t < 60.0:
 		await get_tree().create_timer(0.5).timeout
@@ -157,9 +163,14 @@ func _settings() -> void:
 	Sfx.set_levels(settings.sound, settings.music)
 	studio.look.auto = settings.picture < 0                  # only then does it step down by itself
 	if settings.picture >= 0: studio.look.quality(settings.picture)
-	if sim: sim.gentle = settings.gentle
+	if sim: sim.gentle = _gentle()
 	for n: Node in [view, camera, hud, shaper]:
 		if n: n.set("less_motion", settings.less_motion)
+
+
+## The very first island of the first journey is always a kind one.
+func _gentle() -> bool:
+	return settings.gentle or (plan != null and plan.seed_text == RunPlan.FIRST and at == 0)
 
 
 # --------------------------------------------------------------------- title
@@ -176,12 +187,16 @@ func to_title() -> void:
 	title = Title.new()
 	title.less_motion = settings.less_motion
 	add_child(title)
-	title.setup(studio.rig, Looks.roll("null:%d" % save.past.size()), save.has_run())
+	_word = str(save.run.seed) if save.has_run() else RunPlan.next_word(save.past)
+	title.setup(studio.rig, Looks.roll(_word + ":you"), save.has_run())        # the clay on the title is the animal you are about to be
+	Sfx.level("music_table", -15.0)
+	Sfx.level("amb_table", -24.0)
 	title.settings_requested.connect(settings.open)
 	title.quit_requested.connect(func() -> void: get_tree().quit())
 	title.start_over.connect(func() -> void:
 		save.run = {}
-		save.write())
+		save.write()
+		_word = RunPlan.next_word(save.past))
 	title.started.connect(_start)
 	title.finished.connect(func() -> void:
 		if title: title.queue_free()
@@ -198,13 +213,14 @@ func _start() -> void:
 	await _fade_to(1.0)
 	if e != _epoch: return
 	if save.has_run(): resume()
-	else: begin(str(Time.get_unix_time_from_system()).sha1_text().left(8))
+	else: begin(_word)
 
 
 ## A new run from a word.
 func begin(word: String, from := 0) -> void:
 	plan = RunPlan.make(word, save.past)
 	line.assign([plan.you])
+	lost = 0
 	travel(from, 2.0)
 
 
@@ -216,6 +232,7 @@ func resume() -> void:
 	for k: Dictionary in r.kins: line.append(Kin.from_dict(k))
 	plan.hunter = Kin.from_dict(r.hunter)
 	plan.grazer = Kin.from_dict(r.grazer)
+	lost = int(r.get("lost", 0))
 	travel(int(r.at), float(r.get("hearts", 2.0)))
 
 
@@ -225,8 +242,10 @@ func travel(i: int, hearts: float, count := 4) -> void:
 	var e := _leave()
 	state = S.TRAVEL
 	at = i
-	save.keep(plan.seed_text, at, line, plan.hunter, plan.grazer, hearts)      # whoever stops while the planet turns has won the last island all the same
+	save.keep(plan.seed_text, at, line, plan.hunter, plan.grazer, hearts, lost)      # whoever stops while the planet turns has won the last island all the same
 	settings.show_title = true
+	Sfx.level("music_table", -17.0)
+	Sfx.level("amb_table", -60.0)
 	globe.visible = true
 	globe.less_motion = settings.less_motion
 	if _globe_of != plan:                                  # half a second, so only once a run
@@ -247,10 +266,17 @@ func travel(i: int, hearts: float, count := 4) -> void:
 	if i in [2, 4] and not brain.is_valid() and _odds() < i / 2:
 		await _change(e)
 		if e != _epoch: return
+	_card = Chapter.new()
+	add_child(_card)
+	var family := plan.order[i]
+	_card.show_for(i, family, words.line("ahead:" + Kin.FAMILIES[family]))
 	await _wait(1.7)
 	if e != _epoch: return
 	globe.grow(i, 1.4)
-	await _wait(1.6)
+	await _wait(2.7)
+	if e != _epoch: return
+	_card.leave()
+	_card = null
 	await _fade_to(1.0)
 	if e != _epoch: return
 	# building the island holds the picture for a second: that happens under the closed paper
@@ -259,8 +285,8 @@ func travel(i: int, hearts: float, count := 4) -> void:
 	d["last"] = i == 4
 	d["next"] = plan.order[i + 1] if i < 4 else -1
 	sim = WildSim.make(plan.island(i, Tuning.new()), d, line, plan.hunter, plan.grazer, count, hearts)
-	sim.gentle = settings.gentle
-	save.keep(plan.seed_text, at, line, plan.hunter, plan.grazer, hearts)
+	sim.gentle = _gentle()
+	save.keep(plan.seed_text, at, line, plan.hunter, plan.grazer, hearts, lost)
 	view = WildView.new()
 	view.less_motion = settings.less_motion
 	view.visible = false
@@ -285,6 +311,7 @@ func travel(i: int, hearts: float, count := 4) -> void:
 	hud.less_motion = settings.less_motion
 	add_child(hud)
 	hud.setup(sim, studio.rig.camera, view, input)
+	hud.remember(knows)
 	sound = WildSound.new()
 	add_child(sound)
 	sound.setup(sim, view)
@@ -294,9 +321,44 @@ func travel(i: int, hearts: float, count := 4) -> void:
 	_said_wits = line[line.size() - 1].generation
 	await _settle_land()
 	if e != _epoch: return
+	if flights: _fly_in()
 	state = S.PLAY
 	_play_input(true)
+	Sfx.level("music_table", -60.0, 2.5)
 	_fade_to(0.0)
+
+
+## The way of a new island, backwards: the far egg, what lies before it, and you. Nothing moves until the camera is home.
+func _fly_in() -> void:
+	var g := view.goal_at()
+	var z := lerpf(sim.isl.goal.y, sim.leader.pos.y, 0.4)
+	var over := Vector2(sim.isl.band_x(z), z)
+	var first := at == 0
+	_glimpse = true
+	camera.passed.connect(_passing)
+	camera.arrive(g, Vector3(over.x, view.ground_at(over), over.y), 8.6 if first else 5.6, 2.4 if first else 1.5)
+
+
+func _passing(what: String) -> void:
+	match what:
+		"egg":
+			if at == 0: hud.tell(words.line("arrive:egg"), 2.5)
+			elif at == 4: hud.tell(words.line("arrive:last"), 2.8)
+		"over":
+			# it rises out of the blank clay as the camera passes, and from then on it can be seen from home
+			var a := sim.leader.pos
+			var b := sim.isl.goal
+			for k: float in [-0.18, 0.0, 0.18]:
+				var z := lerpf(b.y, a.y, 0.4) + k * 34.0
+				view.land.reveal(Vector2(sim.isl.band_x(z), z), 6.5)
+			sound.hear("sfx_pull", Vector2(sim.isl.band_x(lerpf(b.y, a.y, 0.4)), lerpf(b.y, a.y, 0.4)))
+		"barrier":
+			if at == 0: hud.tell(words.line("arrive:barrier"), 2.6)
+		"you":
+			if at == 0: hud.tell(words.line("arrive:you", {"name": plan.you.name}) if plan.seed_text == RunPlan.FIRST else "You are the %s in the middle. Eat, and lay eggs." % plan.you.name, 5.0)
+		"home":
+			_glimpse = false
+			input.call("_forget")                          # the click that hurried it is not a bite
 
 
 ## How many things have gone odd in the line so far: one is due before the third island and one before the last.
@@ -383,6 +445,10 @@ func _play(dt: float) -> void:
 		if n == 4: _clock = 0.0
 	var ev := sim.events.duplicate()
 	sim.events.clear()
+	for e: Array in ev:
+		if int(e[0]) == WildSim.Ev.DIED:
+			var b := sim.get_beast(e[1])
+			if b and b.role == WildSim.Role.PACK: lost += 1
 	view.take(ev)
 	view.step(dt)
 	camera.step(dt)
@@ -425,6 +491,9 @@ func heir() -> WildSim.Beast:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if state != S.PLAY or not input.enabled: return
+	if camera and camera.arriving():
+		if event.is_pressed() and not event.is_echo() and (event is InputEventKey or event is InputEventMouseButton or event is InputEventJoypadButton): camera.hurry()
+		return
 	var pressed: bool = (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_TAB) or (event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_BACK)
 	if pressed:
 		var b := heir()
@@ -508,7 +577,7 @@ func lay(k: Kin) -> void:
 	var r := Island.stream(plan.seed_text + str(k.generation), "answer")
 	var h := sim.answer(plan.hunter, true, r)
 	var g := sim.answer(plan.grazer, false, r)
-	save.keep(plan.seed_text, at, line, plan.hunter, plan.grazer, sim.hearts)
+	save.keep(plan.seed_text, at, line, plan.hunter, plan.grazer, sim.hearts, lost)
 	var hunts := h >= 0 and (g < 0 or k.generation % 2 == 0)
 	if h >= 0 or g >= 0: _show_rival(WildSim.Role.HUNTER if hunts else WildSim.Role.GRAZER, h if hunts else g, hunts)
 	for w: int in Kin.WITS:
@@ -531,12 +600,13 @@ func _show_rival(role: int, family: int, hunts: bool) -> void:
 func _won() -> void:
 	state = S.WON
 	_play_input(false)
+	Sfx.level("music_table", -17.0, 3.0)
 	var e := _epoch
 	var hearts := maxf(sim.hearts, 2.0)
 	var count := clampi(sim.pack().size(), 3, 8)
 	# first where the egg, what comes out of it and all of them are in the picture, then up until the land is a ball
 	if camera.zoom > 0.4: create_tween().tween_property(camera, "zoom", 0.3, 0.9)
-	camera.behold(view.goal_at())
+	view.win_side = camera.behold(view.goal_at())
 	await _wait(4.9)
 	if e != _epoch: return
 	if at < 4 and not settings.less_motion:
@@ -577,7 +647,8 @@ func finish() -> void:
 	ending.over.connect(func() -> void:
 		await _fade_to(1.0)
 		to_title())
-	ending.begin(line, plan, studio)
+	ending.begin(line, plan, studio, lost)
+	Sfx.level("music_table", -13.0)
 	_fade_to(0.0)
 
 
@@ -585,7 +656,7 @@ func finish() -> void:
 func _leave() -> int:
 	_epoch += 1
 	_play_input(false)
-	for n: Node in [view, camera, hud, sound, ending, title, _odd]:
+	for n: Node in [view, camera, hud, sound, ending, title, _odd, _card]:
 		if is_instance_valid(n): n.queue_free()
 	view = null
 	camera = null
@@ -594,6 +665,7 @@ func _leave() -> int:
 	ending = null
 	title = null
 	_odd = null
+	_card = null
 	sim = null
 	shaper.close()
 	planet.set_curl(0.0, Vector3.ZERO)

@@ -1331,6 +1331,11 @@ func _free_round(r: float) -> Vector2:
 	var dir := Vector3(sin(_cam_yaw) * cos(_cam_pitch), sin(_cam_pitch), -cos(_cam_yaw) * cos(_cam_pitch))
 	var d := _dist * _zoom * 1.12
 	var mid := body.flesh.ride + body.flesh.box.get_center().y
+	var stood := _target + dir * (_dist * _zoom)
+	cam.global_position = stood
+	cam.look_at(_target, Vector3.UP)
+	var centre := Vector3(0.0, Studio.TABLE_Y + mid, 0.0)
+	var home := cam.unproject_position(centre).distance_to(cam.unproject_position(centre + cam.global_basis.x * _half_size()))
 	var best := Vector2(1.0, r)
 	var least := INF
 	for wide: float in [1.0, 0.85, 0.7, 0.55]:
@@ -1349,7 +1354,8 @@ func _free_round(r: float) -> Vector2:
 				var p := cam.unproject_position(at)
 				var half := p.distance_to(cam.unproject_position(at + cam.global_basis.x * _half_size()))
 				if free > 0: bad += maxf(half - p.distance_to(p.clamp(balls.position, balls.end)), 0.0) * 2.5
-				bad += maxf(half - p.x, 0.0) * 0.3 + maxf(p.x + half - view.x, 0.0) * 0.3 + maxf(p.y - (view.y - 230.0 * u), 0.0) + p.y * 0.002
+				bad += maxf(half - p.x, 0.0) * 0.3 + maxf(p.x + half - view.x, 0.0) * 0.3 + maxf(p.y + half * 0.75 - (view.y - 200.0 * u), 0.0) * 3.0 + p.y * 0.002
+				bad += maxf(half - home * 1.3, 0.0) * 2.0
 			if bad < least:
 				least = bad
 				best = Vector2(side, maxf(r * wide, 1.0))

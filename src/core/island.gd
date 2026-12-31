@@ -321,6 +321,8 @@ func _layout_and_height() -> void:
 						depth *= 1.0 - b
 						wa = maxf(wa, b)
 					Kin.FINS:
+						# the lake has low shores: whoever swam over can walk out anywhere, no hill ends in it
+						y = lerpf(y, minf(y, 0.75), 1.0 - smoothstep(BAND_HALF[Kin.FINS] + 0.6, BAND_HALF[Kin.FINS] + 5.0, absf(u)))
 						depth = maxf(depth * (1.0 - b), b)
 						ww *= 1.0 - b
 						wb = maxf(wb, b)

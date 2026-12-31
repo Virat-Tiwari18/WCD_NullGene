@@ -1,15 +1,18 @@
 class_name WildEnding
 extends Node3D
 ## The last nest is empty. Every generation of the run walks past the camera, oldest first, each with its name and one thing it brought.
-## Then the newest one climbs into the nest, sits down, and is the missing piece.
+## Then the newest one climbs into the nest, sits down, and is the missing piece. Last the name of the game, whole, with its letter in your clay,
+## what the run has cost, and who made what.
 
 signal over
 
 const GAP := 0.9                         # air between two of them
 const NEST_X := -6.6
 const PACE := 1.15
+const CARD := 9.5                        # seconds in the nest before the name of the game comes
 const SHOWN := 14                       # so many walk; a longer line is thinned out evenly
 const INK := Color("#2b2622")
+const THANKS := "A game for the Digis brief, The Missing Piece.   Made with Godot and Blender.   After Spore, with respect.\nClay textures Qwen-Image 2.1.   Sounds Stable Audio 3 Small.   Music ACE-Step 1.5.   All of it run at home."
 
 var less_motion := false
 var _studio: Studio
@@ -25,10 +28,15 @@ var _flesh: Array = []
 var _kins: Array[Kin] = []
 var _cam_x := 0.0
 var _named := -1
+var _lost := 0
+var _word: Word
+var _cost: Label
+var _thanks: Label
 
 
-func begin(kins: Array[Kin], plan: RunPlan, studio: Studio) -> void:
+func begin(kins: Array[Kin], plan: RunPlan, studio: Studio, lost := 0) -> void:
 	_studio = studio
+	_lost = lost
 	studio.close_up()
 	position.y = Studio.TABLE_Y
 	var n := mini(kins.size(), SHOWN)
@@ -46,6 +54,15 @@ func begin(kins: Array[Kin], plan: RunPlan, studio: Studio) -> void:
 	add_child(ui)
 	_big = _label(ui, "BagelFatOne-Regular", 54, 0.76)
 	_small = _label(ui, "DMMono-Medium", 22, 0.835)
+	_cost = _label(ui, "DMMono-Medium", 24, 0.77)
+	_cost.text = "Five islands.  %d generations.  %s" % [kins.size(), "Nobody was lost, which is rare." if lost == 0 else "One of you is clay again." if lost == 1 else "%d of you are clay again." % lost]
+	_thanks = _label(ui, "DMMono-Medium", 16, 0.88)
+	_thanks.text = THANKS
+	_word = Word.new()
+	_word.clay = FleshBody.vivid(plan.you.looks.base)
+	_word.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_word.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui.add_child(_word)
 	var c := studio.rig.camera
 	c.fov = 28.0
 	c.near = 0.05
@@ -97,7 +114,7 @@ func _process(dt: float) -> void:
 			_stage = 1
 			_t = 0.0
 		1: _walk(dt)
-		2: _sit(dt)
+		2, 3: _sit(dt)
 	_camera(dt)
 
 
@@ -132,7 +149,7 @@ func _sit(dt: float) -> void:
 	var u := smoothstep(0.0, 1.6, _t)
 	b.vel = Vector2(-PACE * (1.0 - u), 0)
 	b.at = Vector3(NEST_X + 1.9 * (1.0 - u), 0.38 * u + 0.55 * sin(PI * u), 0)
-	b.yaw = lerpf(PI * 0.5, 0.0, smoothstep(1.6, 2.6, _t)) + PI * smoothstep(1.6, 2.6, _t)
+	b.yaw = lerpf(PI * 0.5, PI - 0.7, smoothstep(1.6, 2.6, _t))        # half turned, so that an eye is always seen
 	b.crouch = smoothstep(2.2, 3.2, _t)
 	b.wag = b.crouch
 	_nest.hatch(clampf((_t - 3.0) / 1.6, 0.0, 1.0))                # nothing is missing any more: the dashes go
@@ -142,7 +159,13 @@ func _sit(dt: float) -> void:
 	if _t > 3.2:
 		_big.text = "Nothing was missing from the nest."
 		_small.text = "It was waiting for %s." % _kins[_kins.size() - 1].name
-	if _t > 14.0: _end()
+	var over_it := smoothstep(0.0, 0.8, _t - CARD)
+	_big.modulate.a *= 1.0 - over_it
+	_small.modulate.a *= 1.0 - over_it
+	_word.come(_t - CARD - 0.6, less_motion)
+	_cost.modulate.a = smoothstep(2.4, 3.2, _t - CARD)
+	_thanks.modulate.a = smoothstep(3.4, 4.2, _t - CARD) * 0.8
+	if _t > CARD + 45.0: _end()
 
 
 func _camera(dt: float) -> void:
@@ -150,8 +173,9 @@ func _camera(dt: float) -> void:
 	if _stage >= 1 and not _all.is_empty(): goal = clampf(_all[_all.size() - 1].at.x, NEST_X, 0.0)
 	_cam_x = lerpf(_cam_x, goal, 1.0 - exp(-2.5 * dt))
 	var c := _studio.rig.camera
-	c.global_position = Vector3(_cam_x - 0.8, Studio.TABLE_Y + 2.3, 9.6)
-	c.look_at(Vector3(_cam_x, Studio.TABLE_Y + 0.35, 0))
+	var back := smoothstep(-0.6, 1.4, _t - CARD)          # a step back and a look up, so the name has the sky and nobody's face
+	c.global_position = Vector3(_cam_x - 0.8, Studio.TABLE_Y + 2.3 + 0.2 * back, 9.6 + 2.6 * back)
+	c.look_at(Vector3(_cam_x, Studio.TABLE_Y + 0.35 + 0.75 * back, 0))
 
 
 func _end() -> void:
@@ -161,4 +185,34 @@ func _end() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _stage == 2 and _t > 4.0 and event.is_pressed() and (event is InputEventKey or event is InputEventMouseButton or event is InputEventJoypadButton): _end()
+	if _stage != 2 or _t < 4.0 or not event.is_pressed() or event.is_echo(): return
+	if not (event is InputEventKey or event is InputEventMouseButton or event is InputEventJoypadButton): return
+	if _t < CARD: _t = CARD                                # first the name, then the way out
+	elif _t > CARD + 2.0: _end()
+
+
+## "Null Gene", whole: the letters stand there, and the missing one comes in from the right as it did on the title.
+class Word extends Control:
+	const TEXT := "Null Gene"
+	const MISSING := 6
+	const SIZE := 150
+	var clay := Color.WHITE
+	var font: Font = load("res://assets/fonts/BagelFatOne-Regular.ttf")
+	var _a := 0.0
+	var _in := 0.0
+
+	func come(t: float, calm: bool) -> void:
+		_a = smoothstep(0.0, 0.6, t)
+		var u := clampf((t - 0.9) / 0.5, 0.0, 1.0)
+		_in = (1.0 if u > 0.0 else 0.0) if calm else 1.0 + 2.7 * pow(u - 1.0, 3.0) + 1.7 * pow(u - 1.0, 2.0)
+		if t > 0.0: queue_redraw()
+
+	func _draw() -> void:
+		if _a <= 0.0: return
+		var px := roundi(SIZE * minf(size.x / 1920.0, size.y / 1080.0))
+		var x := (size.x - font.get_string_size(TEXT, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x) * 0.5
+		var y := size.y * 0.21
+		for k in TEXT.length():
+			var at := Vector2(x + font.get_string_size(TEXT.substr(0, k), HORIZONTAL_ALIGNMENT_LEFT, -1, px).x, y)
+			if k == MISSING: draw_string(font, at + Vector2((1.0 - _in) * size.x * 0.6, 0), TEXT[k], HORIZONTAL_ALIGNMENT_LEFT, -1, px, Color(clay, _a))
+			else: draw_string(font, at, TEXT[k], HORIZONTAL_ALIGNMENT_LEFT, -1, px, Color(INK, _a))

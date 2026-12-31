@@ -13,8 +13,8 @@ const LINE_SIZE := 19
 const HINT_SIZE := 17
 const NAME_SIZE := 17
 const COUNT_SIZE := 20
-const TEACH := ["walk", "eat", "call", "nest", "breed"]
-const UNTIL := {"walk": 120.0, "eat": 120.0, "call": 120.0, "nest": 260.0, "breed": 320.0}   # island seconds; after that it is not said
+const TEACH := ["walk", "eat", "call", "nest", "breed", "cross"]
+const UNTIL := {"walk": 120.0, "eat": 120.0, "call": 120.0, "nest": 260.0, "breed": 320.0, "cross": 600.0}   # island seconds; after that it is not said
 const BIG := 3                                # priorities of a spoken line
 const IMPORTANT := 2
 const NORMAL := 1
@@ -55,6 +55,7 @@ var _rising: Array[Dictionary] = []           # {at: Vector3, t}
 var _dangers: Array[Dictionary] = []          # {kind, id, a}
 var _breath_a := 0.0
 var _specials: Array[String] = []
+var _egg_a := 0.0                            # the dashed egg that says where the far nest is
 var _seasoned := false                       # the time of the year has been mentioned
 
 
@@ -100,6 +101,19 @@ func say(line: String, seconds := 3.5, priority := NORMAL) -> void:
 	if _waiting.size() > 2: _waiting.pop_back()
 	# something that matters more does not wait for small talk to finish
 	if priority > int(_now.pri): _now.len = minf(float(_now.len), maxf(float(_now.t), 1.0) + 0.4)
+
+
+## Says it now, over whatever is being said, a size larger: for the flight over a new island.
+func tell(line: String, seconds: float) -> void:
+	_waiting.clear()
+	_now = {"text": line, "t": 0.0, "len": seconds, "pri": BIG, "asked": _clock, "big": true}
+
+
+## What the player has learnt on the islands before. The dictionary is kept by the owner and filled here.
+func remember(knows: Dictionary) -> void:
+	if not knows.has("taught"): knows.merge({"taught": {}, "once": {}})
+	_taught = knows.taught
+	_once = knows.once
 
 
 ## Hold a hint of your own at the bottom; "" gives the place back.
@@ -225,7 +239,10 @@ func take(events: Array) -> void:
 			WildSim.Ev.OLD:
 				_say_key("old", IMPORTANT, {}, 20.0)
 			WildSim.Ev.WIN:
-				_say_key("win", BIG)
+				if bool(sim.plan.get("last", false)): _say_key("win_last", BIG)
+				else:
+					var x: String = WildWords.PART[sim.isl.barrier]
+					_say_key("win", BIG, {"x": x, "X": x.capitalize()})
 
 
 func _warned(e: Array) -> void:
@@ -338,6 +355,7 @@ func _step_hint(dt: float) -> void:
 		if _was_at.is_finite() and l.pos.distance_to(_was_at) < 1.0: _walked += l.pos.distance_to(_was_at)
 		_was_at = l.pos
 		if _walked > 2.0: _taught["walk"] = true
+		if sim.crossed: _taught["cross"] = true
 	_hint = ""
 	_hint_dim = false
 	var device := input.device if input else "keys"
@@ -350,11 +368,20 @@ func _step_hint(dt: float) -> void:
 			elif offer == "breed": price = sim.price_brood()
 			_hint = WildWords.prompt(offer, device, int(price))
 			_hint_dim = sim.hearts < price
+	# at the far nest, and not enough of them
+	if l and l.alive() and sim.over == "" and l.pos.distance_to(sim.isl.goal) < 2.4:
+		var all := sim.pack()
+		var here := 0
+		for b in all: if b.pos.distance_to(sim.isl.goal) < 1.9: here += 1
+		if here < mini(3, all.size()):
+			_hint = WildWords.HINTS["gather"][device]
+			_hint_dim = false
+			_say_key("at_nest", IMPORTANT, {}, 25.0)
 	# what the hand can do here comes first. The young one that waits, then a lesson, go where nothing is offered or the offer cannot be paid for
 	if _forced != "" and (_hint == "" or _hint_dim):
 		_hint = _forced
 		_hint_dim = false
-	elif _hint == "" or _hint_dim:
+	elif not quiet and (_hint == "" or _hint_dim):
 		var lesson := _lesson()
 		if lesson != "":
 			_lesson_t[lesson] = float(_lesson_t.get(lesson, 0.0)) + dt
@@ -374,6 +401,7 @@ func _lesson() -> String:
 		if _lesson_back.has(what) and (sim.time < float(_lesson_back[what]) or float(_lesson_t[what]) > 16.0): continue
 		if what == "nest" and sim.hearts < sim.price_nest(): continue
 		if what == "breed" and sim.hearts < sim.price_brood(): continue
+		if what == "cross" and not _taught.has("breed"): continue
 		return what
 	return ""
 
@@ -384,6 +412,7 @@ func _paint() -> void:
 	if sim == null: return
 	var size := _page.size
 	var k := minf(size.x / 1920.0, size.y / 1080.0)
+	_paint_egg(size, k)
 	_paint_dangers(size, k)
 	_paint_rising(k)
 	_paint_breath(k)
@@ -395,7 +424,35 @@ func _paint() -> void:
 	if not _now.is_empty():
 		var a := clampf(minf(float(_now.t) / 0.25, (float(_now.len) - float(_now.t)) / 0.4), 0.0, 1.0)
 		var lift := 0.0 if less_motion else (1.0 - minf(float(_now.t) / 0.25, 1.0)) * 5.0 * k
-		_text(_font_line, str(_now.text), Vector2(size.x * 0.5, size.y - 76.0 * k + lift), LINE_SIZE * k, Color(INK, a), 0.5)
+		var big: bool = _now.has("big")
+		_text(_font_line, str(_now.text), Vector2(size.x * 0.5, size.y - (118.0 if big else 76.0) * k + lift), (28 if big else LINE_SIZE) * k, Color(INK, a), 0.5)
+
+
+## Where the far nest is: a small dashed egg over it, or at the edge of the screen when it is out of the picture. The only dashed thing besides the drawing on the egg itself.
+func _paint_egg(size: Vector2, k: float) -> void:
+	if camera == null or sim.leader == null: return
+	var far := sim.leader.pos.distance_to(sim.isl.goal)
+	var want := 0.0 if quiet or sim.over != "" or not sim.leader.alive() else smoothstep(5.0, 8.0, far)
+	_egg_a = move_toward(_egg_a, want, 0.03)
+	if _egg_a <= 0.01: return
+	var top := Vector3(sim.isl.goal.x, view.ground_at(sim.isl.goal) + 2.3, sim.isl.goal.y)
+	var edge := 46.0 * k
+	var room := Rect2(Vector2(edge, 34.0 * k), size - Vector2(edge * 2.0, 34.0 * k + 170.0 * k))
+	var at := camera.unproject_position(top)
+	if camera.is_position_behind(top) or not room.has_point(at):
+		var basis := camera.global_transform.basis
+		var to := sim.isl.goal - sim.leader.pos
+		var angle := atan2(to.dot(Vector2(basis.x.x, basis.x.z).normalized()), to.dot(Vector2(-basis.z.x, -basis.z.z).normalized()))
+		at = room.get_center() + Vector2(sin(angle) * room.size.x, -cos(angle) * room.size.y) * 0.75
+		at = at.clamp(room.position, room.end)
+	var r := 13.0 * k
+	for ring: Array in [[4.2 * k, Color(PAPER, 0.85 * _egg_a)], [1.9 * k, Color(INK, 0.8 * _egg_a)]]:
+		for i in 9:
+			var pts := PackedVector2Array()
+			for j in 5:
+				var t := TAU * (i + j * 0.155) / 9.0
+				pts.append(at + Vector2(cos(t) * r * (0.80 + 0.10 * sin(t)), sin(t) * r))
+			_page.draw_polyline(pts, ring[1], ring[0], true)
 
 
 ## Letters with a soft edge of paper behind them. `align` 0 starts at `at`, 0.5 centres on it, 1 ends there.
@@ -500,7 +557,7 @@ func _paint_rising(k: float) -> void:
 
 
 func _paint_specials(size: Vector2, k: float) -> void:
-	if _specials.is_empty() or sim.leader == null: return
+	if _specials.is_empty() or sim.leader == null or quiet: return
 	var chosen := sim.power % _specials.size()
 	var key: String = WildWords.KEYS[input.device if input else "keys"].special
 	for i in _specials.size():

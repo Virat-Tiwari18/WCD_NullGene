@@ -3,6 +3,10 @@ extends RefCounted
 ## A whole run from one seed: which five barriers in which order, the islands, who starts with what, and who else lives there.
 
 const CLAY: Array[int] = [6, 8, 9, 11, 12]       # how much a body carries on island 1..5
+## the first journey is the same for everybody: a Zewump, who will never have arms, and five islands that follow the year.
+## Teeth for the hedge in spring, fins for the summer lake, spikes before the storms, a tail for the wet autumn slope, wings over the frozen canyon.
+const FIRST := "star281"
+const FIRST_ORDER: Array[int] = [Kin.MOUTH, Kin.FINS, Kin.SPIKES, Kin.TAIL, Kin.WINGS]
 
 var seed_text := ""
 var you: Kin
@@ -16,6 +20,7 @@ var islands: Array[Dictionary] = []
 static func make(text: String, past: Array = []) -> RunPlan:
 	var p := RunPlan.new()
 	p.seed_text = text
+	if text == FIRST: past = []
 	var r := Island.stream(text, "run")
 	p.you = Kin.roll(text + ":you")
 	for g in Kin.GATES:
@@ -24,6 +29,7 @@ static func make(text: String, past: Array = []) -> RunPlan:
 	# the harshest never come first, and the two that hide things not one after the other
 	while p.order[0] in [Kin.SHELL, Kin.FEELERS, Kin.SPIKES, Kin.EYES] or absi(p.order.find(Kin.EYES) - p.order.find(Kin.FEELERS)) == 1: _shuffle(p.order, r)
 	p.order.resize(5)
+	if text == FIRST: p.order.assign(FIRST_ORDER)
 	# it starts with the first step of two families, neither of them the one the first island asks for
 	var start: Array[int] = []
 	for g: int in [Kin.EYES, Kin.LEGS, Kin.MOUTH, Kin.TAIL]:
@@ -40,6 +46,12 @@ static func make(text: String, past: Array = []) -> RunPlan:
 			"bird": i >= 1, "hunters": [1, 1, 2, 2, 3][i], "grazers": [5, 6, 6, 7, 7][i]})
 	for k: Kin in [p.you, p.hunter, p.grazer]: k.grow()
 	return p
+
+
+## The word of the next run: the first journey until somebody has got to the end of it (or lost three times), then always a new one.
+static func next_word(past: Array) -> String:
+	if past.size() < 3 and not past.any(func(d: Dictionary) -> bool: return bool(d.get("won", false))): return FIRST
+	return str(Time.get_unix_time_from_system()).sha1_text().left(8)
 
 
 static func _shuffle(a: Array[int], r: RandomNumberGenerator) -> void:

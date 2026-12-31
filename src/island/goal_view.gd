@@ -502,9 +502,9 @@ class Clay:
 
 ## A roll of clay along `path`, `thick` in radius, ends rounded off, pressed flat where a thumb was (`presses`: places along it).
 ## `tone` is its colour; the side that looks into the nest and whatever lies low is darker.
-static func _roll(clay: Clay, path: PackedVector3Array, thick: float, tone: Color, presses: PackedFloat32Array, pale: float, phase: float) -> void:
+static func _roll(clay: Clay, path: PackedVector3Array, thick: float, tone: Color, presses: PackedFloat32Array, pale: float, phase: float, closed := false) -> void:
 	var rows := path.size()
-	var cols := 10
+	var cols := 14 if closed else 10
 	var pts := PackedVector3Array()
 	var col := PackedColorArray()
 	var along := PackedFloat32Array()
@@ -512,18 +512,20 @@ static func _roll(clay: Clay, path: PackedVector3Array, thick: float, tone: Colo
 	for s in range(1, rows):
 		along[s] = along[s - 1] + path[s].distance_to(path[s - 1])
 	var total := along[rows - 1]
+	var ribs := TAU * roundf(12.0 * total / TAU) / total if closed else 12.0         # a ring has to meet itself again
+	var lumps := TAU * roundf(7.0 * total / TAU) / total if closed else 7.0
 	for s in rows:
 		var t := along[s] / total
 		var tg := (path[mini(s + 1, rows - 1)] - path[maxi(s - 1, 0)]).normalized()
 		var up := (Vector3.UP - tg * tg.y).normalized()
 		var side := tg.cross(up)
-		var end := minf(minf(along[s], total - along[s]) / (thick * 1.3), 1.0)
-		var rad := thick * sqrt(maxf(end * (2.0 - end), 0.0)) * (0.72 + 0.28 * sin(PI * t)) * (1.0 + 0.07 * sin(along[s] * 7.0 + phase))
+		var end := 1.0 if closed else minf(minf(along[s], total - along[s]) / (thick * 1.3), 1.0)
+		var rad := thick * sqrt(maxf(end * (2.0 - end), 0.0)) * (1.0 if closed else 0.72 + 0.28 * sin(PI * t)) * (1.0 + 0.07 * sin(along[s] * lumps + phase))
 		for k in cols:
 			var a := TAU * k / cols
 			var dir := up * cos(a) + side * sin(a)
 			var out := Vector3(path[s].x, 0, path[s].z).normalized()
-			var twist := sin(a * 2.0 + along[s] * 12.0 + phase)         # two strands twisted into one roll
+			var twist := sin(a * 2.0 + along[s] * ribs + phase)         # two strands twisted into one roll
 			var rr := rad * (1.0 + 0.13 * twist)
 			var thumb := 0.0
 			for press in presses:
@@ -544,7 +546,8 @@ static func _roll(clay: Clay, path: PackedVector3Array, thick: float, tone: Colo
 	clay.grid(pts, col, rows, cols, true)
 
 
-## The nest: a thick core ring, rolls wound round it that cross one another, a few ends that stick out, and a soft floor.
+## The nest: plaits of three clay rolls laid on one another, wider towards the top, round a dark core, and a soft floor. The rolls go over
+## and under each other and never through.
 static func _nest_mesh() -> ArrayMesh:
 	var r := RandomNumberGenerator.new()
 	r.seed = 2031
@@ -561,41 +564,23 @@ static func _nest_mesh() -> ArrayMesh:
 			var b := TAU * k / cols
 			var mid := Vector3(sin(a) * 1.34, 0.24, cos(a) * 1.34)
 			var out := Vector3(sin(a), 0, cos(a))
-			var p := mid + (Vector3.UP * cos(b) - out * sin(b)) * 0.23
+			var p := mid + (Vector3.UP * cos(b) - out * sin(b)) * 0.16
 			core.append(p)
 			var shade := 0.25 * clampf(sin(b), 0.0, 1.0) + 0.3 * (1.0 - smoothstep(0.03, 0.3, p.y))
 			cc.append(Color("#C0702E").lerp(Color("#642F1A"), shade).srgb_to_linear())
 	clay.grid(core, cc, rows, cols, true)
-	# the woven rolls
-	var rolls := 28
-	for j in rolls:
-		var a0 := TAU * j / rolls + r.randf_range(-0.12, 0.12)
-		var span := r.randf_range(1.8, 2.9)
-		var phi0 := r.randf_range(-0.4, 1.9) if j % 3 != 0 else r.randf_range(0.0, TAU)
-		var twist := r.randf_range(0.9, 1.7) * (1.0 if j % 2 == 0 else -1.0)
-		var thick := r.randf_range(0.09, 0.135)
-		var path := PackedVector3Array()
-		var n := 44
-		for s in n:
-			var a := a0 + span * s / (n - 1)
-			var phi := phi0 + twist * (a - a0)
-			var rad := 1.36 + 0.23 * cos(phi) + 0.03 * sin(a * 5.0 + j)
-			var y := 0.34 + 0.25 * sin(phi) + 0.025 * sin(a * 7.0 + 2.0 * j)
-			path.append(Vector3(sin(a) * rad, maxf(y, 0.11), cos(a) * rad))
-		var presses := PackedFloat32Array([r.randf_range(0.18, 0.45), r.randf_range(0.58, 0.85)])
-		_roll(clay, path, thick, tones[j % tones.size()], presses, 0.5, r.randf() * TAU)
-	# twig ends poking out of the weave
-	for j in 11:
-		var a := TAU * (j + r.randf_range(-0.3, 0.3)) / 11.0
-		var y0 := r.randf_range(0.28, 0.52)
-		var from := Vector3(sin(a) * 1.42, y0, cos(a) * 1.42)
-		var lean := r.randf_range(0.35, 0.8) * (1.0 if j % 2 == 0 else -1.0)
-		var to := Vector3(sin(a + lean * 0.35) * 1.80, y0 + r.randf_range(-0.05, 0.24), cos(a + lean * 0.35) * 1.80)
-		var path := PackedVector3Array()
-		for s in 8:
-			var f := s / 7.0
-			path.append(from.lerp(to, f) + Vector3(0, 0.09 * sin(PI * f), 0))
-		_roll(clay, path, r.randf_range(0.055, 0.075), tones[(j + 2) % tones.size()], PackedFloat32Array(), 0.3, r.randf() * TAU)
+	# the plaits, from the ground up; every roll is a closed ring, its seam at the back
+	for level in 3:
+		var turns := [7, 8, 7][level] as int
+		for j in 3:
+			var path := PackedVector3Array()
+			for s in 141:
+				var a := PI + TAU * s / 140.0
+				var t := a * turns + TAU * j / 3.0 + 1.1 * level
+				var rad := 1.32 + 0.055 * level + 0.135 * sin(t)
+				path.append(Vector3(sin(a) * rad, 0.13 + 0.19 * level + 0.066 * sin(2.0 * t), cos(a) * rad))
+			var presses := PackedFloat32Array([r.randf_range(0.42, 0.5), r.randf_range(0.52, 0.6), r.randf_range(0.7, 0.9)])
+			_roll(clay, path, 0.102 - 0.004 * level, tones[(level * 3 + j) % tones.size()], presses, 0.5, r.randf() * TAU, true)
 	# the bed: warm and darker than the egg, so the egg stands out; rows go from the rim to the middle
 	var bed := PackedVector3Array()
 	var bc := PackedColorArray()

@@ -4,6 +4,7 @@ extends Node
 ## setup() once, step(dt) once a frame after the view has stepped.
 
 signal glimpse_over
+signal passed(what: String)                  # the flight over a new island: "egg", "over" (about to pass the barrier), "barrier", "you", then "home": it is behind the leader
 
 const BACK := 1.55                           # behind the leader, metres at the world's scale
 const UP := 0.85
@@ -27,6 +28,7 @@ const FLY := 0.6                             # seconds to fly over to the next l
 const GLIDE := 0.8                           # seconds to glide to a glimpse and back
 const PACK_BACK := 0.05                      # metres back for every animal
 const NEST_BACK := 5.6                       # metres from the far nest when its egg opens
+const AIR_UP := 4.0                          # how high the flight over a new island goes
 const NEST_LOOK := 1.42                      # it looks at this height over the nest: the part that rises stays in the picture
 
 var yaw := 0.0                               # 0 looks along -z
@@ -66,6 +68,13 @@ var _held_to := 0.0
 var _held_nest := Vector3.ZERO
 var _held_side := Vector3.BACK               # from the nest to the camera
 var _held_t := 0.0
+var _air_t := -1.0                           # below 0: no flight
+var _air_len := 6.5
+var _air_wait := 1.6
+var _air_rate := 1.0
+var _air_nest := Vector3.ZERO
+var _air_over := Vector3.ZERO                # the middle of what lies across the island
+var _air_said := 0
 
 
 ## `p_sim` gives pack size, night and running; `p_input` the mouse and the right stick. Left out, the ones set before are kept.
@@ -101,7 +110,8 @@ func look_at_for(node: Node3D, seconds: float) -> void:
 
 
 ## Glide to a place that shows the far nest, what comes out of its egg and everybody round it. let_go() glides back.
-func behold(nest: Vector3) -> void:
+## Returns the direction from the nest to that place.
+func behold(nest: Vector3) -> Vector2:
 	_held_nest = nest
 	_held_to = 1.0
 	_held_t = 0.0
@@ -115,10 +125,68 @@ func behold(nest: Vector3) -> void:
 		if _clear(nest + Vector3.UP * NEST_LOOK, _held_spot(way)) >= 1.0:
 			_held_side = way
 			break
+	return Vector2(_held_side.x, _held_side.z)
 
 
 func let_go() -> void:
 	_held_to = 0.0
+
+
+## Shows a new island in one go: from the far egg backwards over the barrier to the pack. `wait` seconds stay on the egg.
+func arrive(nest: Vector3, over: Vector3, seconds: float, wait: float) -> void:
+	_air_nest = nest
+	_air_over = over
+	_air_len = seconds
+	_air_wait = wait
+	_air_rate = 1.0
+	_air_said = 0
+	_air_t = 0.0
+
+
+func arriving() -> bool:
+	return _air_t >= 0.0
+
+
+## Somebody has seen enough: the rest of the way takes a moment.
+func hurry() -> void:
+	_air_rate = 6.0
+
+
+func _flight(follow: Transform3D, dt: float) -> Transform3D:
+	_air_t += dt * _air_rate
+	var way := _air_nest - follow.origin
+	way.y = 0.0
+	way = way.normalized()
+	var from := _air_nest - way * NEST_BACK
+	from.y = maxf(_air_nest.y + 1.0, _floor(from) + 0.2)
+	if _air_said == 0:
+		_air_said = 1
+		passed.emit("egg")
+	var s := clampf((_air_t - _air_wait) / maxf(_air_len - _air_wait, 0.1), 0.0, 1.0)
+	if less_motion: s = 0.0 if s < 1.0 else 1.0              # the picture of the nest, then the pack: no flight between them
+	s = s * s * s * (s * (6.0 * s - 15.0) + 10.0)
+	var p := from.lerp(follow.origin, s)
+	p += way * 0.12 * minf(_air_t, _air_wait) * (0.0 if less_motion else 1.0 - s)      # it drifts towards the egg first
+	p.y += AIR_UP * sin(PI * pow(s, 0.8))
+	p.y = maxf(p.y, _floor(p) + 0.35 * sin(PI * s))
+	if _air_said == 1 and ((p - _air_over).dot(way) < 2.5 or s >= 1.0 or less_motion):
+		_air_said = 2
+		passed.emit("over")
+	if _air_said == 2 and ((p - _air_over).dot(way) < -2.5 or s >= 1.0):
+		_air_said = 3
+		passed.emit("barrier")
+	if _air_said == 3 and s > 0.9:
+		_air_said = 4
+		passed.emit("you")
+	if s >= 1.0:
+		_air_t = -1.0
+		passed.emit("home")
+		return follow
+	# it looks the way it came from, at the ground some metres ahead, so the barrier slides through the picture with the egg behind it
+	var at := p + way * lerpf(NEST_BACK, 6.5, minf(s * 3.0, 1.0))
+	at.y = lerpf(_air_nest.y + 0.95, _ground(at) + 0.3, smoothstep(0.0, 0.35, s))
+	var t := Transform3D(Basis(), p).looking_at(at, Vector3.UP)
+	return t.interpolate_with(follow, smoothstep(0.7, 1.0, s))
 
 
 func _held_spot(side: Vector3) -> Vector3:
@@ -136,7 +204,7 @@ func step(dt: float) -> void:
 	if cam == null: return
 	_clock += dt
 	if input:
-		var turn := input.take_look(dt)
+		var turn := input.take_look(dt) if _air_t < 0.0 else input.take_look(dt) * 0.0
 		if turn.length() > 0.0005: _still = 0.0
 		yaw = wrapf(yaw + turn.x, -PI, PI)
 		pitch = clampf(pitch + turn.y, PITCH_LOW, PITCH_HIGH)
@@ -191,6 +259,7 @@ func step(dt: float) -> void:
 		var close := Transform3D(Basis(), _held_spot(side) + knock).looking_at(_held_nest + Vector3.UP * NEST_LOOK + knock, Vector3.UP)
 		t = t.interpolate_with(close, smoothstep(0.0, 1.0, _held))
 		t.origin.y = maxf(t.origin.y, _floor(t.origin))
+	if _air_t >= 0.0: t = _flight(t, dt)
 	cam.global_transform = t
 	if planet: planet.call("set_curl", smoothstep(0.75, 1.0, _zoom), _focus)
 

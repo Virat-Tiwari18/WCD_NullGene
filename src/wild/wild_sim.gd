@@ -157,6 +157,7 @@ var marks := PackedInt32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])   # what 
 var meat_eaten := 0.0
 var plants_eaten := 0.0
 var free_hatch := 2                  # nobody starts over the first two times
+var goal_wait := 0.0              # how long the leader has been waiting at the far nest
 var win_t := 0.0
 var _wait_old := 0.0
 var home_nest := 0
@@ -1321,6 +1322,8 @@ func _follow_think(b: Beast) -> void:
 	b.trail = clampi(b.trail, 0, trail.size() - 1)
 	var last := trail.size() - 1
 	var slot := maxi(last - int((0.68 + 0.30 * b.rank) / TRAIL), 0)
+	# the leader has arrived: no keeping of places
+	if leader.pos.distance_to(isl.goal) < 1.5: slot = last
 	var to := Vector2.ZERO
 	var gap := b.pos.distance_to(leader.pos)
 	var v := 0.0
@@ -1367,7 +1370,7 @@ func _follow_think(b: Beast) -> void:
 	# what it cannot do it will not do
 	if v > 0.0 and not b.up:
 		var ahead := b.pos + dir.normalized() * 0.55
-		if depth(ahead) > 0.3 and b.kin.step(Kin.FINS) < 2 and depth(b.pos) < 0.3: dir = Vector2.ZERO
+		if depth(ahead) > 0.35 and b.kin.step(Kin.FINS) < 2 and depth(b.pos) <= 0.35: dir = Vector2.ZERO
 	if (isl.barrier == Kin.FEELERS or isl.barrier == Kin.EYES) and in_band(b.pos) and (b.kin.step(isl.barrier) >= 2 or echo > 0.0 or b.kin.knows(Kin.HOLES) or not known.is_empty()):
 		for i in _pit_rows[clampi(int(b.pos.y + Island.HZ), 0, Island.NZ - 1)]:
 			if b.kin.step(isl.barrier) < 2 and echo <= 0.0 and not known.has(i) and not b.kin.knows(Kin.HOLES): continue
@@ -1804,7 +1807,7 @@ func _body(b: Beast) -> void:
 		if wet > 0.3 and not in_band(b.pos) and g.length_squared() > 0.0625 and b.kin.step(Kin.TAIL) < 2 and not b.kin.has(Kin.LEGS, true):
 			b.vel -= g * 3.0 * wet * DT
 			climb *= 0.9
-		if up > climb and not (isl.barrier == Kin.WINGS and absf(b.pos.x - isl.band_x(b.pos.y)) < 2.6):   # the lip of the crack is no wall
+		if up > climb and not (isl.barrier == Kin.WINGS and absf(b.pos.x - isl.band_x(b.pos.y)) < 3.0):   # the lip of the crack is no wall
 			var gn := g.normalized()
 			b.vel -= gn * maxf(b.vel.dot(gn), 0.0)
 			b.vel -= gn * 0.9
@@ -1994,7 +1997,8 @@ func _walls(b: Beast, to: Vector2) -> Vector2:
 	if b != leader and not b.up and b.out < -0.2 and isl.bog[isl.node_at(to.x, to.y)] > 0.35 and isl.bog[isl.node_at(b.pos.x, b.pos.y)] <= 0.35 and b.kin.step(Kin.FINS) < 2 and not Odd.has(b.kin.odd, Odd.HOLLOW):
 		to = b.pos
 		b.vel = Vector2.ZERO
-	if isl.watcher and watch_off(to): to = b.pos
+	# nobody walks into the watcher: one slides round it
+	if watch_off(to): to = isl.stalker + (to - isl.stalker).normalized() * 1.26
 	return to
 
 
@@ -2423,7 +2427,9 @@ func _ends() -> void:
 	var all := pack()
 	var here := 0
 	for b in all: if b.pos.distance_to(isl.goal) < 1.9: here += 1
-	if leader.pos.distance_to(isl.goal) < 1.5 and here >= mini(3, all.size()):
+	# a straggler that cannot find its own way in does not hold the island up for ever
+	goal_wait = goal_wait + DT if leader.pos.distance_to(isl.goal) < 1.5 else 0.0
+	if leader.pos.distance_to(isl.goal) < 1.5 and (here >= mini(3, all.size()) or goal_wait > 25.0):
 		win_t += DT
 		if win_t > 0.6:
 			over = "won"

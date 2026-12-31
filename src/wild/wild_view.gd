@@ -22,6 +22,8 @@ const GAP := 0.028
 const OPENS := 3.0                         # seconds the far egg takes to open
 
 var less_motion := false
+var win_side := Vector2.INF              # from the far nest to where the camera watches it open
+var _win_at := {}                        # id -> where it stands then
 var goal_override := -99                   # set before setup() to say what lies in the far egg (-1 none)
 var body_usec := 0                         # what all the animals' step() took last frame
 var still := false                         # the rules stand still (a look at a rival, a win): so does everybody
@@ -511,10 +513,12 @@ func _animals(dt: float) -> void:
 func _animate(r: Rec, b: WildSim.Beast, dt: float, cam: Camera3D) -> void:
 	var body := r.body
 	var leader := b == sim.leader
-	if r.pos.distance_squared_to(b.pos) > 4.0:
+	var place := _round_nest(b) if _win >= 0.0 else Vector2.INF
+	if not place.is_finite() and r.pos.distance_squared_to(b.pos) > 4.0:
 		r.pos = b.pos
 		body.snap_feet()
-	r.pos = b.pos if leader else r.pos.lerp(b.pos, 1.0 - exp(-12.0 * dt))
+	if place.is_finite(): r.pos = _to_place(r.pos, place, dt)
+	else: r.pos = b.pos if leader else r.pos.lerp(b.pos, 1.0 - exp(-12.0 * dt))
 	if r.speak_in >= 0.0:
 		r.speak_in -= dt
 		if r.speak_in < 0.0: body.speak(0.35)
@@ -555,6 +559,7 @@ func _animate(r: Rec, b: WildSim.Beast, dt: float, cam: Camera3D) -> void:
 	body.yaw = b.yaw
 	if _win >= 0.0 and b.role == WildSim.Role.PACK and b.do != WildSim.Do.OLD: air += _joy(r, b, step_dt)
 	body.vel = Vector2.ZERO if still else b.vel          # nobody walks on the spot
+	if place.is_finite() and r.pos.distance_to(place) > 0.06: body.vel = (place - r.pos).normalized() * 1.7
 	body.air = air
 	body.crouch = b.crouch
 	body.glide = 1.0 if b.glide and not still else 0.0
@@ -585,9 +590,39 @@ func _animate(r: Rec, b: WildSim.Beast, dt: float, cam: Camera3D) -> void:
 		body.mi.set_instance_shader_parameter("dark", dim)
 
 
+## Where one of them stands when the egg opens: round the nest, on the side the camera is on, with the middle left free. INF before the camera is known.
+func _round_nest(b: WildSim.Beast) -> Vector2:
+	if not win_side.is_finite() or b.role != WildSim.Role.PACK or b.do == WildSim.Do.OLD or not b.alive(): return Vector2.INF
+	if _win_at.is_empty():
+		var all := sim.pack()
+		var turn := {}
+		for q in all: turn[q.id] = win_side.angle_to(q.pos - sim.isl.goal)
+		all.sort_custom(func(p: WildSim.Beast, q: WildSim.Beast) -> bool: return turn[p.id] < turn[q.id])      # nobody crosses anybody's way
+		var n := all.size()
+		for i in n:
+			var left := i < n / 2
+			var k := float(n / 2 - i) if left else float(i - n / 2 + 1)
+			var most := maxi(n / 2, n - n / 2)
+			var a := (0.42 + 1.35 * (k - 1.0) / maxf(most, 3.0)) * (-1.0 if left else 1.0)
+			_win_at[all[i].id] = sim.isl.goal + win_side.normalized().rotated(a) * (2.05 + 0.12 * (i % 2))
+	return _win_at.get(b.id, Vector2.INF)
+
+
+## A step towards its place at the win: first out to the ring, then along it, so that nobody walks through the nest. Whoever comes late runs.
+func _to_place(from: Vector2, place: Vector2, dt: float) -> Vector2:
+	var o := sim.isl.goal
+	var a := from - o
+	var b := place - o
+	var turn := a.angle_to(b)
+	var pace := clampf(from.distance_to(place) / maxf(2.2 - _win, 0.4), 1.7, 4.5) * dt
+	if absf(turn) < 0.35 or a.length() < 0.1: return from.move_toward(place, pace)
+	if absf(a.length() - b.length()) > 0.3: return o + a.normalized() * move_toward(a.length(), b.length(), pace)
+	return o + a.rotated(signf(turn) * minf(pace / a.length(), absf(turn)))
+
+
 ## The egg opens: everybody turns to it, and when the part is out they hop, each in its own time. Returns the height of the hop.
 func _joy(r: Rec, b: WildSim.Beast, dt: float) -> float:
-	var to := sim.isl.goal - b.pos
+	var to := sim.isl.goal - r.pos
 	r.body.yaw = lerp_angle(b.yaw, atan2(-to.x, -to.y), smoothstep(0.0, 0.7, _win - 0.08 * (b.id % 5)))
 	r.body.wag = clampf(_win - 1.2, 0.0, 1.0)
 	if less_motion or _win < OPENS * 0.62: return 0.0
@@ -1043,24 +1078,22 @@ func _build_sites() -> void:
 		_ring_line.append(line)
 
 
-## A low woven ring of clay rolls, as wide as the young need.
+## A low ring as wide as the young need: two plaits of three clay rolls, one on the other. The rolls go over and under each other and never through.
 static func _woven() -> ArrayMesh:
-	var r := RandomNumberGenerator.new()
-	r.seed = 11
 	var clay := BirdView.Clay.new()
-	for roll in 9:
-		var level := roll % 3
-		var rad := 0.60 - 0.035 * level
-		var from := r.randf() * TAU
-		var path: Array = []
-		var thick: Array = []
-		for i in 13:
-			var a := from + 3.9 * i / 12.0
-			var out := rad + 0.035 * sin(a * 3.0 + roll)
-			path.append(Vector3(cos(a) * out, 0.025 + 0.055 * level + 0.02 * sin(a * 2.0 + roll * 1.3), sin(a) * out))
-			thick.append(0.050 if i > 0 and i < 12 else 0.030)
-		var tone := Color(float(roll % 4) / 3.0, 0, 0)
-		clay.sausage(path, thick, Vector2.ONE, tone, tone)
+	for level in 2:
+		var turns := 8 - level                                # a whole number of plaits round the ring
+		for roll in 3:
+			var path: Array = []
+			var thick: Array = []
+			for i in 97:
+				var a := TAU * i / 96.0
+				var t := a * turns + TAU * roll / 3.0
+				var out := 0.60 - 0.02 * level + 0.052 * sin(t)
+				path.append(Vector3(cos(a) * out, 0.040 + 0.072 * level + 0.026 * sin(2.0 * t), sin(a) * out))
+				thick.append(0.040 - 0.003 * level)
+			var tone := Color([0.15, 0.45, 0.75][roll], 0, 0)
+			clay.sausage(path, thick, Vector2.ONE, tone, tone)
 	return clay.mesh()
 
 

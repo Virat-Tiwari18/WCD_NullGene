@@ -160,6 +160,11 @@ func _fx(n: String, at: Vector3, db: float, pitch := 1.0, rank := 1, gap := 0.05
 	_shot(_stream(n), n, at, db, pitch * _r.randf_range(0.95, 1.05), rank, reach)
 
 
+## One sound of the land from outside the rules: the barrier that rises while the camera flies over it.
+func hear(n: String, p: Vector2, db := -4.0, pitch := 1.0) -> void:
+	_fx(n, _on(p), db, pitch, 3)
+
+
 func _voice(b: WildSim.Beast, word: String, db := -4.0, rank := 2, tone := 1.0) -> void:
 	if b == null or (rank < 3 and _time < float(_spoke.get(b.id, 0.0))): return
 	var s := Voice.ready(b.kin, word)

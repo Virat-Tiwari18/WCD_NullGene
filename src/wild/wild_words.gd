@@ -86,8 +86,25 @@ const LINES := {
 	"gust": ["The wind is about to have opinions.", "Hold on to something. Or each other.", "Weather incoming."],
 	"gone:hunter": ["There are no more hunters. The grazers will not thank you.", "That was the last hunter. The bushes will feel it.", "The hunters are finished. Lunch has no predators now."],
 	"gone:grazer": ["There are no more grazers. The hunters have only you now.", "The grazers are gone. Guess who is on the menu.", "Nobody else to eat. Think about that."],
-	"win": ["Across. The egg approves.", "You made it. It hardly seemed likely.", "Another island behind you."],
+	"win": ["So this is where the {x} were.", "An egg full of {x}. You had to bring your own.", "{X}. Exactly what you were missing, slightly late."],
+	"win_last": ["The nest is empty. It is about your size.", "No egg. Only a place, kept free.", "Nothing is in it. Climb in."],
+	"at_nest": ["The nest wants three of you. Call them.", "Nearly. Some of you are still on the way.", "It does not open for one."],
 	"over": ["Nobody left to disappoint.", "The line ends here. It was a good line.", "That was all of you."],
+	# ---- the flight over a new island: the egg, what lies before it, and you
+	"arrive:egg": ["That egg has the part you are missing."],
+	"arrive:barrier": ["Naturally, you need that part to get there."],
+	"arrive:you": ["You are the {name} in the middle. Eat, lay eggs, and grow some teeth."],
+	"arrive:last": ["The last nest. There is nothing in it."],
+	"ahead:eyes": ["Mist, and holes in it. The holes are not marked.", "Mist. The ground has gaps and keeps them to itself.", "You could see the way across, with the right eyes."],
+	"ahead:mouth": ["A hedge. It is all thorns and no gate.", "A hedge, shore to shore. It has never been bitten properly.", "Thorns. Somebody could eat their way through."],
+	"ahead:legs": ["A cliff. The far side is up.", "A cliff. Everything you want is on top of it.", "Up is the only way on."],
+	"ahead:arms": ["A rockfall. Somebody has to move it.", "Rocks in the way. They will not move themselves.", "A wall of boulders. It needs a hand."],
+	"ahead:tail": ["A slope of wet glaze. Dignity is optional.", "Glaze, still wet. Nothing here stays standing long.", "A slippery hill. Balance would be a start."],
+	"ahead:shell": ["An eye on a hill. It burns what it sees.", "Something on the hill is staring. It does not blink.", "An eye that burns. A thick skin would help."],
+	"ahead:fins": ["A lake. Clay sinks.", "Water from shore to shore. You are made of clay.", "A lake. It is deeper than you are tall."],
+	"ahead:wings": ["A canyon. The other side is not coming closer.", "A canyon. The bottom is a long way off, and quick to reach.", "A gap in the island. Legs will not do."],
+	"ahead:spikes": ["A storm that never stops. Smooth things leave with it.", "Wind. It takes whatever does not hold on.", "The storm has been here longer than the island."],
+	"ahead:feelers": ["A meadow with mouths under it.", "A quiet meadow. The quiet is the problem.", "Something under the grass is waiting to be stepped on."],
 	# ---- first times
 	"first_berry": ["Berries. The whole economy.", "Food. It keeps the lot of you alive.", "Eating is the start of everything."],
 	"first_nut": ["A nut. Hard work, good pay.", "Crunch. Worth it.", "Nuts fill you up properly."],
@@ -107,6 +124,13 @@ const GROWN: Array[String] = ["better eyes", "bigger mouths", "longer legs", "ar
 const ANSWER_HUNTER: Array[String] = ["The hunters have grown {x}. You have been noticed.", "The hunters have grown {x}. It is about you.", "The hunters now have {x}. Congratulations."]
 const ANSWER_GRAZER: Array[String] = ["The grazers have grown {x}. They would like to be left alone.", "The grazers have grown {x}. Lunch has read the news.", "The grazers now have {x}. Nobody asked them to."]
 
+## the five times of a run, and what every barrier is called on the card between the islands
+const SEASONS: Array[String] = ["Spring", "High summer", "Late summer", "Autumn", "First frost"]
+const NUMBER: Array[String] = ["One", "Two", "Three", "Four", "Five"]
+const PLACE: Array[String] = ["The mist", "The hedge", "The cliff", "The rockfall", "The glaze", "The stare", "The lake", "The canyon", "The storm", "The snappers"]
+## what comes out of the egg, as a plural
+const PART: Array[String] = ["eyes", "teeth", "legs", "arms", "tails", "shells", "fins", "wings", "spikes", "feelers"]
+
 const POWERS := {
 	"heat": "warm sight", "roar": "roar", "lash": "lash", "charge": "charge", "dome": "huddle", "dash": "dash", "lure": "lure", "echo": "shriek", "blow": "blow", "stink": "stink", "shock": "jolt",
 }
@@ -118,6 +142,8 @@ const HINTS := {
 	"call": {"keys": "Q  call the others.", "pad": "LB  call the others."},
 	"nest": {"keys": "E on a ringed dish builds a nest.", "pad": "B on a ringed dish builds a nest."},
 	"breed": {"keys": "Go home. E at the nest lays eggs.", "pad": "Go home. B at the nest lays eggs."},
+	"cross": {"keys": "Follow the dashed egg. At least three of you have to get there.", "pad": "Follow the dashed egg. At least three of you have to get there."},
+	"gather": {"keys": "Q  call the others to the nest.", "pad": "LB  call the others to the nest."},
 }
 
 const PROMPTS := {

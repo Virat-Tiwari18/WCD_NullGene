@@ -225,7 +225,7 @@ func _words() -> void:
 	var short := []
 	for key: String in WildWords.LINES:
 		var list: Array = WildWords.LINES[key]
-		if list.size() < 3 or list.size() > 6: short.append(key)
+		if (list.size() < 3 and not key.begins_with("arrive:")) or list.size() > 6: short.append(key)       # the first flight is heard once in a life
 		for s: String in list: all.append(s)
 	for s in WildWords.ANSWER_HUNTER + WildWords.ANSWER_GRAZER: all.append(s)
 	for h: Dictionary in WildWords.HINTS.values(): all.append_array([h.keys, h.pad])
@@ -237,8 +237,8 @@ func _words() -> void:
 	for key: String in WildWords.LINES:
 		var was := ""
 		for i in 60:
-			var s := words.line(key, {"need": "three", "have": "one"})
-			if s == was or s == "" or "{" in s: twice += 1
+			var s := words.line(key, {"need": "three", "have": "one", "x": "teeth", "X": "Teeth", "name": "Zewump"})
+			if (s == was and (WildWords.LINES[key] as Array).size() > 1) or s == "" or "{" in s: twice += 1
 			was = s
 	_check(twice == 0, "never the same line twice running, no hole left unfilled")
 	var missing := []
