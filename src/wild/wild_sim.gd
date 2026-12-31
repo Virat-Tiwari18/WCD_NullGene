@@ -572,7 +572,7 @@ func offers() -> String:
 	for f in finds:
 		if not f.taken and leader.pos.distance_to(f.p) < 0.9: return "find"
 	if near_site() >= 0: return "nest"
-	if _wall_near(1.15) >= 0 and isl.barrier == Kin.ARMS: return "drag"
+	if _wall_near(1.15) >= 0 and isl.barrier == Kin.ARMS and leader.kin.passes(Kin.ARMS) != 2: return "drag"
 	if _thing_near() >= 0: return "grab"
 	return ""
 

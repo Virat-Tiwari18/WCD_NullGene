@@ -3,7 +3,7 @@ extends Node
 ## answers and two nests of eggs, and the three living mutations. Pictures in .local/shots/choices/, never the player's files.
 ##   python tools/gpu_run.py --timeout 400 -- res://tests/look_choices.tscn [-- sites body table odd] [fresh]
 
-const OUT := "res://.local/shots/choices4/"
+const OUT := "res://.local/shots/choices6/"
 var g: WildGame
 var _n := 0
 
@@ -21,7 +21,7 @@ func _ready() -> void:
 	g.settings.fresh = want.has("fresh")
 	g.settings.asked = true
 	g._settings()
-	for p: String in ["sites", "body", "table", "odd"]:
+	for p: String in ["sites", "body", "table", "odd", "across"]:
 		if want.is_empty() or p in want or (want.size() == 1 and want[0] == "fresh"):
 			print("== ", p)
 			await call("_" + p)
@@ -166,3 +166,33 @@ func _odd() -> void:
 		await _shot("odd_%d_pick" % k)
 		o.queue_free()
 		await _wait(0.2)
+
+
+## The second answers at work: a shell in the thorns, jaws on a stone, long legs in the lake, ears in the mist.
+func _across() -> void:
+	for bar: int in [Kin.MOUTH, Kin.ARMS]:
+		var word := ""
+		for n in 60:
+			word = "a%d" % n
+			var p := RunPlan.make(word, [])
+			if p.order[0] == bar and p.you.answers(bar).size() == 2 or bar == Kin.EYES and p.order[1] == bar and p.you.answers(bar).size() == 2: break
+		var plan := RunPlan.make(word, [])
+		var f: int = Kin.OTHER[bar][0]
+		await _island(word, plan.order.find(bar))
+		var k: Kin = g.line[0].copy()
+		k.set_step(f, Kin.need(bar, f))
+		if k.design.of_family(f).is_empty(): k.design.sprout(f, k.seed_text)
+		k.grow()
+		for b in g.sim.beasts: if b.role == WildSim.Role.PACK: b.kin = k
+		var z := 1.0
+		var x := g.sim.isl.band_x(z)
+		await _go(Vector2(x - 1.6, z), Vector2(x + 3.0, z))
+		var w := WildSim.Wish.new()
+		for i in 6:
+			g.input.enabled = false
+			for t in 80:
+				g.sim.leader.pos.x += 0.012 if bar in [Kin.MOUTH, Kin.FINS] else (0.03 if t < 25 and i == 0 else 0.0)
+				if bar == Kin.ARMS and t % 20 == 0: g.sim._bite_wall(g.sim.leader)
+				if bar == Kin.EYES and t == 0 and i == 1: g.sim.echo = 5.0
+				await get_tree().process_frame
+			await _shot("across_%s_%d" % [Kin.FAMILIES[bar], i])

@@ -7,6 +7,8 @@ const SHADERS := "res://src/wild/shaders/"
 const STREAKS := 90
 const HEDGE_VARIANTS := 3
 
+var _bent := {}                         # bushes somebody is pushing through
+var _stone_left := {}                   # how much of every stone is left
 var sim: WildSim
 var land: IslandView
 var isl: Island
@@ -269,13 +271,29 @@ func _build_hedge() -> void:
 func _step_hedge() -> void:
 	for i in sim.wall_at.size():
 		var hp := sim.wall_hp[i]
+		# a shell pushes through: the bush leans away and shakes, and stands up again behind it
+		var push := Vector2.ZERO
+		var low := 0.0                                         # and round the leader it is pressed down, or nobody would see where it is
+		if hp > 0.0:
+			for q in sim.pack():
+				var d := sim.wall_at[i] - q.pos
+				if q.kin.step(Kin.SHELL) < 2: continue
+				if d.length_squared() < 0.55: push += d.normalized() * (0.86 - d.length()) * 0.5
+				if q == sim.leader and absf(q.pos.x - sim.isl.band_x(q.pos.y)) < Island.BAND_HALF[Kin.MOUTH] + 0.5: low = 1.0 - smoothstep(0.7, 1.9, d.length())
+		if push != Vector2.ZERO or low > 0.0 or _bent.has(i):
+			_wall_state[i] = -9
+			if push == Vector2.ZERO and low <= 0.0: _bent.erase(i)
+			else: _bent[i] = true
 		var st := -1 if hp <= 0.0 else (0 if hp > 0.66 else (1 if hp > 0.33 else 2))
 		if st == _wall_state[i]: continue
 		_wall_state[i] = st
 		var p := sim.wall_at[i]
 		var y := land.real_ground(p)
 		var sc: float = [1.0, 0.92, 0.85][maxi(st, 0)]
-		var b := Basis(Vector3.UP, i * 2.4).scaled(Vector3(sc * 1.06, sc, sc * 1.06))
+		var b := Basis(Vector3.UP, i * 2.4).scaled(Vector3(sc * 1.06, sc * lerpf(1.0, 0.34, low), sc * 1.06))
+		if push != Vector2.ZERO:
+			var shake := 0.05 * sin(sim.time * 34.0 + i)
+			b = Basis(Vector3(push.y, 0, -push.x).normalized(), minf(push.length(), 0.45) + shake) * b
 		for k in HEDGE_VARIANTS:
 			_wall_mm[k].set_instance_transform(i, Transform3D(b if k == st else Basis().scaled(Vector3.ZERO), Vector3(p.x, y - 0.02, p.y)))
 
@@ -300,18 +318,21 @@ func _build_stones() -> void:
 func _step_stones() -> void:
 	for i in sim.wall_at.size():
 		var p := sim.wall_at[i]
-		if p.distance_squared_to(_wall_was[i]) < 0.0001: continue
+		var hp := sim.wall_hp[i]                               # jaws take a bit off it every time, until it falls apart
+		var left := 0.0 if hp <= 0.0 else lerpf(0.55, 1.0, ceilf(hp * 5.0) / 5.0)
+		if p.distance_squared_to(_wall_was[i]) < 0.0001 and is_equal_approx(left, _stone_left.get(i, 1.0)): continue
+		_stone_left[i] = left
 		_wall_turn[i] += 0.0 if not _wall_was[i].is_finite() else _wall_was[i].distance_to(p) * 1.4
 		_wall_was[i] = p
 		var k := i % 3
 		var y := land.real_ground(p)
-		var sc := 0.50 + 0.06 * sin(i * 7.3)
+		var sc := (0.50 + 0.06 * sin(i * 7.3)) * maxf(left, 0.001)
 		var b := Basis(Vector3.UP, _wall_turn[i]).scaled(Vector3(sc, sc * (1.25 + 0.3 * sin(i * 3.1)), sc))
 		for j in 3:
 			_wall_mm[j].set_instance_transform(i, Transform3D(b if j == k else Basis().scaled(Vector3.ZERO), Vector3(p.x, y, p.y)))
 			# a small stone leaning on the big one
 			var q := p + Vector2.from_angle(_wall_turn[i] + i) * 0.42
-			var small := Basis(Vector3.UP, i * 1.7).scaled(Vector3.ONE * (0.17 + 0.05 * sin(i * 5.0)))
+			var small := Basis(Vector3.UP, i * 1.7).scaled(Vector3.ONE * (0.17 + 0.05 * sin(i * 5.0)) * (1.0 if left > 0.0 else 1.5))      # of a stone that fell apart only the small one stays
 			_wall_mm[j].set_instance_transform(sim.wall_at.size() + i, Transform3D(small if j == (k + 1) % 3 else Basis().scaled(Vector3.ZERO), Vector3(q.x, land.real_ground(q), q.y)))
 
 
