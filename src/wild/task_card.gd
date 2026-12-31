@@ -12,6 +12,8 @@ const KEYS := {                               # x, y and width in keys
 }
 const KEY := 41.0                             # a key at 1080 lines
 const PICTURE := Vector2(330.0, 164.0)        # keyboard and mouse together
+const LOOK_GAP := 46.0                        # the mouse of the first task stands further off, so that its arrows leave the F key alone
+const CORAL := Color("#e9756b")
 const GOAL := 96.0                            # one of the little pictures beside it
 const MORE := 7.0                             # seconds after the card until the words come
 const TABLE_PATIENCE := 12.0                  # at the table: seconds without a change
@@ -203,7 +205,9 @@ func _card(title: String, text: String, mid: float, lift: float, k: float) -> vo
 		for l in lines: words_w = maxf(words_w, _wide(l, px))
 	# the keys: the drawing, or for a pad its buttons
 	var caps := "" if _keys() else _caps(text)
+	var looking := _says == "look"                # the very first task: the mouse or the stick itself, large and dark
 	var keys_w := (PICTURE.x * k if _keys() else _wide(caps, roundi(44 * k))) if not marks.is_empty() else 0.0
+	if looking: keys_w = (PICTURE.x + LOOK_GAP) * k if _keys() else 150.0 * k
 	var goals_w := GOAL * goals.size() * k
 	var gap := 40.0 * k
 	var drawn := keys_w + goals_w + (gap if keys_w > 0.0 and goals_w > 0.0 else 0.0)
@@ -218,6 +222,7 @@ func _card(title: String, text: String, mid: float, lift: float, k: float) -> vo
 	var x := r.position.x + 40.0 * k
 	if keys_w > 0.0:
 		if _keys(): _picture(Vector2(x, middle - PICTURE.y * 0.5 * k), marks, k)
+		elif looking: _stick(Vector2(x + 75.0 * k, middle), k)
 		else: Ink.keyed(_page, _small, caps, Vector2(x, middle + 15.0 * k), roundi(44 * k), Ink.INK, _a, 0.0, false)
 		x += keys_w + (gap if goals_w > 0.0 else 0.0)
 	for g: String in goals:
@@ -275,6 +280,41 @@ func _goal(what: String, at: Vector2, r: float, k: float) -> void:
 		"tick": Signs.tick(_page, at, r * 0.9, _a)
 
 
+## Where the mouse of the first task stands, from the corner of the drawing.
+static func look_mouse(k: float) -> Rect2: return Rect2(Vector2(262.0 + LOOK_GAP, 22.0) * k, Vector2(66.0, 108.0) * k)
+
+
+## How far the arrows go out from what has to be moved, 0..1 and back. It goes on with "Reduce motion" too: it is the whole message.
+func _outward() -> float: return sin(_beat * 3.0) * 0.5 + 0.5
+
+
+## Two coral arrows, left and right of something `half` wide.
+func _arrows(mid: Vector2, half: float, k: float) -> void:
+	var out := half + (8.0 + 7.0 * _outward()) * k
+	for way: float in [-1.0, 1.0]:
+		var tip := mid + Vector2(way * (out + 15.0 * k), 0.0)
+		var base := mid + Vector2(way * out, 0.0)
+		_page.draw_line(base - Vector2(way * 7.0 * k, 0.0), base + Vector2(way * 2.0 * k, 0.0), Color(CORAL, _a), 7.0 * k, true)
+		_page.draw_colored_polygon(PackedVector2Array([tip, base + Vector2(0.0, -12.0 * k), base + Vector2(0.0, 12.0 * k)]), Color(CORAL, _a))
+
+
+## The mouse as a key that is pressed: dark all over.
+func _filled_mouse(m: Rect2, k: float) -> void:
+	Ink.plate(_page, m, _a, Ink.INK, 32.0 * k)
+	var half := m.position + Vector2(0.0, 44.0 * k)
+	_page.draw_line(half, half + Vector2(m.size.x, 0.0), Color(Ink.PAPER, _a), 2.6 * k, true)
+	_page.draw_line(Vector2(m.get_center().x, m.position.y + 2.0 * k), Vector2(m.get_center().x, half.y), Color(Ink.PAPER, _a), 2.6 * k, true)
+	_arrows(m.get_center(), m.size.x * 0.5, k)
+
+
+## The right stick of a pad, the same way.
+func _stick(mid: Vector2, k: float) -> void:
+	_page.draw_circle(mid, 40.0 * k, Color(Ink.INK, _a), true, -1.0, true)
+	_page.draw_arc(mid, 28.0 * k, 0.0, TAU, 32, Color(Ink.PAPER, _a), 2.6 * k, true)
+	Ink.write(_page, _small, "R", mid + Vector2(0.0, 9.0 * k), roundi(24 * k), Ink.PAPER, _a, 0.5, false)
+	_arrows(mid, 40.0 * k, k)
+
+
 ## What stands on a key of the drawing: letters as they are printed on this keyboard.
 static func label(name: String) -> String:
 	return WildInput.name_of(KEYS[name][0]) if name.length() == 1 else name
@@ -297,6 +337,11 @@ func _picture(at: Vector2, marks: Array, k: float) -> void:
 		else:
 			_box(r, 7.0 * k, Color(Ink.SOFT, 0.45 * _a), 1.5 * k)
 			Ink.write(_page, _small, label(name), middle, roundi(20 * k), Ink.SOFT, 0.62 * _a, 0.5, false)
+	if _says == "look":
+		var big := look_mouse(k)
+		big.position += at
+		_filled_mouse(big, k)
+		return
 	var m := Rect2(at + Vector2(262.0, 22.0) * k, Vector2(66.0, 108.0) * k)
 	var move := marks.has("Mouse")
 	if move and not less_motion: m.position.x += sin(_beat * 3.0) * 9.0 * k - 6.0 * k

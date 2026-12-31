@@ -18,7 +18,7 @@ func _initialize() -> void:
 func _run() -> void:
 	await process_frame
 	var only := OS.get_cmdline_user_args()
-	for part: String in ["restart", "window", "skips", "version", "pad", "keys", "small"]:
+	for part: String in ["restart", "window", "skips", "version", "pad", "keys", "small", "look"]:
 		if only.is_empty() or part in only: await call("_" + part)
 	print("%d fails" % _bad)
 	quit(_bad)
@@ -255,6 +255,15 @@ func _small() -> void:
 	g.queue_free()
 	await process_frame
 	for f in ["user://test_flow_knows.json"]: DirAccess.remove_absolute(f)
+
+
+## The first task: the mouse stands clear of the F key, arrows and all, at every size.
+func _look() -> void:
+	for k: float in [1.0, 0.6667, 1.3333]:
+		var f: Array = TaskCard.KEYS["F"]
+		var edge: float = (float(f[1]) + float(f[3])) * TaskCard.KEY * k
+		var arrow: float = TaskCard.look_mouse(k).position.x - (8.0 + 7.0 + 15.0) * k
+		ok(arrow > edge + 2.0 * k, "at %.2f the left arrow ends at %.0f, the F key at %.0f" % [k, arrow, edge])
 
 
 ## The name on the title follows the window.
