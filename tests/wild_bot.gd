@@ -142,6 +142,21 @@ class Bot:
 				if band > 0.3 or (band < 0.3 and (s.isl.bog[n] > 0.4 or s.isl.steep[n] > 0.95)): bad = true
 				_astar.set_point_solid(Vector2i(i, j), bad)
 				if s.isl.bog[n] > 0.1: _astar.set_point_weight_scale(Vector2i(i, j), 4.0)
+		# without webs and long legs a pond is a wall
+		if s.leader.kin.step(Kin.FINS) >= 2 or s.leader.kin.step(Kin.LEGS) >= 2: return
+		for j in Island.NZ:
+			for i in Island.NX:
+				if s.isl.bog[j * Island.NX + i] > 0.25: _astar.set_point_solid(Vector2i(i, j), true)
+
+	## Nobody with eyes walks on into deep water that is not the barrier: along its edge instead.
+	func dry_way(v: Vector2) -> Vector2:
+		var l := s.leader
+		if v.length() < 0.1 or s.isl.barrier == Kin.FINS or WildSim._wades(l.kin) or l.up or s.at_sea(l.pos): return v
+		if s.depth(l.pos + v.normalized() * 0.9) <= 0.3 and s.depth(l.pos + v.normalized() * 0.45) <= 0.3: return v
+		for a: float in [0.6, -0.6, 1.2, -1.2, 1.8, -1.8, 2.5, -2.5, PI]:
+			var q := v.rotated(a * (1.0 if int(s.time / 6.0) % 2 == 0 else -1.0))
+			if s.depth(l.pos + q.normalized() * 0.9) <= 0.25 and s.depth(l.pos + q.normalized() * 0.45) <= 0.25: return q
+		return v
 
 	func read() -> void:
 		for e in s.events:
@@ -218,6 +233,8 @@ class Bot:
 
 	func go(to: Vector2) -> Vector2:
 		var l := s.leader
+		# the grid calls the back of the cliff a wall: whoever is over it just walks down
+		if s.crossed and s.isl.side_of(l.pos) == 1 and s.isl.steep[s.isl.node_at(l.pos.x, l.pos.y)] > 0.55 and stuck < 2.5: return Vector2(1.0, clampf((to.y - l.pos.y) * 0.1, -0.5, 0.5)).normalized()
 		if goal.distance_to(to) > 0.7 or path.is_empty() or s.time > next:
 			goal = to
 			next = s.time + 3.0
@@ -245,6 +262,11 @@ class Bot:
 		return all[1] if other and all.size() > 1 else bar
 
 	func wish() -> WildSim.Wish:
+		var w := _think()
+		if s.leader and s.leader.alive(): w.move = dry_way(w.move)
+		return w
+
+	func _think() -> WildSim.Wish:
 		var w := WildSim.Wish.new()
 		var l := s.leader
 		if l == null or not l.alive(): return w
@@ -255,7 +277,7 @@ class Bot:
 		if stuck > 4.0:
 			stuck = 0.0
 			path.clear()
-		if s.beat.kind == "gust" and s.beat.t > -0.6 and not s.crossed: w.crouch = true
+		if s.beat.kind == "gust" and s.beat.t > -0.6 and s.isl.side_of(l.pos) < 0: w.crouch = true      # also whoever went back over the storm
 		if cross_only:
 			why = "cross"
 			if sea and not s.crossed: _round(w, l)
@@ -413,7 +435,23 @@ class Bot:
 		s.answer(s.hunter, true, r)
 		s.answer(s.grazer, false, r)
 
+	## To a place in front of the barrier that is dry, not into the pond that lies there.
 	func _cross(w: WildSim.Wish, l: WildSim.Beast, bar: int) -> void:
+		var was_goal := s.isl.goal
+		if not s.crossed and s.wall_hp.is_empty() and s.isl.side_of(l.pos) <= 0 and not WildSim._wades(l.kin) and bar != Kin.FINS:
+			var z0 := clampf(was_goal.y, -8.0, 8.0)
+			for k in 17:
+				var z := clampf(z0 + (k + 1) / 2 * (1.0 if k % 2 == 0 else -1.0), -9.0, 9.0)
+				var x := s.isl.band_x(z) - Island.BAND_HALF[bar]
+				var wet := 0.0
+				for q: float in [-2.6, -1.6, -0.9, -0.4]: wet = maxf(wet, s.depth(Vector2(x + q, z)))
+				if wet < 0.2:
+					s.isl.goal = Vector2(was_goal.x, z)
+					break
+		_over_it(w, l, bar)
+		s.isl.goal = was_goal
+
+	func _over_it(w: WildSim.Wish, l: WildSim.Beast, bar: int) -> void:
 		var side := s.isl.side_of(l.pos)
 		var hw := Island.BAND_HALF[bar]
 		if l.stone >= 0:

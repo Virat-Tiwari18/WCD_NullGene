@@ -15,44 +15,6 @@ class Eye extends Base:
 		r.seed = sd
 		m = {"fail": -1.0, "eggs": -1.0, "able": -1.0, "cross": -1.0, "bites": 0, "lead_bites": 0, "warns": 0, "chase": 0.0, "low": 1.0, "nest": -1.0, "eaten": 0, "kills": 0, "took": 0, "lost_kept": 0, "wait": 0.0}
 		if able(s.leader.kin): m.able = 0.0
-	func _grid() -> void:
-		super()
-		if s.leader.kin.step(Kin.FINS) >= 2 or s.leader.kin.step(Kin.LEGS) >= 2: return
-		for j in Island.NZ: for i in Island.NX:
-			if s.isl.bog[j * Island.NX + i] > 0.25: _astar.set_point_solid(Vector2i(i, j), true)
-	## Nobody with eyes walks on into deep water that is not the barrier: along its edge instead.
-	func dry_way(v: Vector2) -> Vector2:
-		var l := s.leader
-		if v.length() < 0.1 or s.isl.barrier == Kin.FINS or WildSim._wades(l.kin) or l.up or s.at_sea(l.pos): return v
-		if s.depth(l.pos + v.normalized() * 0.9) <= 0.3 and s.depth(l.pos + v.normalized() * 0.45) <= 0.3: return v
-		for a: float in [0.6, -0.6, 1.2, -1.2, 1.8, -1.8, 2.5, -2.5, PI]:
-			var q := v.rotated(a * (1.0 if int(s.time / 6.0) % 2 == 0 else -1.0))
-			if s.depth(l.pos + q.normalized() * 0.9) <= 0.25 and s.depth(l.pos + q.normalized() * 0.45) <= 0.25: return q
-		return v
-	## To a place in front of the barrier that is dry, not into the pond that lies there.
-	func _cross(w: WildSim.Wish, l: WildSim.Beast, bar: int) -> void:
-		var was_goal := s.isl.goal
-		if not s.crossed and s.wall_hp.is_empty() and s.isl.side_of(l.pos) <= 0 and not WildSim._wades(l.kin) and bar != Kin.FINS:
-			var z0 := clampf(was_goal.y, -8.0, 8.0)
-			for k in 17:
-				var z := clampf(z0 + (k + 1) / 2 * (1.0 if k % 2 == 0 else -1.0), -9.0, 9.0)
-				var x := s.isl.band_x(z) - Island.BAND_HALF[bar]
-				var wet := 0.0
-				for q: float in [-2.6, -1.6, -0.9, -0.4]: wet = maxf(wet, s.depth(Vector2(x + q, z)))
-				if wet < 0.2:
-					s.isl.goal = Vector2(was_goal.x, z)
-					break
-		super(w, l, bar)
-		s.isl.goal = was_goal
-	func wish() -> WildSim.Wish:
-		var w := super()
-		if s.leader and s.leader.alive(): w.move = dry_way(w.move)
-		return w
-	## The grid of the bot calls the back of the cliff a wall. Whoever is over it just walks down.
-	func go(to: Vector2) -> Vector2:
-		var l := s.leader
-		if s.crossed and s.isl.side_of(l.pos) == 1 and s.isl.steep[s.isl.node_at(l.pos.x, l.pos.y)] > 0.55 and stuck < 2.5: return Vector2(1.0, clampf((to.y - l.pos.y) * 0.1, -0.5, 0.5)).normalized()
-		return super(to)
 	func read() -> void:
 		var hot := false
 		for e: Array in s.events:
