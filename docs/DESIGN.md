@@ -12,10 +12,10 @@ The first version felt more like a demo than a game, because the player only wat
 
 1. **Try.** Walk the pack from the nest at one end of the island towards the egg at the other end.
 2. **Fail.** A barrier runs from coast to coast. Without the right part you are thrown back, burned, bitten or stopped.
-3. **See what is missing.** That part appears as a dashed outline on your animal.
+3. **See what is missing.** Two parts would help, and they work differently. Both appear as dashed outlines on your animal and as pictures in a thought bubble.
 4. **Eat.** Berries, high berries, nuts, mussels or meat. A fed and calm pack makes hearts.
-5. **Nest and eggs.** Three hearts build a nest closer to the barrier. Four hearts pay for eggs, three in easy mode.
-6. **Shape.** At the table you grow one part and reshape the body as much as you like.
+5. **Nest and eggs.** Three hearts build a nest closer to the barrier, on one of three kinds of ground. Four hearts pay for eggs, three in easy mode.
+6. **Shape.** At the table you grow one part, reshape the body as much as you like, and lay two strong eggs or five weak ones.
 7. **Guard.** The young carry the new part. They are grown after 85 seconds, sooner if they eat. Then you can become one of them.
 8. **Cross.** Get past the barrier and bring three of your pack to the egg.
 
@@ -31,7 +31,7 @@ The first journey is the same for everybody (`RunPlan.FIRST`): a yellow Zewump t
 
 ### The tutorial
 
-A small island with one cliff (`RunPlan.LESSON`, `src/wild/lesson.gd`). Twelve tasks, one at a time, with a marker that shows where. It covers walking, jumping, calling the pack, eating, hearts, building a nest, fighting a hunter, failing at a barrier, growing a part, switching to the young one and reaching the egg. It takes about three minutes, cannot be lost, can be skipped, and can be played again from the title.
+A small island with one cliff (`RunPlan.LESSON`, `src/wild/lesson.gd`). Twelve tasks, one at a time. Each one is a picture of the keys and an arrow that shows where. The sentence comes only if somebody has made no progress for about ten seconds. It covers walking, jumping, calling the pack, eating, hearts, building a nest, fighting a hunter, failing at a barrier, growing a part, switching to the young one and reaching the egg. It takes about three minutes, cannot be lost, can be skipped, and can be played again from the title.
 
 ### For people who have never played a game
 
@@ -40,20 +40,31 @@ The rules stay the same. What changes is how much a player has to know, remember
 - **One question at the start.** "Have you played games like this before?" Whoever answers "No, this is new to me" gets everything below. It can be changed under Settings, New player help.
 - **One thing at a time.** The tutorial has fifteen tasks instead of twelve, and each one asks for a single action. After each one a short "Well done" shows that it worked.
 - **The keys are drawn.** The card at the top shows a small keyboard and a mouse, with the keys that are needed now marked dark.
-- **The next step on every island.** The same card stays after the tutorial (`src/wild/guide.gd`) with one line and one arrow: see what is in the way, eat, build a nest, lay eggs, wait for the young, become one of them, cross, call the others. Everything else that is normally written on the screen is hidden.
+- **The next step on every island.** The same card stays after the tutorial (`src/wild/guide.gd`) with the keys and one arrow. Words come only after about ten seconds. The steps are: see what is in the way, eat, build a nest, lay eggs, wait for the young, become one of them, cross, call the others. Everything else that is normally written on the screen is hidden.
 - **The camera helps.** Holding W is enough to get to the arrow, because the camera turns towards it. The mouse is slower and the scroll wheel does nothing.
-- **At the table** an arrow points at the part to pick and then at "Lay eggs". There is always enough clay for the part.
+- **At the table** arrows point at the two parts that help and then at the two nests of eggs. There is always enough clay for either part.
 - **A shorter journey.** Three islands with the hedge, the lake and the wet slope, then the same ending. Easy mode is on.
 - **Its own saved game**, so two people can use the same computer.
 
-To check this, a test plays the real game and does only what the card says: it presses only the keys that are drawn and never moves the mouse to look around. It reaches the ending.
+To check this, a test plays the real game and does only what the card shows: it presses only the keys that are drawn and never moves the mouse to look around. It reaches the ending.
+
+### The choices
+
+Each choice has two or three answers that are all good for something. The player sees them before reading about them.
+
+| Choice | Answers |
+| --- | --- |
+| Which part gets you across | Two per barrier, see the table in section 4 |
+| Where the nest goes | **Berry canes:** hearts come one and a half times as fast. **A ring of stones:** no hunter and no bird takes anybody there. **Warm ground:** the young grow up in about half the time, but hunters smell it and come sooner |
+| Which eggs | **Two strong ones:** bigger, almost twice the health, a harder bite, grown in half the time, and one heart is left over. **Five weak ones:** more lives, but small, with two thirds of the health, and all of them are hungry |
+| Which mutation, after an island | Three living animals that already have it. A quick one is narrow and runs, a fat one is wide and eats, one with hollow bones bobs on water |
 
 ## 2. How it looks and reads
 
 - **Painted clay.** Three soft steps of light, painted edges, a thin dark outline, thumbprints and paper grain. Strong flat colours, big white eyes under caps of clay.
-- **A dashed line means missing.** The letter in the title, the part on your body, the free nest sites, the null gene on the table, the islands you have not reached.
+- **A dashed line means missing.** The lines are thin and half transparent, so they stay part of the clay world. The outline on the body is clear for six seconds after a failure and at a nest, and faint the rest of the time. They mark the letter in the title, the part on your body, the free nest sites, the null gene on the table, the islands you have not reached.
 - **Unexplored land is white clay.** Ground and plants stand there from the start. Their colour spreads as the pack walks through.
-- **Text.** `Bagel Fat One` for names and `DM Mono` for lines. Every word is dark ink on its own piece of paper, never below 20 px at 1080p, with a contrast of at least 4.5 to 1.
+- **Text.** `Bagel Fat One` for names and `DM Mono` for lines. Every word is dark ink on its own piece of paper, never below 20 px at 1080p, with a contrast of at least 4.5 to 1. In play a picture comes first: the keys, a thought bubble, the sign over a nest place.
 - **The splash screen and the icon.** The name with its missing letter, "A game by Virat Tiwari", and five animals that look up from the bottom edge, blink and duck away. The name stands exactly where the title shows it, so one becomes the other. The icon is one of the five, purple on yellow.
 - **Few signs.** The number of hearts and one dot per animal. Hungry animals droop, tired ones pant.
 - **Spore** was the reference for how free a body can be. Nothing should look as if it came from there.
@@ -114,18 +125,20 @@ These come by themselves and cost nothing (`Kin.WITS`).
 
 A journey uses five of the nine barriers that your null gene leaves over. The stare, the snappers, the storm and the mist never come first, and the mist and the snappers never follow each other, because both hide something.
 
-| Barrier | You need | How it works |
-| --- | --- | --- |
-| The mist | Eyes | Fog over a field of holes |
-| The hedge | Jaws | Thorns from coast to coast. Jaws chew a gap |
-| The cliff | Legs | A steep ridge. Without legs you slide back |
-| The rockfall | Arms | A line of heavy stones. Arms drag one aside, a charge breaks one |
-| The wet slope | Tail | You slide back down unless you can balance |
-| The stare | Shell | A watcher on a hill burns whatever its beam finds |
-| The lake | Fins | Clay sinks in deep water |
-| The canyon | Wings | Too wide to jump. Wings glide over it, springs leap it |
-| The storm | Spikes | Wind from the front throws you back |
-| The snappers | Feelers | Mouths hidden under the grass |
+Two parts get you past each one. They differ in what they cost, how fast they are and what else they are good for.
+
+| Barrier | What it does | First answer | Second answer |
+| --- | --- | --- | --- |
+| The mist | Fog over a field of holes | **Eyes** see every hole from far away | **Ears:** call, and the echo shows the holes for a few seconds |
+| The hedge | Thorns from coast to coast | **Jaws** chew a gap that everybody can use | **A shell** pushes slowly through. Only those who have one get across |
+| The cliff | A steep ridge. You slide back | **Legs** walk up | **Arms** climb slowly, hand over hand |
+| The rockfall | A line of heavy stones | **Arms** drag one out of the way | **Jaws** crack one with many bites, which makes you hungry |
+| The wet slope | You slide back down | **A tail** keeps the balance | **Claws** (legs, step 3) dig in and walk straight up |
+| The stare | A watcher on a hill burns whatever its beam finds | **A shell** hardly burns | **Stink glands:** a cloud hides everybody for a few seconds |
+| The lake | Clay sinks in deep water | **Fins** swim across, and out into the sea | **Long legs** wade through slowly |
+| The canyon | Too wide to jump | **Wings** glide over it | **Spring legs** (step 3) leap it |
+| The storm | Wind from the front throws you back | **Spikes** hold on and walk through | **A shell:** crouch, and each gust goes over you |
+| The snappers | Mouths hidden under the grass | **Feelers** notice them, and you walk around | **Stink glands:** a cloud keeps the mouths shut for a few seconds |
 
 Fins open a second way past every barrier: through the sea. It costs breath, and the young cannot follow.
 
@@ -146,7 +159,7 @@ Fins open a second way past every barrier: through the sea. It costs breath, and
 - **The fish** is the border of the map. First its shadow, then its fin, then its mouth.
 - **Night.** A day lasts 190 seconds. In the dark hunters are bolder and hearts come more slowly.
 - **Weather and seasons.** One season per island, from spring to the first frost. Rain makes slopes slippery.
-- **Mutations.** After an island you pick one of up to three small changes, such as "Much faster, but hungrier".
+- **Mutations.** After an island you pick one of up to three small changes, such as "Much faster, but hungry sooner". Three living animals show them (`src/wild/changed.gd`).
 
 ## 6. How a body is made
 

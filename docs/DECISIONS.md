@@ -115,3 +115,17 @@ Shown first as pictures and a clip from a look study made of the real game (`tes
 | Whose run is it? | New players have their own saved game, so the run of whoever owns the computer is not touched. |
 | Icon | A: the purple animal, smiling, on yellow. |
 | Splash screen | 1: five animals looking up from the bottom edge, with the name of the game and "A game by Virat Tiwari" in the look of the title. |
+
+### Teach through play, and make every choice interesting (31 December, 14:00 to 17:00)
+
+| Question | Decision |
+|---|---|
+| How does the game explain itself? | Pictures first, words if somebody is stuck. The card shows the keys and an arrow. The sentence comes after about ten seconds without progress. A thought bubble shows the missing parts. |
+| For whom? | For everybody, also for people who play a lot. |
+| What makes the choice of a part interesting? | Every barrier has two answers that play differently. Both appear as dashed outlines on the body, and both are marked at the table. |
+| Which are the second answers? | Mist: ears. Hedge: a shell. Cliff: arms. Rockfall: jaws. Wet slope: claws. Stare: stink glands. Lake: long legs. Canyon: spring legs. Storm: a shell. Snappers: stink glands. |
+| What makes a place for a nest interesting? | Three kinds. Berry canes make more hearts, a ring of stones keeps hunters and the bird away, warm ground makes the young grow faster but attracts hunters. |
+| What makes laying eggs interesting? | Two strong young or five weak ones. |
+| How are mutations chosen? | Three living animals stand on small pieces of land and show what the change does to them. The sentence appears when one is chosen. |
+| Dashed lines were too strong | All of them are thinner and more transparent, on the animals, the ground, the egg, the planet and the table. The outline on the body is clear for six seconds after a failure and at a nest, then faint. |
+| Running through the lake in easy mode | Not possible any more. The lake needs fins, long legs or hollow bones. |

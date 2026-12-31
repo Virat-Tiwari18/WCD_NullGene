@@ -2,7 +2,7 @@
 
 A game by Virat Tiwari for the Winter Capstone Project, Digis and IITGN.
 
-You lead a small pack of clay animals across the islands of a small clay planet. Each island has a barrier you can only get past with a body part you don't have yet. You find out which one by failing, and your next generation can grow it.
+You lead a small pack of clay animals across the islands of a small clay planet. Each island has a barrier you can only get past with a body part you don't have yet. You find out by failing. Two parts would help, they play differently, and your next generation can grow one of them.
 
 The theme of the brief was The Missing Piece. In this game the missing piece is always a part of your own species.
 
@@ -14,28 +14,32 @@ Windows 10 or 11, 64-bit. Unzip the folder and start `NullGene.exe`. Nothing nee
 
 The first time you start it, the game asks whether you have played games like this before.
 
-- **No, this is new to me.** Every step is explained with a picture of the keys to press, in the tutorial and on every island after it. The camera turns towards the next place by itself, easy mode is on, and the journey has three islands. It takes 10 to 20 minutes.
+- **No, this is new to me.** Every step is shown with a picture of the keys to press and an arrow, in the tutorial and on every island after it. Words come only if you are stuck. The camera turns towards the next place by itself, easy mode is on, and the journey has three islands. It takes 10 to 20 minutes.
 - **Yes.** A short tutorial, then a journey of five islands. It takes 20 to 30 minutes.
 
 You can change this later under Settings, New player help. Both ways keep their own saved game. The first journey is the same for everyone, and every one after that is generated new.
 
-![The first island for a new player: the card at the top says what to do next and which keys to press](docs/book/img/guide.jpg)
+![The first island for a new player: the card at the top shows which keys to press, the arrow shows where](docs/book/img/guide.jpg)
 
 ## How it works
 
 1. **Try.** Walk your pack from the nest to the egg on the far side. Something blocks the way: a hedge, a lake, a storm, a canyon.
-2. **Fail.** The part you need appears as a dashed outline on your animal.
+2. **Fail.** The two parts that would help appear as dashed outlines on your animal. Jaws chew a gap in the hedge for everybody, a shell pushes through the thorns alone.
 3. **Eat.** Berries, nuts, mussels or meat. A fed pack makes hearts.
-4. **Build and lay eggs.** Three hearts pay for a nest closer to the barrier, four for eggs.
-5. **Shape.** At the table you grow one part and reshape the body as much as you like. Parts cost clay, shape is free.
+4. **Build and lay eggs.** Three hearts pay for a nest closer to the barrier, four for eggs. Berry canes give more hearts, a ring of stones is safe, warm ground makes the young grow fast.
+5. **Shape.** At the table you grow one part and reshape the body as much as you like. Parts cost clay, shape is free. Then lay two strong eggs or five weak ones.
 6. **Guard.** The young carry the new part. They grow up in about a minute, sooner if they eat.
 7. **Cross.** Switch to a grown young one, get past the barrier and bring three of you to the egg.
 
+After an island you choose a mutation: three living animals show you what each one does.
+
 Your species also has one family of parts it can never grow, its null gene. The last nest of a journey is empty, and your species is what was missing there.
 
-![A yellow animal at the frozen canyon with the wings it needs drawn as a dashed outline](docs/book/img/missing.jpg)
+![A red animal at the canyon. Thin dashed outlines show wings and longer legs, a thought bubble shows the same two parts](docs/book/img/missing.jpg)
 
-![The studio table with an animal, the clay left and the thirteen families of parts](docs/book/img/table.jpg)
+![The studio table with an animal, the thirteen families of parts, and two strong or five weak eggs](docs/book/img/table.jpg)
+
+![Three living mutations to choose from: fat, hollow bones and quick](docs/book/img/odd.jpg)
 
 ## Controls
 

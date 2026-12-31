@@ -15,26 +15,39 @@ def put(name, src, w, box=None):
 T = '.local/shots/lesson/'
 put('title', T + 'title_plain.jpg', 1920, (0, 0, 1, .9))
 put('start', T + '01_title.jpg', 1280)
-put('lesson', T + '103_eat.jpg', 1280)
-put('lesson2', T + '120_table.jpg', 1280)
 # the splash screen, the question and the help for new players: tests/look_opening.tscn, tests/look_newcomer.tscn -- journey
-N = '.local/shots/newcomer/'
+N = '.local/shots/newcomer3/'
+E = '.local/shots/nc_lesson/'
 put('splash', '.local/shots/opening/o_160.png', 1280)
 put('ask', '.local/shots/opening/ask.png', 1280)
-put('first', N + '0_t_wall.jpg', 1280)
-put('pick', N + '0_table_legs.jpg', 1280)
-put('guide', N + '2_find.jpg', 1280)
-put('guide2', N + '2_cross.jpg', 1280)
+put('lesson', E + '0_t_eat.jpg', 1280)
+put('lesson2', E + '0_table_legs.jpg', 1280)
+put('first', E + '0_t_wall.jpg', 1280)
+put('pick', N + '2_table_part.jpg', 1280)
+put('guide', N + '1_find.jpg', 1280)
+put('guide2', N + '1_cross.jpg', 1280)
+# the choices: tests/look_choices.tscn
+C = '.local/shots/choices6/'
+put('missing', C + 'body_wings.jpg', 1920, (0, 0, .92, .92))
+put('table', C + 'table_strong.jpg', 1600)
+put('canes', C + 'site_berries_near.jpg', 1280, (0, 0, 1, .93))
+put('stones', C + 'site_shelter.jpg', 1280, (.1, .05, .9, .85))
+put('warm', C + 'site_warm_near.jpg', 1280, (.05, .05, .95, .95))
+put('odd', C + 'odd_2_on.jpg', 1600)
+put('eggs', C + 'table_strong.jpg', 1280, (.785, .77, 1, .985))
+put('push', C + 'across_mouth_1.jpg', 1280, (.05, 0, .95, .92))
+put('fall', C + 'body_wings.jpg', 1280, (.3, .16, .7, .86))
+put('egg', C + 'goal_wings.jpg', 1280, (.05, 0, .95, .9))
+put('empty', C + 'last.jpg', 1280, (.05, 0, .95, .9))
 # frames of filmed journeys: tests/look_journey.tscn -- islands=3 live, from=3 islands=2 live, from=4 live cross
-for n, f in {'missing': 'X/0080', 'fall': 'X/0067', 'egg': 'A/0008', 'over': 'A/0011', 'feed': 'A/0022', 'hedge': 'A/0049', 'teeth': 'A/0054', 'pack': 'A/0113', 'home': 'B/0107',
-             'larder': 'A/0118', 'beach': 'A/0085', 'totem': 'A/0133', 'swim': 'A/0129', 'bird': 'B/0018', 'tail': 'B/0074', 'snow': 'B/0099', 'dusk': 'B/0107', 'empty': 'B/0081'}.items():
-    put(n, J + f'film{f}.jpg', 1920 if n == 'missing' else 1280, (.07, 0, .93, .86) if n in ('teeth', 'tail') else None)      # without an old sentence at the bottom
+for n, f in {'over': 'A/0011', 'feed': 'A/0022', 'hedge': 'A/0049', 'teeth': 'A/0054', 'pack': 'A/0113', 'home': 'B/0107',
+             'larder': 'A/0118', 'beach': 'A/0085', 'totem': 'A/0133', 'swim': 'A/0129', 'bird': 'B/0018', 'tail': 'B/0074', 'snow': 'B/0099', 'dusk': 'B/0107'}.items():
+    put(n, J + f'film{f}.jpg', 1280, (.07, 0, .93, .86) if n in ('teeth', 'tail') else None)      # without an old sentence at the bottom
 put('cross', J + 'film/0223.jpg', 1280, (.05, 0, .95, .9))
 put('nest', J + 'ending_nest.jpg', 1280)
 put('card', J + 'ending_card.jpg', 1920)
-put('globe1', J + 'filmA/0005.jpg', 900, (.2, 0, .8, 1))
-put('globe5', J + 'filmB/0079.jpg', 900, (.2, 0, .8, 1))
-put('table', L + 'table_wings.jpg', 1600)
+put('globe1', C + 'planet_0.jpg', 900, (.2, 0, .8, 1))
+put('globe5', C + 'planet_4.jpg', 900, (.2, 0, .8, 1))
 put('coast', L + 'coast.jpg', 1920)
 put('fur', L + 'fur.jpg', 1000)
 put('night', L + 'night.jpg', 1000)

@@ -25,7 +25,9 @@ The rule for the whole project: **the rules know nothing about pictures.** `Wild
 | File | Role |
 | --- | --- |
 | `src/wild/wild_game.gd` | `WildGame`: from the opening card to the ending. Which island, when the table opens, who takes over, what is saved. |
-| `src/wild/task_card.gd` | `TaskCard`: the card at the top with a task, the picture of the keys and the arrow in the world. |
+| `src/wild/task_card.gd` | `TaskCard`: the card at the top with the picture of the keys and the arrow in the world. The sentence comes after `PATIENCE` seconds. |
+| `src/wild/signs.gd` | `Signs`: the small pictures that stand where sentences would stand, such as berries, hearts, eggs and what a nest place is good for. |
+| `src/wild/changed.gd` | `Changed`: the three living animals to choose a mutation from. |
 | `src/wild/lesson.gd` | `Lesson`, a `TaskCard`: the tutorial island, twelve tasks one after another, fifteen smaller ones for new players, and what is made easy for it. |
 | `src/wild/guide.gd` | `Guide`, a `TaskCard`: the next step on every island for new players. `pick()` reads the rules and decides which one. |
 | `src/wild/wild_input.gd` | `WildInput`: keyboard, mouse and gamepad become one `Wish`. |
@@ -159,8 +161,9 @@ godot --headless --path . --script res://tests/NAME.gd
 | Test | What it checks |
 | --- | --- |
 | `wild_core` | The rules: every barrier stops who lacks the part and lets pass who has it, food, hearts, saving, speed of a tick |
+| `ways_test` | The second answer to every barrier: it gets you across, and without it you stay behind |
 | `lesson_test` | The tutorial: order of the tasks, and that every one can be done |
-| `guide_test` | The help for new players: somebody who does only what the card says wins journeys of three islands |
+| `guide_test` | The help for new players: somebody who does only what the card says wins journeys of three islands, with the first answers, the second ones and random ones |
 | `ink_test` | Contrast and size of all text, and that no script writes text past `Ink` |
 | `wild_input_test` | Keyboard, mouse and gamepad, and the sentences |
 | `shaper_test`, `lap_test` | The studio table, and the lap an animal trots on it |
@@ -186,6 +189,7 @@ The `look_*.tscn` scenes start the real game, play a scene and save pictures. Th
 python tools/gpu_run.py --timeout 300 -- res://tests/look_journey.tscn -- ending
 python tools/gpu_run.py --timeout 300 -- res://tests/look_lesson.tscn
 python tools/gpu_run.py --timeout 580 -- res://tests/look_newcomer.tscn -- journey
+python tools/gpu_run.py --timeout 400 -- res://tests/look_choices.tscn -- sites body table odd across
 python tools/gpu_run.py --timeout 100 -- res://tests/look_opening.tscn
 python tools/gpu_run.py --timeout 300 -- res://tests/look_places.tscn -- title table hud
 ```

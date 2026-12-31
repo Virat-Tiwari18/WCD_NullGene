@@ -1,7 +1,7 @@
 extends Node
 ## Everything there is to choose, on the real game: the three nest places, both dashed parts on the body, the thought bubble, the table with two
 ## answers and two nests of eggs, and the three living mutations. Pictures in .local/shots/choices/, never the player's files.
-##   python tools/gpu_run.py --timeout 400 -- res://tests/look_choices.tscn [-- sites body table odd] [fresh]
+##   python tools/gpu_run.py --timeout 400 -- res://tests/look_choices.tscn [-- sites body table odd across last planet] [fresh]
 
 const OUT := "res://.local/shots/choices6/"
 var g: WildGame
@@ -21,7 +21,7 @@ func _ready() -> void:
 	g.settings.fresh = want.has("fresh")
 	g.settings.asked = true
 	g._settings()
-	for p: String in ["sites", "body", "table", "odd", "across"]:
+	for p: String in ["sites", "body", "table", "odd", "across", "last", "planet"]:
 		if want.is_empty() or p in want or (want.size() == 1 and want[0] == "fresh"):
 			print("== ", p)
 			await call("_" + p)
@@ -196,3 +196,27 @@ func _across() -> void:
 				if bar == Kin.EYES and t == 0 and i == 1: g.sim.echo = 5.0
 				await get_tree().process_frame
 			await _shot("across_%s_%d" % [Kin.FAMILIES[bar], i])
+
+
+## The last nest, which is empty.
+func _last() -> void:
+	await _island("look", 4)
+	var isl := g.sim.isl
+	await _go(isl.goal - Vector2(4.4, 0.6), isl.goal)
+	await _shot("last")
+
+
+## The first and the last island of the first journey on the planet, with their cards.
+func _planet() -> void:
+	for i: int in [0, 4]:
+		g.call("_leave")
+		g.plan = RunPlan.make(RunPlan.FIRST, [])
+		g.line.assign([g.plan.you])
+		g.travel(i, 0.0)
+		await _until(func() -> bool:
+			var odd: Variant = g.get("_odd")
+			if odd != null: odd.picked.emit(-1)
+			return g.get("_card") != null)
+		await _wait(3.4)
+		await _shot("planet_%d" % i)
+		await _until(func() -> bool: return g.state == WildGame.S.PLAY)
