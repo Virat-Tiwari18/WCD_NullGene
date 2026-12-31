@@ -839,7 +839,7 @@ func _hand(b: Beast) -> void:
 			if b.kin.step(Kin.ARMS) >= 2:
 				b.stone = _wall_near(1.15)
 				events.append([Ev.GRAB, b.id, 2])
-			else: _fail(b, "They will not budge.")
+			else: _fail(b)
 		"grab":
 			if not b.kin.can_tool():
 				events.append([Ev.BLOCKED, "tool"])
@@ -1163,9 +1163,8 @@ func _wall(b: Beast, g: Vector2) -> bool:
 	return isl.barrier == Kin.LEGS and b.out <= 0.3 and g.length() > b.kin.climb and isl.band(b.pos.x, b.pos.y) > 0.2
 
 
-const KEPT := {Kin.EYES: ["There was a hole.", "fell"], Kin.MOUTH: ["Thorns, all of it.", ""], Kin.LEGS: ["Too steep.", ""], Kin.ARMS: ["They will not budge.", ""], Kin.TAIL: ["It is glazed.", ""],
-	Kin.SHELL: ["It does not like being looked at.", "stare"], Kin.FINS: ["It is deeper than it looks.", "sunk"], Kin.WINGS: ["Further than it looks.", "fell"],
-	Kin.SPIKES: ["The wind has other plans.", ""], Kin.FEELERS: ["The ground bit it.", "snapper"]}
+## what kills whoever is kept out by a barrier, "" for nothing in particular
+const KEPT := {Kin.EYES: "fell", Kin.MOUTH: "", Kin.LEGS: "", Kin.ARMS: "", Kin.TAIL: "", Kin.SHELL: "stare", Kin.FINS: "sunk", Kin.WINGS: "fell", Kin.SPIKES: "", Kin.FEELERS: "snapper"}
 
 ## Whichever way somebody tries it, by running, by jumping or along the beach: without what the barrier asks for nobody gets much past its middle.
 func _kept_out(b: Beast) -> void:
@@ -1183,7 +1182,7 @@ func _kept_out(b: Beast) -> void:
 		b.pos.x = isl.band_x(b.pos.y) + edge
 		b.vel.x = minf(b.vel.x, 0.0)
 		return
-	var how: Array = KEPT[isl.barrier]
+	var how: String = KEPT[isl.barrier]
 	if isl.barrier == Kin.EYES:
 		events.append([Ev.FELL, b.id, b.pos])
 		b.pos = Vector2(isl.band_x(b.pos.y) - 4.8, b.pos.y)
@@ -1193,10 +1192,10 @@ func _kept_out(b: Beast) -> void:
 	else: _throw_back(b, Vector2(-4.4, 0.0), 2.4)
 	b.hurt = 1.0
 	b.hp -= 0.22 if gentle else 0.32
-	_fail(b, how[0])
+	_fail(b)
 	if b.hp <= 0.0:
-		if how[1] == "": b.hp = 0.08
-		else: _die(b, how[1])
+		if how == "": b.hp = 0.08
+		else: _die(b, how)
 
 
 func _throw_back(q: Beast, v: Vector2, high: float) -> void:
@@ -1323,15 +1322,15 @@ func _bite_wall(b: Beast) -> bool:
 	else:
 		_harm(b, 0.06, null, "thorns")
 		_throw_back(b, (b.pos - wall_at[k]).normalized() * 1.6, 0.9)
-		_fail(b, "Thorns.")
+		_fail(b)
 	return true
 
 
 ## You tried, and something is missing.
-func _fail(b: Beast, line: String) -> void:
+func _fail(b: Beast) -> void:
 	if isl.barrier < 0 or crossed: return
 	fails += 1
-	events.append([Ev.FAILED, b.pos, line])
+	events.append([Ev.FAILED, b.pos])
 	if missing != isl.barrier and b.kin.passes(isl.barrier) == 0:
 		missing = isl.barrier
 		events.append([Ev.MISSING, isl.barrier])
@@ -1984,7 +1983,7 @@ func _body(b: Beast) -> void:
 		b.vel += isl.wind_dir * w * 7.5 * DT
 		if w > 0.75 and b.do != Do.TUMBLE and b.do != Do.HELD:
 			_throw_back(b, isl.wind_dir * (2.6 + w), 1.5)
-			if b == leader and in_band(b.pos) and isl.barrier == Kin.SPIKES: _fail(b, "The wind has other plans.")
+			if b == leader and in_band(b.pos) and isl.barrier == Kin.SPIKES: _fail(b)
 	# slopes
 	var g := Vector2(isl.gx[n], isl.gz[n]) if b.out <= 0.3 else Vector2.ZERO
 	if b.up and _wall(b, g): b.vel -= g.normalized() * maxf(b.vel.dot(g.normalized()), 0.0)      # nor does anybody get up it in small jumps
@@ -2005,7 +2004,7 @@ func _body(b: Beast) -> void:
 				if b.burn > 0.7:
 					b.burn = 0.0
 					_throw_back(b, -gn * 1.8, 0.8)
-					_fail(b, "Too steep.")
+					_fail(b)
 		elif up > 0.9 and b.kin.step(Kin.LEGS) < 2 and b.role == Role.PACK: b.vel *= 1.0 - 9.0 * DT          # hand over hand
 		elif up > 0.3: b.vel *= 1.0 - minf((up - 0.3) * 1.1, 1.8) * DT * 2.0
 		if isl.barrier == Kin.TAIL and in_band(b.pos) and not _steady(b.kin):
@@ -2014,7 +2013,7 @@ func _body(b: Beast) -> void:
 				b.burn += DT
 				if b.burn > 1.0:
 					b.burn = -2.0
-					_fail(b, "It is glazed.")
+					_fail(b)
 	# water
 	var deep := isl.bog[n] if b.out <= -0.1 or isl.coast[n] >= 1.2 else 0.0
 	if deep > 0.12 and not b.up:
@@ -2028,7 +2027,7 @@ func _body(b: Beast) -> void:
 			if isl.barrier == Kin.FINS and b.role == Role.PACK and in_band(b.pos) and not Odd.has(b.kin.odd, Odd.HOLLOW): rate = 0.85 if f == 0 else 0.65
 			b.sink += DT * rate
 			b.vel *= 1.0 - b.sink * DT * 3.0
-			if b.sink >= 0.55 and b == leader and isl.barrier == Kin.FINS and missing != Kin.FINS: _fail(b, "It is deeper than it looks.")
+			if b.sink >= 0.55 and b == leader and isl.barrier == Kin.FINS and missing != Kin.FINS: _fail(b)
 			if b.sink >= 1.0:
 				events.append([Ev.SPLASH, b.pos])
 				if b == leader and pack().size() > 0 and isl.barrier == Kin.FINS:
@@ -2085,7 +2084,7 @@ func _body(b: Beast) -> void:
 		events.append([Ev.FELL, b.id, b.pos])
 		if b == leader:
 			b.hp -= 0.3
-			_fail(b, "Further than it looks.")
+			_fail(b)
 			b.pos = Vector2(isl.band_x(b.pos.y) - 2.6, b.pos.y)
 			b.vel = Vector2.ZERO
 			crossed = false
@@ -2159,7 +2158,7 @@ func _walls(b: Beast, to: Vector2) -> Vector2:
 						events.append([Ev.GAP, wall_at[i], i])
 					elif b.burn > 0.8:
 						b.burn = 0.0
-						if missing < 0: _fail(b, "Thorns, all of it." if isl.barrier == Kin.MOUTH else "They will not budge.")
+						if missing < 0: _fail(b)
 	var n := isl.node_at(to.x, to.y)
 	if isl.sea and isl.coast[n] < 2.0:
 		# the rocks in the water are as solid as boulders
@@ -2217,7 +2216,7 @@ func _hazards(b: Beast, _n: int) -> void:
 				events.append([Ev.FELL, b.id, isl.pits[i]])
 				if b == leader:
 					b.hp -= 0.34
-					_fail(b, "There was a hole.")
+					_fail(b)
 					b.pos = Vector2(isl.band_x(b.pos.y) - 4.8, b.pos.y)
 					b.vel = Vector2.ZERO
 					if b.hp <= 0.0: _die(b, "fell")
@@ -2229,7 +2228,7 @@ func _hazards(b: Beast, _n: int) -> void:
 			b.cool = 1.2
 			_throw_back(b, (Vector2(-1, 0) + (b.pos - isl.pits[i]).normalized()).normalized() * 2.6, 2.2)
 			_harm(b, 0.55, null, "snapper")
-			if b == leader: _fail(b, "The ground bit it.")
+			if b == leader: _fail(b)
 			return
 
 
@@ -2448,9 +2447,9 @@ func _stare() -> void:
 			b.hurt = maxf(b.hurt, 0.5)
 			b.fear = 1.0
 			if b == leader and fmod(time, 0.5) < DT: events.append([Ev.BURN, b.id])
-			if b.role == Role.PACK and missing != Kin.SHELL and b.kin.passes(Kin.SHELL) == 0 and b.hp < 0.55 * b.full: _fail(b, "It does not like being looked at.")
+			if b.role == Role.PACK and missing != Kin.SHELL and b.kin.passes(Kin.SHELL) == 0 and b.hp < 0.55 * b.full: _fail(b)
 			if b.hp <= 0.0:
-				if leader and leader.kin.passes(Kin.SHELL) == 0: _fail(b, "It does not like being looked at.")
+				if leader and leader.kin.passes(Kin.SHELL) == 0: _fail(b)
 				_die(b, "stare")
 
 

@@ -18,6 +18,8 @@ const THANKS := [
 	"Made with Godot and Blender",
 	"AI models: Qwen-Image 2.1 for textures, Stable Audio 3 Small for sound, ACE-Step 1.5 for music",
 	"Code written with AI",
+	"Fonts: Bagel Fat One, DM Mono (SIL Open Font License)",
+	"Godot Engine (MIT License)",
 	"Inspired by Spore",
 ]
 

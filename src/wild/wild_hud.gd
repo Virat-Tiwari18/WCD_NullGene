@@ -21,8 +21,7 @@ const NORMAL := 1
 const IDLE := 0
 
 ## What the world shows by itself, or a picture says: no sentence for it.
-const SILENT := ["leader:grew", "nest", "eggs", "born", "grew", "gap", "find", "first_berry", "first_nut", "first_meat", "first_mussel", "first_heart", "first_hunter", "first_swim", "first_home", "first_snap", "first_jump",
-	"first_wade", "old", "at_nest", "day", "rain"]
+const SILENT := ["at_nest"]
 ## The key that takes you across once you have the part, [by barrier] for the part of that name and for the other one. "" is just walking.
 const ACROSS := {"keys": [["", "[Click]", "", "[E]", "", "", "", "[Space]", "", ""], ["[Q]", "", "", "[Click]", "", "[F]", "", "[Space]", "[C]", "[F]"]],
 	"pad": [["", "[X]", "", "[B]", "", "", "", "[A]", "", ""], ["[LB]", "", "", "[X]", "", "[Y]", "", "[A]", "[RB]", "[Y]"]]}
@@ -234,8 +233,6 @@ func take(events: Array) -> void:
 				# everybody started again: that is the one thing to say, and whatever was waiting is old news
 				if str(e[2]) == "again": tell(words.line("leader:paid" if sim.paid > 0.0 else "leader:again", {"n": WildWords.number(int(sim.paid))}), 4.5)
 				elif str(e[2]) != "died" or not sim.pack().is_empty(): _say_key("leader:" + str(e[2]), IMPORTANT)
-			WildSim.Ev.GREW:
-				_say_key("grew", NORMAL, {}, 30.0)
 			WildSim.Ev.MISSING:
 				think(_lacks(), 7.0)
 			WildSim.Ev.FAILED:
@@ -249,14 +246,9 @@ func take(events: Array) -> void:
 					_taught["eat"] = true
 					_eaten += 1
 					_fed = 1.0
-					var kind: int = e[3]
-					_first(["first_berry", "first_berry", "first_nut", "first_meat", "first_mussel"][clampi(kind, 0, 4)])
 			WildSim.Ev.HEART:
 				var b := sim.get_beast(e[1])
 				if b: _rising.append({"at": _place(b) + Vector3.UP * 0.35, "t": 0.0})
-				_first("first_heart")
-			WildSim.Ev.JUMP:
-				if sim.leader and int(e[1]) == sim.leader.id: _first("first_jump")
 			WildSim.Ev.CALL:
 				if sim.leader and int(e[1]) == sim.leader.id: _taught["call"] = true
 			WildSim.Ev.GASP:
@@ -265,37 +257,24 @@ func take(events: Array) -> void:
 				_say_key("tired", NORMAL, {}, 12.0)
 			WildSim.Ev.NEST:
 				_taught["nest"] = true
-				_say_key("nest")
 			WildSim.Ev.EGGS:
 				_taught["breed"] = true
-				_say_key("eggs")
-			WildSim.Ev.BORN:
-				_say_key("born", NORMAL, {}, 20.0)
-			WildSim.Ev.GAP:
-				_say_key("gap", NORMAL, {}, 30.0)
-			WildSim.Ev.FIND:
-				_say_key("find")
 			WildSim.Ev.BLOCKED:
 				var why: String = e[1]
 				if why == "hearts": short_of(sim.price_brood() if sim.near_nest() >= 0 else sim.price_nest())
 				elif why in ["high", "nut", "shell"]:
 					var part: Array[int] = [Kin.ARMS if why == "high" else Kin.MOUTH]
 					if part[0] != sim.kins[sim.kins.size() - 1].null_gene: think(part, 3.0)
+				elif why == "tool" and sim.leader and sim.leader.kin.step(Kin.ARMS) >= 1: _say_key("blocked:tool_later", IMPORTANT, {}, 4.0)     # it has arms: its young will know
 				else: _say_key("blocked:" + why, IMPORTANT, {}, 4.0)
 			WildSim.Ev.NIGHT:
-				if sim.time > 2.0: _say_key("night" if e[1] else "day")
+				if sim.time > 2.0 and e[1]: _say_key("night")
 			WildSim.Ev.WARN:
 				_warned(e)
 			WildSim.Ev.BIRD:
 				_say_key("bird_dive", NORMAL, {}, 30.0)
 			WildSim.Ev.TOOK:
 				if not e[2]: _say_key("bird_kept")
-			WildSim.Ev.SNAP:
-				_first("first_snap", NORMAL)
-			WildSim.Ev.WADE:
-				_first("first_wade")
-			WildSim.Ev.SWIM:
-				_first("first_swim", NORMAL)
 			WildSim.Ev.DEEP:
 				_say_key("deep", NORMAL, {}, 25.0)
 			WildSim.Ev.ASHORE:
@@ -308,12 +287,8 @@ func take(events: Array) -> void:
 			WildSim.Ev.GROWL:
 				_say_key("growl", IMPORTANT, {}, 14.0)
 				_danger("guard", int(e[1]))
-			WildSim.Ev.RAIN:
-				if e[1]: _say_key("rain", IDLE, {}, 90.0)
 			WildSim.Ev.GONE:
 				_say_key("gone:hunter" if int(e[1]) == WildSim.Role.HUNTER else "gone:grazer", BIG)
-			WildSim.Ev.OLD:
-				_say_key("old", IMPORTANT, {}, 20.0)
 			WildSim.Ev.WIN:
 				if bool(sim.plan.get("last", false)): _say_key("win_last", BIG)
 				else:
@@ -328,7 +303,6 @@ func _warned(e: Array) -> void:
 		var h := sim.get_beast(id)
 		var prey := sim.get_beast(h.prey) if h else null
 		if prey == null or prey.role != WildSim.Role.PACK: return
-		_first("first_hunter", NORMAL)
 	elif kind == "bird":
 		_say_key("bird", NORMAL, {}, 40.0)
 	elif kind == "gust":
@@ -374,9 +348,6 @@ func step(dt: float) -> void:
 	if alive: _specials = sim.powers(l.kin)
 	else: _specials.clear()
 
-	if alive and not _once.has("first_home"):
-		for h in sim.homes:
-			if int(h.id) >= 0 and l.pos.distance_to(h.p) < float(h.r) + 2.2: _first("first_home", NORMAL)
 	if not _seasoned and sim.time > 6.0:
 		_seasoned = true
 		_say_key("season:%d" % sim.season(), IDLE)
@@ -690,7 +661,7 @@ func _paint_bubbles(k: float) -> void:
 			p.y = maxf(p.y, (roof + 80.0) * k)
 			var hop := 0.0 if less_motion else absf(sin(_clock * 4.5)) * 8.0 * k
 			var mid := Signs.bubble(_page, p - Vector2(0.0, hop), 92.0 * k, 60.0 * k, k, 1.0, false)
-			Ink.keyed(_page, _font_line, "[Tab]" if input == null or input.device == "keys" else "[Back]", mid + Vector2(0.0, 9.0 * k), roundi(26 * k), INK, 1.0, 0.5, false)
+			Ink.keyed(_page, _font_line, "[Tab]" if input == null or input.device == "keys" else "[View]", mid + Vector2(0.0, 9.0 * k), roundi(26 * k), INK, 1.0, 0.5, false)
 
 
 ## At the far nest, and not enough of them there.

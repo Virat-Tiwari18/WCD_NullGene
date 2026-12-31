@@ -237,18 +237,33 @@ func _words() -> void:
 	for key: String in WildWords.LINES:
 		var was := ""
 		for i in 60:
-			var s := words.line(key, {"need": "three", "have": "one", "x": "teeth", "X": "Teeth", "name": "Zewump"})
+			var s := words.line(key, {"need": "three", "have": "one", "x": "teeth", "X": "Teeth", "name": "Zewump", "n": "three"})
 			if (s == was and (WildWords.LINES[key] as Array).size() > 1) or s == "" or "{" in s: twice += 1
 			was = s
 	_check(twice == 0, "never the same line twice running, no hole left unfilled")
+	_no_dead(all)
 	var missing := []
 	for g in Kin.GATES:
-		for k: String in ["missing:", "failed:"]:
-			if words.line(k + Kin.FAMILIES[g]) == "": missing.append(k + Kin.FAMILIES[g])
+		if words.line("ahead:" + Kin.FAMILIES[g]) == "": missing.append("ahead " + Kin.FAMILIES[g])
 	for f in Kin.COUNT:
 		if words.answer(f, true) == "" or words.answer(f, false) == "": missing.append("answer %d" % f)
 	_check(missing.is_empty() and WildWords.GROWN.size() == Kin.COUNT, "every barrier and every family has its words %s" % str(missing))
 	_check(WildWords.prompt("nest", "keys", 3) == "E  build a nest, 3 hearts" and WildWords.prompt("breed", "pad", 4) == "B  lay eggs, 4 hearts" and WildWords.prompt("", "keys") == "", "prompts name the key of the device")
+
+
+## No sentence that nothing says: every key stands in the code, apart from the ones put together from a family.
+func _no_dead(all: Array) -> void:
+	var code := ""
+	for f in DirAccess.get_files_at("res://src/wild"):
+		if f.ends_with(".gd") and f != "wild_words.gd": code += FileAccess.get_file_as_string("res://src/wild/" + f)
+	var dead: Array = WildWords.LINES.keys().filter(func(key: String) -> bool:
+		if key.get_slice(":", 0) in ["season", "ahead", "died", "blocked", "leader", "gone"] and ":" in key: return false
+		return not ("\"%s\"" % key) in code)
+	_check(dead.is_empty(), "every sentence is said somewhere %s" % str(dead))
+	for table: Dictionary in [Lesson.SAYS, Lesson.SAYS_FRESH]:
+		for w: Array in table.values(): all.append_array(w.slice(0, 3))
+	var odd := all.filter(func(s: String) -> bool: return "\u2014" in s or "[Back]" in s or "egg marker" in s)
+	_check(odd.is_empty(), "no long dash, no [Back], no egg marker %s" % str(odd))
 
 
 func _camera_and_hud() -> void:
@@ -328,7 +343,7 @@ func _camera_and_hud() -> void:
 	_check(sim.power == n + 1, "the next special reaches the rules")
 	var id := sim.leader.id
 	var ev := WildSim.Ev
-	hud.take([[ev.ATE, id, Vector2.ZERO, 0], [ev.HEART, id], [ev.JUMP, id], [ev.CALL, id], [ev.MISSING, Kin.WINGS], [ev.FAILED, Vector2.ZERO, "x"], [ev.DIED, id, "bite"], [ev.LEADER, id, "died"], [ev.NEST, Vector2.ZERO], [ev.EGGS, Vector2.ZERO, 3], [ev.BORN, id], [ev.GREW, id], [ev.BLOCKED, "hearts"], [ev.BLOCKED, "nut"], [ev.NIGHT, true], [ev.WARN, "gust", 2.0, -1], [ev.WARN, "bird", 2.0, -1], [ev.GONE, 1], [ev.OLD, id], [ev.TOOK, id, false], [ev.WIN, Vector2.ZERO], [ev.OVER]])
+	hud.take([[ev.ATE, id, Vector2.ZERO, 0], [ev.HEART, id], [ev.JUMP, id], [ev.CALL, id], [ev.MISSING, Kin.WINGS], [ev.FAILED, Vector2.ZERO], [ev.DIED, id, "bite"], [ev.LEADER, id, "died"], [ev.NEST, Vector2.ZERO], [ev.EGGS, Vector2.ZERO, 3], [ev.BORN, id], [ev.GREW, id], [ev.BLOCKED, "hearts"], [ev.BLOCKED, "nut"], [ev.NIGHT, true], [ev.WARN, "gust", 2.0, -1], [ev.WARN, "bird", 2.0, -1], [ev.GONE, 1], [ev.OLD, id], [ev.TOOK, id, false], [ev.WIN, Vector2.ZERO], [ev.OVER]])
 	for i in 200: hud.step(0.05)
 	hud.short_of(sim.price_nest())
 	hud.answered(Kin.EYES, true)

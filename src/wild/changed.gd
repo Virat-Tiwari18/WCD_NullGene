@@ -10,11 +10,13 @@ const WILD: Array[int] = [Odd.BURST, Odd.STICKY, Odd.QUICK, Odd.HOLLOW, Odd.LOUD
 const SAYS := {Odd.BURST: "Bursts when it dies. The bird stays away for a while.", Odd.STICKY: "Holds on better in the wind.", Odd.QUICK: "Much faster, but hungry sooner.",
 	Odd.HOLLOW: "Barely sinks in water. The wind pushes it further.", Odd.LOUD: "The pack hears it from much further away.", Odd.DULL: "The stare burns it half as much.", Odd.FAT: "Lasts longer without food, but is slower."}
 const ASK := "Your species has mutated. Click the one that lives on."
+const ASK_PAD := "Your species has mutated. Choose the one that lives on with A."
 const FAR := 3.3                        # metres from the camera
 const APART := 0.96
 const PATIENCE := 7.0
 
 var less_motion := false
+var pad := false                      # the hands are on a gamepad: set by the owner, then by whatever is used
 var ids: Array[int] = []
 var chosen := -1
 var _on := -1
@@ -65,7 +67,7 @@ func setup(cam: Camera3D, kin: Kin, p_ids: Array) -> void:
 		_keys.append(_label(ui, str(k + 1), 22, Vector2(at, 0.815)))
 		_names.append(_label(ui, str(Odd.ALL[a.id].name), 40, Vector2(at, 0.855), Ink.NAME))
 	_line = _label(ui, "", 24, Vector2(0.5, 0.94))
-	_ask = _label(ui, ASK, 28, Vector2(0.5, 0.07))
+	_ask = _label(ui, ASK_PAD if pad else ASK, 28, Vector2(0.5, 0.07))
 	_line.modulate.a = 0.0
 	_ask.modulate.a = 0.0
 
@@ -336,6 +338,9 @@ func _over(at: Vector2) -> int:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if ids.is_empty(): return
+	if event is InputEventJoypadButton or event is InputEventKey or event is InputEventMouseButton:
+		pad = event is InputEventJoypadButton
+		if _ask: _ask.text = ASK_PAD if pad else ASK
 	if event is InputEventMouseMotion: _to(_over(event.position))
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT: choose(_over(event.position))
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode >= KEY_1 and event.keycode < KEY_1 + ids.size(): choose(event.keycode - KEY_1)

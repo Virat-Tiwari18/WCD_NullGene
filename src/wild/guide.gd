@@ -239,7 +239,7 @@ func _words(key: String) -> Array:
 			return ["Collect %s hearts" % WildWords.number(n), "Your pack makes them when it has eaten.\nEat berries with [E].", "Your pack makes them when it has eaten.\nEat berries with [B].", _reach(["W", "E"]), hearts]
 		"lay": return ["Go to the nest", "Your young need %s.\nWalk to the arrow and press [E]." % _parts(), "Your young need %s.\nWalk to the arrow and press [B]." % _parts(), _reach(["W", "E"]), ["nest", "eggs"]]
 		"grow": return ["Wait for the young ones", "They have to grow up first.\nEat berries while you wait.", "They have to grow up first.\nEat berries while you wait.", _reach(["W", "E"]), ["berries", "young"]]
-		"young": return ["Become the young one", "It can get across. Press [Tab],\nat the left edge of the keyboard.", "It can get across. Press [Back].", ["Tab"], ["young"]]
+		"young": return ["Become the young one", "It can get across. Press [Tab],\nat the left edge of the keyboard.", "It can get across. Press [View],\nthe small button left of the middle.", ["Tab"], ["young"]]
 		"cross":
 			var c: Array = CROSS_OTHER[sim.isl.barrier] if sim.leader and sim.leader.kin.passes(sim.isl.barrier) == 2 else CROSS[sim.isl.barrier]
 			return ["Go to the egg", c[0], c[1] if c[1] != "" else c[0], c[2], ["far"]]

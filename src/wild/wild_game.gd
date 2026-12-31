@@ -554,6 +554,7 @@ func _change(e: int) -> void:
 	c.look_at(globe.global_position - c.global_basis.y * 1.05)     # the planet goes up, there is room in front of it
 	_odd = Changed.new()
 	_odd.less_motion = settings.less_motion
+	_odd.pad = input.device == "pad"
 	add_child(_odd)
 	_odd.setup(c, k, Odd.offer(plan.seed_text + str(at), k.odd, plan.islands[at], Changed.WILD))
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -763,8 +764,9 @@ func lay(k: Kin, how: Array = WildSim.STRONG) -> void:
 	var hunts := h >= 0 and (g < 0 or k.generation % 2 == 0)
 	if h >= 0 or g >= 0: _show_rival(WildSim.Role.HUNTER if hunts else WildSim.Role.GRAZER, h if hunts else g, hunts)
 	for w: int in Kin.WITS if not (fresh() or practising()) else {}:
-		if w == k.generation and w > _said_wits:
-			hud.say(Kin.WITS[w], 4.0)
+		# the roar needs a mouth and heat sight needs eyes: without them there is nothing to press
+		if w == k.generation and w > _said_wits and (w != Kin.SHOUT or k.can_roar()) and (w != Kin.WARMTH or k.can_heat()):
+			hud.say(Kin.WITS[w].format({"special": "Y" if input.device == "pad" else "F"}), 4.0)
 			_said_wits = w
 
 

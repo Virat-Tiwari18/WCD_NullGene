@@ -1586,6 +1586,12 @@ func _lines() -> void:
 	if not in_hand.is_empty() or first and eggs >= 0:
 		line = ""
 		sub_line = ""
+	# the one pattern that does something
+	if over_paint.get("row", -1) == 2 and int(over_paint.i) == Looks.PATTERNS:
+		line = "Fur. Keeps the hunger down in the first frost."
+		sub_line = ""
+	# a bare body, and nothing else to say
+	if first and line == "" and kin.design.parts.is_empty() and in_hand.is_empty() and over_eggs < 0: line = "Make your animal. Every part costs clay."
 	if _said_t > 0.0: line = _said
 
 

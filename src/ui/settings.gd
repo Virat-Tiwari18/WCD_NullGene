@@ -32,7 +32,7 @@ const HELP := [
 	["C or Ctrl", "Crouch"],
 	["Tab", "Switch to the young one that has grown up"],
 	["Scroll", "Zoom"],
-	["At the studio table", ""],
+	["While you shape the body", ""],
 	["Drag a picture", "Put that part on the body"],
 	["Click a picture", "Grow a part you already have"],
 	["Drag a part", "Move it. Away from the body takes it off"],
@@ -41,7 +41,8 @@ const HELP := [
 	["Scroll on a part", "Length. With Shift thickness, with Ctrl bend"],
 	["M, V, X", "Mirror, change shape, remove"],
 	["Z", "Undo"],
-	["Enter", "Lay eggs"],
+	["Enter", "Done"],
+	["1 and 2", "Choose the eggs"],
 	["Anywhere", ""],
 	["Esc", "Pause and settings"],
 	["F11", "Fullscreen"],
@@ -49,6 +50,9 @@ const HELP := [
 const PICTURES: Array[int] = [-1, 2, 1, 0]          # by itself, full, plain, light: the order Left and Right go through
 const PICTURE_SAYS := {-1: "auto", 2: "high", 1: "medium", 0: "low"}
 const DIM := Ink.SOFT
+## one line under the column for the rows whose name does not say what they change
+const ABOUT := {"less_motion": "Less shaking, flashing and camera flight.", "gentle": "You take less damage, stay fed longer and pay less for eggs.",
+	"fresh": "Shows every key and every next step."}
 const ROWS := ["back", "less_motion", "sound", "music", "fullscreen", "picture", "fresh", "gentle", "controls", "table", "title"]
 
 var path := "user://settings.cfg"
@@ -69,6 +73,7 @@ var show_title := true                  # the owner may hide the "Title" line on
 var _help: Control
 var _sel := 0
 var _rows: Array[Label] = []
+var _about: Label
 var _bg: ColorRect
 var _col: VBoxContainer
 var _font: Font
@@ -109,6 +114,11 @@ func _ready() -> void:
 			_refresh())
 		_col.add_child(l)
 		_rows.append(l)
+	_about = Label.new()
+	Ink.dress(_about, 22, Ink.LINE, "", DIM)
+	_about.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_about.custom_minimum_size.y = 34.0              # the column does not jump when the line comes and goes
+	_col.add_child(_about)
 	_make_help()
 	_bg.visible = false
 	_refresh()
@@ -312,6 +322,7 @@ func _refresh() -> void:
 		var on := k == _sel
 		l.text = ("> " if on else "  ") + text_of(ROWS[k]) + (" <" if on else "  ")
 		Ink.dress(l, 34, Ink.LINE, "", TEXT if on else DIM)
+	_about.text = ABOUT.get(ROWS[_sel], "")
 
 
 func _change(row: String, dir: int) -> void:
