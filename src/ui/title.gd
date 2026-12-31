@@ -151,9 +151,8 @@ func _make_main() -> Label:
 		l.offset_top = -204.0
 		l.pivot_offset = Vector2(150.0, 53.0)
 		_room(l)
-		_where = Ink.dress(Label.new(), 22)
+		_where = Ink.dress(Label.new(), 22, Ink.LINE, "", Ink.PAPER)
 		_where.text = where
-		_where.add_theme_color_override("font_color", Ink.PAPER)
 		_where.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_where.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_where.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
