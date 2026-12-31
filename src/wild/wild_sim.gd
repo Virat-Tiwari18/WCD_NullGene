@@ -1183,8 +1183,8 @@ func _special(b: Beast) -> void:
 			b.breath -= 0.3
 			events.append([Ev.LASH, b.id])
 			for q in beasts:
-				if q.role == Role.PACK or not q.alive() or q.pos.distance_to(b.pos) > 1.3: continue
-				_harm(q, 0.3, b, "lash")
+				if q.role == Role.PACK or not q.alive() or q.pos.distance_to(b.pos) > 1.8: continue
+				_harm(q, 0.4, b, "lash")
 				_throw_back(q, (q.pos - b.pos).normalized() * 3.4, 1.6)
 		"charge":
 			b.breath -= 0.4
@@ -1214,7 +1214,10 @@ func _special(b: Beast) -> void:
 			for q in beasts:
 				if q.role == Role.PACK or not q.alive(): continue
 				var to := q.pos - b.pos
-				if to.length() < 2.8 and absf(f.angle_to(to)) < 0.7: _throw_back(q, f * 4.2, 1.8)
+				if to.length() < 2.8 and absf(f.angle_to(to)) < 0.7:
+					_throw_back(q, f * 4.2, 1.8)
+					q.do = Do.HELD                       # and it lies there a moment
+					q.t = -0.8
 		"stink":
 			b.breath -= 0.3
 			clouds.append({"p": b.pos, "t": 8.0})
@@ -1416,15 +1419,15 @@ func _bite(b: Beast, q: Beast) -> void:
 	var dmg := b.kin.bite * (0.5 + 0.5 * b.age) * (1.3 * float(plan.get("fierce", 1.0)) if b.role == Role.HUNTER else 1.0)
 	if b.role == Role.PACK: dmg *= 1.35 if b.big > 1.0 else 1.0
 	var behind := Vector2(-sin(q.yaw), -cos(q.yaw)).dot(b.aim) > 0.35
-	if behind and not q.kin.has(Kin.EYES, false): dmg *= 1.7
+	if behind: dmg *= 1.35 if q.kin.has(Kin.EYES, false) else 1.7      # wide eyes see it coming, partly
 	if b.up or b.air > 0.3:
 		if b.kin.has(Kin.WINGS, true): dmg *= 2.2
 	if b.hold >= 0:
 		dmg *= 1.6
 		events.append([Ev.HIT, q.pos])
 	if b.kin.has(Kin.SPIKES, true): _throw_back(q, b.aim * 3.0, 1.2)
-	if q.kin.has(Kin.SPIKES, false): _harm(b, 0.30, q, "burrs")
-	elif q.kin.step(Kin.SPIKES) >= 2: _harm(b, 0.10, q, "spikes")
+	if q.kin.has(Kin.SPIKES, false): _harm(b, 0.6, q, "burrs")
+	elif q.kin.step(Kin.SPIKES) >= 1: _harm(b, 0.38 if q.kin.step(Kin.SPIKES) >= 2 else 0.14, q, "spikes")
 	events.append([Ev.BITE, b.id, q.id, behind])
 	if b.role == Role.PACK and q.role == Role.HUNTER: marks[Kin.SPIKES] += 1
 	if b.kin.has(Kin.ARMS, true) and q.role != Role.PACK:
@@ -1434,8 +1437,8 @@ func _bite(b: Beast, q: Beast) -> void:
 		q.poison = 5.0
 		events.append([Ev.POISON, q.id])
 	if q.kin.step(Kin.GLANDS) >= 1 and b.role == Role.HUNTER:
-		dmg *= 0.7
-		if _r.randf() < 0.6:
+		dmg *= 0.9
+		if _r.randf() < 0.25:
 			b.mind = Mind.FLEE
 			b.goal = b.pos - b.aim * 6.0
 			b.mind_t = 2.5

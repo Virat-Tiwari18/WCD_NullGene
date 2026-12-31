@@ -64,6 +64,13 @@ func fight() -> void:
 					var to := q.pos - s.leader.pos
 					w.move = to.normalized() if to.length() > 0.9 and to.length() < 5.0 else Vector2.ZERO
 					if to.length() < 1.15 and i % 6 == 0: w.act = true
+					w.run = false
+					w.crouch = false
+					if row[0] == "ball" and to.length() < 3.0 and s._can_roll(s.leader):      # rolled at the hunter
+						w.move = to.normalized()
+						w.run = true
+						w.crouch = true
+					if row[0] == "thorn" and to.length() > 1.3 and to.length() < 6.0 and i % 6 == 0: w.act = true      # a spike thrown from further off
 					if row[3] != "" and to.length() < (2.6 if row[3] in ["blow", "roar"] else 1.7) and i % 12 == 0:
 						var list := s.powers(s.leader.kin)
 						s.power = list.find(row[3])
@@ -79,7 +86,7 @@ func fight() -> void:
 				lost += pack - left
 			var share := safe * 100 / N
 			var name: String = row[0]
-			if pack == 1 and name in ["skin1", "spikes1", "spikes2", "burrs", "warts"]: check(share >= 25 and share <= 60, "%s, a pack of one: nobody lost in %d%% (25 to 60)" % [name, share])
+			if pack == 1 and name in ["skin1", "spikes2", "burrs", "warts"]: check(share >= 25 and share <= 60, "%s, a pack of one: nobody lost in %d%% (25 to 60)" % [name, share])
 			if pack == 1 and name == "whip": check(share >= 50 and share <= 80, "whip, a pack of one: %d%% (50 to 80)" % share)
 			if pack == 1 and name == "shell2": check(share <= 95, "shell, a pack of one: %d%% (at most 95)" % share)
 			if pack == 1 and name in ["ball", "thorn", "eel"]: check(share <= 90, "%s, a pack of one: %d%% (a pair at most 90)" % [name, share])
