@@ -28,6 +28,7 @@ const ACROSS := {"keys": [["", "[Click]", "", "[E]", "", "", "", "[Space]", "", 
 
 var less_motion := false
 var flash := true                             # the red at the edges when bitten
+var skip_hint := false                        # over a new island: any key hurries the flight
 var icons := ShaperIcons.new()                # the little pictures of the parts, for thoughts
 var heir: WildSim.Beast                       # a grown young one that you could become
 var sim: WildSim
@@ -584,6 +585,7 @@ func _paint() -> void:
 	_paint_sites(k)
 	_paint_bubbles(k)
 	_paint_offer(size, k)
+	if skip_hint: Ink.keyed(_page, _font_line, "[any key] to skip", Vector2(40.0 * k, size.y - 40.0 * k), roundi(20 * k), Ink.SOFT, 1.0, 0.0)
 	if _hint_a > 0.01:
 		Ink.keyed(_page, _font_line, Ink.caps(_hint_shown), Vector2(size.x * 0.5, size.y - 40.0 * k), roundi(HINT_SIZE * k), Ink.SOFT if _hint_dim else INK, _hint_a)
 	if not _now.is_empty():

@@ -211,6 +211,12 @@ func _end() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	# during the walk a key brings on the last of them
+	if _stage == 1 and _t >= 2.0 and event.is_pressed() and not event.is_echo() and (event is InputEventKey or event is InputEventMouseButton or event is InputEventJoypadButton):
+		var far := _all[_all.size() - 1].at.x - 1.0
+		if far > 0.0:
+			for b in _all: b.at.x -= far
+		return
 	if _stage != 2 or _t < 4.0 or not event.is_pressed() or event.is_echo(): return
 	if not (event is InputEventKey or event is InputEventMouseButton or event is InputEventJoypadButton): return
 	if _t < CARD: _t = CARD                                # first the name, then the way out

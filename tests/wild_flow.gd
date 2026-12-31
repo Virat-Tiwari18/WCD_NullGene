@@ -18,7 +18,7 @@ func _initialize() -> void:
 func _run() -> void:
 	await process_frame
 	var only := OS.get_cmdline_user_args()
-	for part: String in ["restart", "window"]:
+	for part: String in ["restart", "window", "skips"]:
 		if only.is_empty() or part in only: await call("_" + part)
 	print("%d fails" % _bad)
 	quit(_bad)
@@ -52,6 +52,104 @@ func _restart() -> void:
 		ok((not free) == ("three" in now or "two" in now), "and names the hearts paid (%.0f): %s" % [sim.paid, now])
 		ok(not hud._waiting.any(func(q: Dictionary) -> bool: return str(q.text).begins_with("You died")), "nothing about one of you waits behind it")
 		hud.free()
+
+
+func _key(code: Key, down: bool, echo := false) -> void:
+	var e := InputEventKey.new()
+	e.physical_keycode = code
+	e.keycode = code
+	e.pressed = down
+	e.echo = echo
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+
+
+func _tap(code: Key) -> void:
+	_key(code, true)
+	_key(code, false)
+
+
+func _game() -> WildGame:
+	if FileAccess.file_exists("user://settings_test.cfg"): DirAccess.remove_absolute("user://settings_test.cfg")
+	var g: WildGame = (load("res://scenes/wild.tscn") as PackedScene).instantiate()
+	g.autostart = false
+	root.add_child(g)
+	await process_frame
+	return g
+
+
+## Until somebody stands on island `i`. A key every quarter second when `keys`. Returns the seconds of the
+## game that went by, not counting the island being built under the closed paper.
+func _until(g: WildGame, i: int, keys: bool) -> float:
+	var t := 0.0
+	var since := 0.0
+	for n in 20000:
+		await process_frame
+		if g.state == WildGame.S.PLAY and g.at == i and g.camera: return t       # the flight over it hurries by itself and is not counted
+		var dt := root.get_process_delta_time()
+		if not (g.state == WildGame.S.TRAVEL and g.view != null): t += dt
+		since += dt
+		if keys and since > 0.1 and not g.settings.is_open:
+			since = 0.0
+			_tap(KEY_G)
+	return INF
+
+
+## Every wait between two islands can be cut short, one press never skips two, and the clock stands while the settings are open.
+func _skips() -> void:
+	var g := await _game()
+	g.begin("flowskips")
+	await _until(g, 0, true)
+	ok(g.state == WildGame.S.PLAY, "on the first island")
+	# Esc after the win: the settings, and nothing moves on
+	g.sim.over = "won"
+	for i in 6: await process_frame
+	ok(g.state == WildGame.S.WON, "the island is won")
+	_tap(KEY_ESCAPE)
+	await process_frame
+	ok(g.settings.is_open, "Esc opens the settings after a win")
+	for i in 900: await process_frame
+	ok(g.state == WildGame.S.WON and g.settings.is_open, "and the waits stand still behind them")
+	_tap(KEY_ESCAPE)
+	await process_frame
+	ok(not g.settings.is_open, "Esc closes them again")
+	await process_frame
+	var runs := g._epoch
+	var t: float = await _until(g, 1, true)
+	ok(t < 6.0, "from the win to the next island in %.1f s with a key at every wait" % t)
+	ok(g._epoch == runs + 1, "and the way there is taken once (%d)" % (g._epoch - runs))
+	var flown := 0.0
+	while g.camera.arriving() and flown < 20.0:
+		await process_frame
+		flown += root.get_process_delta_time()
+		if fmod(flown, 0.3) < 0.02: _tap(KEY_G)
+	ok(flown < 3.0 and g.knows.get("skipped", false), "a key hurries the flight (%.1f s), and having done it once the line is not needed" % flown)
+	# one press skips one wait, and a key that stays down none
+	var done := [0.0]
+	var clock := func() -> float:
+		var s := 0.0
+		for i in 2:
+			var from := s
+			var gone := [false]
+			(func() -> void:
+				await g._wait_or_key(3.0, 0.1)
+				gone[0] = true).call()
+			var sent := false
+			while not gone[0]:
+				await process_frame
+				s += root.get_process_delta_time()
+				if i == 0 and not sent and s - from > 0.3:
+					_key(KEY_G, true)
+					sent = true
+				elif i == 1: _key(KEY_G, true, true)
+			done.append(s - from)
+		return s
+	await clock.call()
+	_key(KEY_G, false)
+	ok(done[1] < 1.0, "a press ends the wait it falls into (%.1f s)" % done[1])
+	ok(done[2] > 2.8, "the key held down does not end the next one (%.1f s)" % done[2])
+	g.queue_free()
+	await process_frame
 
 
 ## The name on the title follows the window.

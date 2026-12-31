@@ -33,6 +33,8 @@ var title: Title
 var ending: WildEnding
 var _clock := 0.0
 var _epoch := 0
+var _presses := 0                       # keys and buttons pressed: a wait ends on the next one
+var _fly_t := 0.0                       # seconds of the flight over a new island so far
 var _fade: ColorRect
 var _fade_tween: Tween
 var _glimpse := false
@@ -93,8 +95,10 @@ func _ready() -> void:
 	top.add_child(_fade)
 	settings.opened.connect(func() -> void:
 		settings.on_island = state not in [S.TITLE, S.ENDING]
+		if _odd: _odd.process_mode = Node.PROCESS_MODE_DISABLED      # the choice behind the page takes no keys
 		if title: title.input_enabled = false)          # Enter is for the page, not for the title behind it
 	settings.closed.connect(func() -> void:
+		if _odd: _odd.process_mode = Node.PROCESS_MODE_INHERIT
 		_play_input(state == S.PLAY)
 		if title: title.input_enabled = true)
 	settings.changed.connect(func(k: String, v: Variant) -> void:
@@ -414,10 +418,10 @@ func _planet(e: int, i: int) -> void:
 	add_child(_card)
 	var family := plan.order[i]
 	_card.show_for(i, family, words.line("ahead:" + Kin.FAMILIES[family]), plan.length)
-	await _wait(1.7)
+	await _wait_or_key(1.7)
 	if e != _epoch: return
 	globe.grow(i, 1.4)
-	await _wait(2.7)
+	await _wait_or_key(2.7)
 	if e != _epoch: return
 	_card.leave()
 	_card = null
@@ -489,7 +493,8 @@ func _build(e: int, i: int, hearts: float, count: int) -> void:
 	if e != _epoch: return
 	if flights: _fly_in()
 	state = S.PLAY
-	_play_input(true)
+	_fly_t = 0.0
+	_play_input(not settings.is_open)
 	Sfx.level("music_table", -60.0, 2.5)
 	_fade_to(0.0)
 
@@ -633,6 +638,9 @@ func _play(dt: float) -> void:
 		camera.toward = lesson.where() if lesson and lesson.now() not in ["look", "hatch", "young"] else guide.where() if guide and guide.now != "young" else Vector2.INF
 	camera.step(dt)
 	if planet.k != studio.look.bend: studio.look.curl(planet.k)     # the sky loses its horizon with the land
+	var flying := state == S.PLAY and camera.arriving()
+	_fly_t = _fly_t + dt if flying else 0.0
+	hud.skip_hint = flying and _fly_t > 1.5 and not knows.get("skipped", false)
 	hud.take(ev)
 	hud.step(dt)
 	if lesson:
@@ -671,9 +679,16 @@ func heir() -> WildSim.Beast:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	# between the islands and after a win nothing reads the hands: Esc and Start still bring up the page
+	if state in [S.TRAVEL, S.WON] and not settings.is_open and event.is_action_pressed("wild_pause"):
+		get_viewport().set_input_as_handled()
+		settings.open()
+		return
 	if state != S.PLAY or not input.enabled: return
 	if camera and camera.arriving():
-		if event.is_pressed() and not event.is_echo() and (event is InputEventKey or event is InputEventMouseButton or event is InputEventJoypadButton): camera.hurry()
+		if event.is_pressed() and not event.is_echo() and (event is InputEventKey or event is InputEventMouseButton or event is InputEventJoypadButton):
+			camera.hurry()
+			knows["skipped"] = true                        # said once is enough
 		return
 	var pressed: bool = (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_TAB) or (event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_BACK)
 	if pressed:
@@ -806,7 +821,8 @@ func _won() -> void:
 		lesson.finish()
 		for what: String in WildHud.TEACH + ["cross"]: (knows.get_or_add("taught", {}) as Dictionary)[what] = true      # no need to hear it again
 		knows.get_or_add("once", {})
-	await _wait(4.9 if not lesson else 7.0)
+	if lesson and not save.practised: await _wait(7.0)          # the first time everybody sees it all
+	else: await _wait_or_key(4.9 if not lesson else 7.0, 1.5)   # least long enough to see what came out of the egg
 	if e != _epoch: return
 	if lesson:
 		await _fade_to(1.0)
@@ -815,7 +831,7 @@ func _won() -> void:
 	if at < plan.length - 1 and not settings.less_motion:
 		camera.let_go()
 		create_tween().tween_property(camera, "zoom", 1.0, 3.2).set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_SINE)
-		await _wait(2.9)
+		await _wait_or_key(2.9, 1.5)
 	if e != _epoch: return
 	await _fade_to(1.0)
 	if e != _epoch: return
@@ -833,7 +849,7 @@ func _after_death() -> void:
 	state = S.WON
 	hud.tell(words.line("over"), 5.0)                 # over whatever was still being said
 	save.finish(line[line.size() - 1], false)
-	await _wait(5.0)
+	await _wait_or_key(5.0)
 	if e != _epoch: return
 	await _fade_to(1.0)
 	if e == _epoch: to_title()
@@ -881,8 +897,35 @@ func _leave() -> int:
 	return _epoch
 
 
+## Seconds of the game: the clock stands while the settings are open.
 func _wait(t: float) -> void:
-	await get_tree().create_timer(t).timeout
+	var left := t
+	while left > 0.0:
+		await get_tree().process_frame
+		if not settings.is_open: left -= get_process_delta_time()
+
+
+## The same, and a key or a button ends it early, but never before `least` seconds. It takes a fresh press: one that skipped the
+## screen before, or is still held from it, does not count.
+func _wait_or_key(seconds: float, least := 0.6) -> void:
+	var gone := 0.0
+	var seen := -1
+	while gone < seconds:
+		await get_tree().process_frame
+		if settings.is_open:
+			seen = -1
+			continue
+		gone += get_process_delta_time()
+		if gone < least: continue
+		if seen < 0: seen = _presses
+		elif _presses != seen: return
+
+
+func _input(event: InputEvent) -> void:
+	if not event.is_pressed() or event.is_echo() or settings.is_open: return
+	if event is InputEventKey and event.keycode not in [KEY_ESCAPE, KEY_F11]: _presses += 1
+	elif event is InputEventJoypadButton and event.button_index != JOY_BUTTON_START: _presses += 1
+	elif event is InputEventMouseButton and event.button_index not in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_WHEEL_LEFT, MOUSE_BUTTON_WHEEL_RIGHT]: _presses += 1
 
 
 func _fade_to(a: float, t := 0.28) -> void:
