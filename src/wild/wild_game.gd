@@ -119,13 +119,18 @@ func _ready() -> void:
 
 ## Proof that an exported file runs: pictures of the title, the way in and the island.
 func _shots(path: String) -> void:
+	var o := Opening.new()
+	add_child(o)
+	await _wait(1.3)
+	await _picture(path.get_basename() + "_opening.png")
 	to_title()
-	await get_tree().create_timer(3.0).timeout
+	await o.over
+	await _wait(1.5)
 	await _picture(path)
 	if title: title.queue_free()
 	title = null
 	flights = false
-	begin(RunPlan.FIRST)
+	begin(RunPlan.LESSON)
 	var t := 0.0
 	while state != S.PLAY and t < 60.0:
 		await get_tree().create_timer(0.5).timeout
