@@ -151,3 +151,12 @@ Shown first as pictures and a clip from a look study made of the real game (`tes
 | What comes first when the game is started for the first time? | The tutorial. "Start over" is only there when something has been played. This version keeps saves of its own (`wild_run.json`), so it starts like that on every computer, also where an older version was played. |
 | Which version is the main one? | This one. The owner said yes on 31 December at 22:44, and `hands-on` was merged into `main`. |
 | Later, after the deadline | A mode where players make their own worlds. |
+
+### After the hand-in: the way to itch.io (1 January 2027)
+
+| Question | Decision |
+|---|---|
+| Which cover? | The animals of the splash screen, with the missing "e" of the title filled in and in colour. |
+| What does it cost? | Nothing. Donations are optional. |
+| One launch or two steps? | Two. First version 1.1 with fixes, tuned difficulty and deeper parts. The open world follows as a big update. |
+| When does the page go up? | The game is built first. The page is filled in and uploaded after that. |
