@@ -149,6 +149,17 @@ func diet() -> int:
 func worth(meat: bool) -> float: return 1.0 + 0.2 * diet() * (1.0 if meat else -1.0)
 
 
+# ---- two parts at the second step make a third thing. It costs no clay, and it never opens a barrier.
+enum Pair { SKIM, BALL, DIG, THORN, EEL, CALL }
+const PAIRS: Array = [[WINGS, FINS], [SHELL, TAIL], [NOSE, ARMS], [ARMS, SPIKES], [FINS, GLANDS], [EARS, MOUTH]]
+
+
+func pair(p: int) -> bool:
+	for g: int in PAIRS[p]:
+		if steps[g] < 2: return false
+	return p != Pair.EEL or has(GLANDS, false)           # the eel needs the jolt
+
+
 func copy() -> Kin:
 	var k := Kin.new()
 	for f in ["seed_text", "name", "looks", "null_gene", "branch", "odd", "generation", "dyed"]: k.set(f, get(f))
