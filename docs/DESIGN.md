@@ -93,21 +93,23 @@ The numbers are in `src/wild/kin.gd`. Each family has three steps. The third one
 | Mouth | Lips | Jaws | Fangs / Grinder | 1 / 2 / 3 | Bite and eat faster. Step 2 chews thorns and cracks nuts. Step 3 bites twice as hard, or plants fill twice as much | The hedge |
 | Legs | Short legs | Legs | Claws / Springs | 1 / 2 / 3 | Faster. Step 2 climbs. Step 3 pounces much further, or leaps (also over the canyon) | The cliff |
 | Arms | Stumps | Arms | Grip / Throwing arm | 2 / 3 / 4 | Reach high berries. Step 2 drags stones away. Step 3 holds what it bites, or throws stones twice as far | The rockfall |
-| Tail | Bud | Tail | Whip / Larder tail | 1 / 2 / 3 | Turn faster. Step 2 keeps its balance on wet slopes. Step 3 lashes out (`F`), or stores almost twice the food | The wet slope |
+| Tail | Bud | Tail | Whip / Larder tail | 1 / 2 / 3 | Turn faster. Step 2 keeps its balance on wet slopes. Step 3 lashes out (`F`), or gets hungry much more slowly | The wet slope |
 | Shell | Thick skin | Shell | Ram / Dome | 2 / 3 / 4 | Bites hurt less. Step 2 stands the stare. Step 3 charges (`F`, breaks stones), or covers the pack (`F`) | The stare |
-| Fins | Webs | Fins | Dash / Dive | 1 / 2 / 3 | Sink more slowly. Step 2 swims. Step 3 has a burst of speed (`F`), or is hard to see in water | The lake |
-| Wings | Flaps | Wings | Swoop / Sails | 2 / 3 / 4 | Jump further. Step 2 glides. Step 3 bites twice as hard from the air, or rises in strong wind | The canyon |
+| Fins | Webs | Fins | Dash / Dive | 1 / 2 / 3 | Sink more slowly. Step 2 swims. Step 3 has a burst of speed (`F`), or dives: crouch while swimming and neither hunters nor the big fish find it, at the cost of more breath | The lake |
+| Wings | Flaps | Wings | Swoop / Sails | 2 / 3 / 4 | Jump further. Step 2 glides. Step 3 bites twice as hard from the air, or rises in any strong wind, also in the storm | The canyon |
 | Spikes | Bristles | Spikes | Horns / Burrs | 2 / 3 / 4 | Hold on in gusts. Step 2 stands a storm. Step 3 knocks others over, or hurts whoever bites | The storm |
 | Feelers | Whiskers | Feelers | Lure / Song | 1 / 2 / 3 | Earlier warnings. Step 2 notices snappers. Step 3 draws grazers near (`F`), or makes hearts faster | The snappers |
 | Ears | Ear holes | Ears | Bat ears / Fan ears | 1 / 2 / 3 | Hear danger sooner. Step 2 hears hunters sneaking. Step 3 shows what is hidden (`F`), or calls across the island | None |
 | Nose | Nostrils | Nose | Bloodhound / Trunk | 1 / 2 / 3 | Smell berries. Step 2 smells buried things. Step 3 follows animals, or reaches high and blows others over (`F`) | None |
 | Glands | Warts | Stink | Poison / Shock | 2 / 3 / 4 | Taste awful. Step 2 makes a stink cloud (`F`). Step 3 has a poisonous bite, or an electric jolt (`F`) | None |
 
+With more than one special the key for it (`F`) picks what fits: against a hunter close by the one that keeps it off, in water the dash or the jolt, near grazers in peace the lure, at the mist the shriek. `R` goes to the next one, and that choice then stands for 20 seconds.
+
 ### Clay, hunters and grazers per island
 
 | Island | 1 | 2 | 3 | 4 | 5 |
 | --- | --- | --- | --- | --- | --- |
-| Clay | 6 | 8 | 9 | 11 | 12 |
+| Clay | 7 | 9 | 11 | 12 | 14 |
 | Hunters at the start | 2 | 2 | 3 | 3 | 4 |
 | Grazers at the start | 5 | 6 | 6 | 7 | 7 |
 | Bird | no | yes | yes | yes | yes |

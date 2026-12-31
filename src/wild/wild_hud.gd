@@ -215,7 +215,7 @@ func _first(key: String, priority := IDLE) -> bool:
 
 
 func _next_special() -> void:
-	if sim: sim.power += 1
+	if sim: sim.next_power()
 
 
 # --------------------------------------------------------------------- what happened
@@ -893,7 +893,7 @@ func _paint_rising(k: float) -> void:
 
 func _paint_specials(size: Vector2, k: float) -> void:
 	if _specials.is_empty() or sim.leader == null or quiet or guided: return
-	var chosen := sim.power % _specials.size()
+	var chosen := _specials.find(sim.current_power(sim.leader))
 	var key: String = WildWords.KEYS[input.device if input else "keys"].special
 	for i in _specials.size():
 		var at := Vector2(size.x - 44.0 * k, size.y - 40.0 * k - 46.0 * k * (_specials.size() - 1 - i))

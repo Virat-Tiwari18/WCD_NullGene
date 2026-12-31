@@ -33,9 +33,9 @@ const DOES: Array = [
 	["You bite and eat a little faster.", "You can chew through thorns and crack nuts.", "Your bite does twice the damage.", "Plants fill you twice as much."],
 	["You run a bit faster.", "You run faster and can climb.", "You pounce much further.", "You jump much higher and further."],
 	["You can reach high berries.", "You can drag stones away.", "Animals you bite can't run away.", "You throw stones twice as far, and they hurt more."],
-	["You turn faster.", "You keep your balance on wet slopes.", "F: a tail lash that throws attackers back.", "You can store almost twice as much food."],
+	["You turn faster.", "You keep your balance on wet slopes.", "F: a tail lash that throws attackers back.", "You get hungry much more slowly."],
 	["Bites hurt less.", "The stare hardly burns you.", "F: a charge that also breaks stones.", "F: nobody can bite your pack for a few seconds."],
-	["You sink more slowly.", "You can swim.", "F: a burst of speed.", "Hunters can hardly see you in water."],
+	["You sink more slowly.", "You can swim.", "F: a burst of speed.", "Crouch while you swim to dive. Then nothing finds you."],
 	["You jump further.", "Hold jump in the air to glide.", "A pounce from the air does twice the damage.", "Strong wind lifts you up."],
 	["You hold on better in the wind.", "A storm can't push you back.", "Your pounce knocks others over.", "Whoever bites you gets hurt."],
 	["Warnings come earlier.", "You notice snappers under the ground.", "F: grazers come to you.", "Your pack makes hearts faster."],
@@ -252,7 +252,8 @@ func grow() -> void:
 	hop = 2.1 + [0.0, 0.7, 1.1, 1.3][s[WINGS]]
 	lungs = [0.8, 1.0, 1.25, 1.5][s[LEGS]] * pow(bulk, -0.15)
 	burn = [1.0, 0.7, 0.15, 0.08][s[SHELL]]
-	store = pow(bulk, 0.6) * (1.8 if has(TAIL, false) else 1.0)
+	store = pow(bulk, 0.6)
+	if has(TAIL, false): hunger /= 1.8                  # the larder in the tail: it lasts longer, and filling up takes no more
 	if Odd.has(odd, Odd.QUICK):
 		speed *= 1.2
 		run *= 1.2

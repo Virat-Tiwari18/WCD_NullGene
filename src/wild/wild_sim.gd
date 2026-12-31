@@ -866,13 +866,60 @@ func powers(k: Kin) -> Array[String]:
 
 
 var power := 0
+var picked := -1e9                   # when the key for the next one was last pressed: for a while the player's own choice stands
+
+
+## The key for the next special: on from the one that was shown.
+func next_power() -> void:
+	if leader == null: return
+	var list := powers(leader.kin)
+	if not list.is_empty(): power = list.find(current_power(leader)) + 1
+	picked = time
+
+
+## Which special the key would use: the player's choice for 20 s after choosing, else whatever fits what is going on.
+func current_power(b: Beast) -> String:
+	var list := powers(b.kin)
+	if list.is_empty(): return ""
+	if time - picked > 20.0:
+		var fits := _fitting(b, list)
+		if fits != "": return fits
+	return list[power % list.size()]
+
+
+func _fitting(b: Beast, list: Array[String]) -> String:
+	var near := 1e9
+	for q in _hunters:
+		if q.alive(): near = minf(near, q.pos.distance_to(b.pos))
+	if near < 3.0:
+		var s := _first_of(list, ["dome", "shock", "lash", "blow", "stink", "roar"])
+		if s != "": return s
+	if near < 8.0:
+		var s := _first_of(list, ["roar", "stink"])
+		if s != "": return s
+	if b.swims:
+		var s := _first_of(list, ["dash", "shock"])
+		if s != "": return s
+	if _chasing() == 0 and _grazers.any(func(q: Beast) -> bool: return q.alive() and q.pos.distance_to(b.pos) < 12.0):
+		var s := _first_of(list, ["lure", "heat"])
+		if s != "": return s
+	if isl.barrier == Kin.EYES and list.has("echo"): return "echo"
+	return ""
+
+
+static func _first_of(list: Array[String], wanted: Array) -> String:
+	for s: String in wanted:
+		if list.has(s): return s
+	return ""
+
+
 func _special(b: Beast) -> void:
 	var list := powers(b.kin)
 	if list.is_empty() or b.up: return
 	if b.breath < 0.25 or b.winded:
 		events.append([Ev.TIRED, b.id])
 		return
-	var what := list[power % list.size()]
+	var what := current_power(b)
 	# in front of what only the cloud helps against, the key is for the cloud
 	if isl.barrier in [Kin.SHELL, Kin.FEELERS] and list.has("stink") and isl.side_of(b.pos) >= 0: what = "stink"
 	match what:
@@ -1578,12 +1625,16 @@ func _hop(b: Beast) -> void:
 
 # --------------------------------------------------------------------- hunters and grazers
 
+## Crouching while it swims, with the third fins of the grazers: under the water, and the fish does not count the seconds.
+static func diving(b: Beast) -> bool: return b.swims and b.crouch > 0.5 and b.kin.has(Kin.FINS, false)
+
+
 func _see(b: Beast, q: Beast) -> bool:
 	var r := (5.5 + 1.2 * b.kin.step(Kin.EYES)) * (1.0 + 0.35 * dark * (1.0 if b.role == Role.HUNTER else -0.6))
 	if b.role == Role.HUNTER: r *= 1.0 - 0.3 * rain
 	if q.crouch > 0.5: r *= 0.55
 	if q.hidden > 0.0: r *= 0.3
-	if q.kin.has(Kin.FINS, false) and depth(q.pos) > 0.2: r *= 0.2
+	if q.kin.has(Kin.FINS, false) and depth(q.pos) > 0.2 or diving(q): r *= 0.2
 	return b.pos.distance_to(q.pos) < r
 
 
@@ -1939,7 +1990,7 @@ func _body(b: Beast) -> void:
 		b.sea_t += DT
 		var f := mini(_fins(b), 3)
 		var cost: float = [0.0, 0.055, 0.035, 0.030][f]
-		b.breath -= DT * cost / b.kin.lungs * (1.7 if b.brisk else 1.0) * (1.0 if b == leader else 0.75)
+		b.breath -= DT * cost / b.kin.lungs * (1.7 if b.brisk else 1.0) * (1.0 if b == leader else 0.75) * (1.5 if diving(b) else 1.0)
 	else:
 		b.sea_t = maxf(b.sea_t - DT * 2.0, 0.0)
 		if b.out < -0.2 and not b.up and isl.bog[n] < 0.12: b.landed = b.pos
@@ -2049,7 +2100,7 @@ func _body(b: Beast) -> void:
 			b.vy = maxf(b.vy, -0.75)
 			var f := Vector2(-sin(b.yaw), -cos(b.yaw))
 			b.vel = b.vel.lerp(f * maxf(b.kin.run * 1.25, 2.2), 1.5 * DT)
-			if b.kin.has(Kin.WINGS, false): b.vy = minf(b.vy + gust * isl.gale[n] * 9.0 * DT, 2.0)
+			if b.kin.has(Kin.WINGS, false): b.vy = minf(b.vy + _blow(b, n) * 9.0 * DT, 2.0)
 	var was := ground(b.pos)
 	var to := b.pos + b.vel * DT
 	to = _walls(b, to)
@@ -2093,14 +2144,20 @@ func _body(b: Beast) -> void:
 		else: _die(b, "fell")
 
 
-func _wind(b: Beast, n: int) -> float:
+## How hard the air moves where this one is: the gust, or the storm band, out of the lee. Its own grip has nothing to do with it.
+func _blow(b: Beast, n: int) -> float:
 	var blow := isl.gale[n]
 	var k := gust
 	if isl.barrier == Kin.SPIKES and in_band(b.pos): k = maxf(k, 0.82 + 0.18 * sin(time * 2.1 + b.pos.y))
 	if k < 0.05 or blow < 0.05: return 0.0
 	if isl.lee[n] > b.kin.tall * (0.5 if b.crouch > 0.5 else 1.0): blow *= 0.25
-	if b.crouch > 0.5 and b.kin.step(Kin.SHELL) >= 2: return 0.0            # under the shell it goes over them
-	return maxf(k * blow * 1.05 - b.kin.grip - 0.42 * b.crouch - (0.25 if Odd.has(b.kin.odd, Odd.STICKY) else 0.0), 0.0)
+	return k * blow
+
+
+func _wind(b: Beast, n: int) -> float:
+	var push := _blow(b, n)
+	if push <= 0.0 or (b.crouch > 0.5 and b.kin.step(Kin.SHELL) >= 2): return 0.0            # under the shell it goes over them
+	return maxf(push * 1.05 - b.kin.grip - 0.42 * b.crouch - (0.25 if Odd.has(b.kin.odd, Odd.STICKY) else 0.0), 0.0)
 
 
 func _shore(p: Vector2) -> Vector2:
@@ -2310,7 +2367,7 @@ func _fish() -> void:
 	for m in _pack:
 		if not m.alive() or m.do == Do.OLD or not (m.swims or (m.up and m.air < 1.3 and m.out > 3.0)): continue
 		var far := clampf((m.out - 4.5) / 7.0, 0.0, 1.0)
-		var long := 0.0 if float(fish.full) > 0.0 else m.sea_t / wait
+		var long := 0.0 if float(fish.full) > 0.0 or diving(m) else m.sea_t / wait
 		var v := maxf(maxf(far, long), 0.001)
 		if v > most:
 			most = v
