@@ -306,11 +306,15 @@ func _limbs() -> void:
 		for p in d.of_family(Kin.LEGS):
 			for sd: Array in _sides(p):
 				var at := skin_at(p.u, sd[1])
-				var ln: float = [0.46, 0.68, 0.78][s - 1] * p.l
-				var th: float = [0.105, 0.095, 0.10][s - 1] * p.t
-				var root := at - _normal * th * 0.7
-				legs.append({"p": p, "side": sd[0], "row": row, "root": root, "out": _normal, "len": ln, "th": th, "wide": _foot_out(p, sd[0], root, _normal, ln, th)})
+				legs.append({"p": p, "side": sd[0], "row": row, "at": at, "out": _normal, "len": [0.46, 0.68, 0.78][s - 1] * float(p.l)})
 			row += 1
+		for l in legs:
+			# legs that stand close together are thinner: they stay legs and do not melt into a curtain
+			var room := 1.0
+			for q in legs: if not is_same(q, l) and q.side == l.side: room = minf(room, (q.at as Vector3).distance_to(l.at))
+			l.th = minf([0.105, 0.095, 0.10][s - 1] * float(l.p.t), maxf(room * 0.26, 0.055))
+			l.root = (l.at as Vector3) - (l.out as Vector3) * float(l.th) * 0.7
+			l.wide = _foot_out(l.p, l.side, l.root, l.out, l.len, l.th)
 	# how high it stands: the shorter legs decide, long ones bend
 	var low := 0.0
 	for q in d.spine: low = minf(low, q.x - q.z)
@@ -363,10 +367,11 @@ func _leg(l: Dictionary, s: int, floor_y: float) -> void:
 	var b0 := _bone(root)
 	var b1 := _bone(knee)
 	var b2 := _bone(foot)
+	var melt := clampf(th / 0.08, 0.5, 1.0)
 	if s == 1:
-		_chain([root, knee, foot], [th * 1.25, th * 1.05, th * 1.0], [b0, b1], 0.13, 0.05, Kind.LEG)
+		_chain([root, knee, foot], [th * 1.25, th * 1.05, th * 1.0], [b0, b1], 0.13 * melt, 0.05 * melt, Kind.LEG)
 	else:
-		_chain([root, root.lerp(knee, 0.45), knee, knee.lerp(foot, 0.4), foot], [th * 1.35, th * 1.18, th * 0.80, th * 0.82, th * 0.58], [b0, b0, b1, b1], 0.15, 0.035, Kind.LEG)
+		_chain([root, root.lerp(knee, 0.45), knee, knee.lerp(foot, 0.4), foot], [th * 1.35, th * 1.18, th * 0.80, th * 0.82, th * 0.58], [b0, b0, b1, b1], 0.15 * melt, 0.035 * melt, Kind.LEG)
 	var way := Vector3(sg * 0.22, 0, -1).normalized()
 	var left := Vector3(way.z, 0, -way.x)
 	var gy := foot.y - hf
@@ -757,21 +762,40 @@ func _weigh(p: Vector3, n: Vector3) -> void:
 	var bi := -1
 	var bh := 0.0
 	var bt := 0.0
+	# the two nearest legs or arms: between them the skin goes with both, or it would tear when they step
+	var l1 := 1e9
+	var l2 := 1e9
+	var l1_i := -1
+	var l2_i := -1
 	for g in _gf.size():
 		var q := p - _gc[g]
 		if q.length() - _gr[g] > cell * 2.0 + 0.05: continue
 		q *= _gs[g]
+		var gd := 1e9
+		var gi := -1
 		for i in range(_gf[g], _gf[g] + _gn[g]):
 			var z := q - _pa[i]
 			var ba := _pba[i]
 			var h := clampf(z.dot(ba) * _pinv[i], 0.0, 1.0)
 			var e := ((z - ba * h).length() - _pr[i] - _pdr[i] * h) * _gm[g]
+			if e < gd:
+				gd = e
+				gi = i
 			if e < bd:
 				bd = e
 				bg = g
 				bi = i
 				bh = h
 				bt = (i - _gf[g] + h) / _gn[g]
+		if _gk[g] != Kind.LEG and _gk[g] != Kind.ARM: continue
+		if gd < l1:
+			l2 = l1
+			l2_i = l1_i
+			l1 = gd
+			l1_i = gi
+		elif gd < l2:
+			l2 = gd
+			l2_i = gi
 	var x := d.node_f(u)
 	var i0 := mini(int(x), d.spine.size() - 2)
 	var f := x - i0
@@ -817,6 +841,11 @@ func _weigh(p: Vector3, n: Vector3) -> void:
 	elif _pp[bi] >= 0 and _pp[bi] != b1 and bh < 0.4:
 		b2 = _pp[bi]
 		w2 = 0.5 * (1.0 - smoothstep(0.0, 0.4, bh))
+	if l2_i >= 0 and (_gk[bg] == Kind.LEG or _gk[bg] == Kind.ARM):
+		var both := 0.5 * (1.0 - smoothstep(0.0, 0.11, l2 - l1))
+		if both > w2 and _pb[l2_i] >= 0:
+			b2 = _pb[l2_i]
+			w2 = both
 	if f > 0.5: _b.append_array([b1, b2, o.spine[i0 + 1], o.spine[i0]])
 	else: _b.append_array([b1, b2, o.spine[i0], o.spine[i0 + 1]])
 	var a := maxf(f, 1.0 - f)

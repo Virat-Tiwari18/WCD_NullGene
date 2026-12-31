@@ -23,7 +23,7 @@ const FAMILIES: Array[String] = ["eyes", "mouth", "legs", "arms", "tail", "shell
 const BARRIERS: Array[String] = ["the mist", "the hedge", "the cliff", "the rockfall", "the glaze", "the stare", "the lake", "the canyon", "the storm", "the snappers"]
 ## names of the steps: first, second, third for those who hunt, third for those who graze
 const STEPS: Array = [
-	["Spots", "Eyes", "Hawk eyes", "Wide eyes"], ["Lips", "Jaws", "Fangs", "Grinder"], ["Stubs", "Legs", "Claws", "Springs"], ["Stumps", "Arms", "Grip", "Throwing arm"],
+	["Spots", "Eyes", "Hawk eyes", "Wide eyes"], ["Lips", "Jaws", "Fangs", "Grinder"], ["Short legs", "Legs", "Claws", "Springs"], ["Stumps", "Arms", "Grip", "Throwing arm"],
 	["Bud", "Tail", "Whip", "Larder tail"], ["Thick skin", "Shell", "Ram", "Dome"], ["Webs", "Fins", "Dash", "Dive"], ["Flaps", "Wings", "Swoop", "Sails"],
 	["Bristles", "Spikes", "Horns", "Burrs"], ["Whiskers", "Feelers", "Lure", "Song"],
 	["Ear holes", "Ears", "Bat ears", "Fan ears"], ["Nostrils", "Nose", "Bloodhound", "Trunk"], ["Warts", "Stink", "Poison", "Shock"],

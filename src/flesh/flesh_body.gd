@@ -200,10 +200,11 @@ func setup(f: Flesh, mats: Array[ShaderMaterial]) -> void:
 	keys.sort()
 	_tilt = 0.45 if keys.size() == 1 else 1.0
 	_drop = 0.0
+	var lag := 0.58 if keys.size() < 4 else 0.17                # many pairs of legs step in a wave, or they would walk into each other
 	for q in _feet:
 		var r := keys.find(snappedf((q.l.foot as Vector3).z, 0.12))
 		var side: float = q.l.side
-		q.off = fposmod((0.0 if side > 0.0 else (0.5 if side < 0.0 else 0.25)) + r * (0.5 + 0.08) , 1.0)
+		q.off = fposmod((0.0 if side > 0.0 else (0.5 if side < 0.0 else 0.25)) + r * lag, 1.0)
 		n += 1
 	for t in f.tails: _chains.append(_chain_of(t, 5.0))
 	for t in f.stalks: _chains.append(_chain_of(t, 9.0 + 14.0 * float(t.stiff)))

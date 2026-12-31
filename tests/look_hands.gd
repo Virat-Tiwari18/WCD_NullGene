@@ -106,7 +106,15 @@ func _drag_new(f: int, to: Vector2, shot: String) -> void:
 	await _frames(3)
 	if shot.begins_with("03") or shot.begins_with("12"): await _shot(shot + "_way")
 	for k in 9: await _move(from.lerp(to, (k + 10) / 18.0))
-	await _frames(8)
+	# a hand is never quite still
+	var flips := 0
+	var was: bool = sh._drag.get("on", false)
+	for k in 70:
+		await _move(to + Vector2(sin(k * 0.9), cos(k * 1.3)) * 2.0)
+		var on: bool = sh._drag.get("on", false)
+		if on != was: flips += 1
+		was = on
+	print("%s: on %s, %d flips, stands %.2f" % [shot, was, flips, sh.body.flesh.ride])
 	if shot.begins_with("03"): await _shot(shot + "_on")
 	await _button(MOUSE_BUTTON_LEFT, false, to)
 	await _frames(50)

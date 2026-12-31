@@ -1052,7 +1052,7 @@ func _press(at: Vector2, alt: bool) -> void:
 		var root := lines[0][0]
 		for l in lines:
 			if _screen(l[0]).distance_to(at) < _screen(root).distance_to(at): root = l[0]
-		_drag = {"kind": "part", "f": int(kin.design.parts[i].f), "i": i, "from": i, "snap": _snapshot(), "on": true, "grab": _screen(root) - at, "alt": alt, "moved": false, "start": at, "rev": _rev}
+		_drag = {"kind": "part", "f": int(kin.design.parts[i].f), "i": i, "from": i, "snap": _snapshot(), "on": true, "grab": _screen(root) - at, "stood": _screen(Vector3.ZERO), "alt": alt, "moved": false, "start": at, "rev": _rev}
 
 
 func _drag_to(at: Vector2) -> void:
@@ -1087,7 +1087,7 @@ func _take_up(f: int, at: Vector2) -> void:
 		say(NEVER)
 		return
 	_take_hold()
-	_drag = {"kind": "new", "f": f, "i": -1, "snap": _snapshot(), "on": false, "grab": Vector2.ZERO, "alt": false, "moved": true, "start": at, "rev": _rev}
+	_drag = {"kind": "new", "f": f, "i": -1, "snap": _snapshot(), "on": false, "grab": Vector2.ZERO, "stood": _screen(Vector3.ZERO), "alt": false, "moved": true, "start": at, "rev": _rev}
 	_carry(at)
 
 
@@ -1102,7 +1102,7 @@ func _carry(at: Vector2) -> void:
 		_drag.from = c
 		_drag.snap = _snapshot()
 		_drag.alt = false
-	var to: Vector2 = at + (_drag.grab as Vector2)
+	var to := _held_at(at)
 	var on: bool = _drag.on
 	var want := to.y < _marks.slot_rect(0).position.y and _gap(to) < (PULL_OFF if on else PUT_ON) * _marks.unit()
 	if want != on:
@@ -1123,6 +1123,12 @@ func _carry(at: Vector2) -> void:
 	else:
 		_over = {}
 		in_hand = {"f": int(_drag.f), "at": at, "off": _drag.kind == "part"}
+
+
+# Where the hand is on the body. With legs under it the body stands up, and the hand goes up with it: else the leg would drop off again.
+func _held_at(at: Vector2) -> Vector2:
+	var here := _screen(Vector3.ZERO)
+	return at + (_drag.grab as Vector2) + here - (_drag.get("stood", here) as Vector2)
 
 
 # the place on the skin under this place of the screen: {u, dir}
@@ -1167,7 +1173,7 @@ func _push_ball(by: Vector2) -> void:
 
 
 func _drag_part(at: Vector2) -> void:
-	var place := _place_at(at + (_drag.grab as Vector2))
+	var place := _place_at(_held_at(at))
 	if (place.dir as Vector3) == Vector3.ZERO: return
 	slide_part(_drag.i, place.u, place.dir)
 	_over = {"kind": "part", "i": _drag.i}

@@ -81,7 +81,7 @@ The numbers are in `src/wild/kin.gd`. Each family has three steps. The third one
 | --- | --- | --- | --- | --- | --- | --- |
 | Eyes | Spots | Eyes | Hawk eyes / Wide eyes | 1 / 2 / 3 | See further. Step 2 sees the holes in the mist. Step 3 sees body heat (`F`), or nothing can sneak up from behind | The mist |
 | Mouth | Lips | Jaws | Fangs / Grinder | 1 / 2 / 3 | Bite and eat faster. Step 2 chews thorns and cracks nuts. Step 3 bites twice as hard, or plants fill twice as much | The hedge |
-| Legs | Stubs | Legs | Claws / Springs | 1 / 2 / 3 | Faster. Step 2 climbs. Step 3 pounces much further, or leaps (also over the canyon) | The cliff |
+| Legs | Short legs | Legs | Claws / Springs | 1 / 2 / 3 | Faster. Step 2 climbs. Step 3 pounces much further, or leaps (also over the canyon) | The cliff |
 | Arms | Stumps | Arms | Grip / Throwing arm | 2 / 3 / 4 | Reach high berries. Step 2 drags stones away. Step 3 holds what it bites, or throws stones twice as far | The rockfall |
 | Tail | Bud | Tail | Whip / Larder tail | 1 / 2 / 3 | Turn faster. Step 2 keeps its balance on wet slopes. Step 3 lashes out (`F`), or stores almost twice the food | The wet slope |
 | Shell | Thick skin | Shell | Ram / Dome | 2 / 3 / 4 | Bites hurt less. Step 2 stands the stare. Step 3 charges (`F`, breaks stones), or covers the pack (`F`) | The stare |
