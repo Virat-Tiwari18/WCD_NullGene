@@ -10,11 +10,11 @@ const HUNTER_NERVE := 0.18           # below this share of its health a hunter a
 const HEART_RATE := 0.0082           # hearts a second for every fed animal, up to six
 
 enum Role { PACK, HUNTER, GRAZER }
-enum Do { GO, EAT, STAY, POUNCE, TUMBLE, HELD, DEAD, OLD }
+enum Do { GO, EAT, STAY, POUNCE, TUMBLE, HELD, DEAD, OLD, ROLL, DIG }
 enum Mind { ROAM, STALK, RUSH, FEED, FLEE, REST, GUARD }
 enum Ev { BITE, DIED, ATE, HEART, JUMP, LAND, POUNCE, CALL, ROAR, HEAT, LASH, CHARGE, DOME, DASH, LURE, WARN, GUST, BIRD, TOOK, MISSING, FAILED, NEST, EGGS, BORN, GREW,
 	LEADER, CHEW, GAP, FIND, WIN, OVER, SPLASH, SNAP, FELL, TIRED, BRED, NIGHT, GONE, GRAB, DROP, THROW, HIT, BLOCKED, OLD, MEAT, BURN, GASP, ECHO, BLOW, STINK, SHOCK, POISON,
-	WADE, SWIM, ASHORE, FISH, EATEN, GROWL, RAIN, DEEP }
+	WADE, SWIM, ASHORE, FISH, EATEN, GROWL, RAIN, DEEP, SKIM, ROLL, DIG, DUG, PLUCK, EEL, FOOL }
 
 class Beast:
 	var id := 0
@@ -78,6 +78,12 @@ class Beast:
 	var big := 1.0                     # how large it is when grown: one of two strong ones, or one of many small ones
 	var quick := 1.0                   # how fast it grows up
 	var snatched := -1                 # the bush it has just taken from while gliding
+	var rest := 0.0                    # seconds until it can roll again
+	var thorn := 0.0                   # seconds until another spike can be thrown
+	var call_rest := 0.0              # the time of the island when it can call falsely again
+	var fooled := 0                    # times a false call has taken this hunter in
+	var decoy := Vector2.ZERO          # where it thinks the call came from
+	var decoy_t := 0.0
 	var balk := 0.0                    # how long it has not got on; below 0 it is trying round the side
 	func alive() -> bool: return do != Do.DEAD
 	func young() -> bool: return age < 1.0
@@ -186,6 +192,8 @@ var _ids := 0
 var _grazer_food := 0.0
 var _hunter_food := 0.0
 var _spawn_g := 0.0
+var larders: Array[Dictionary] = []  # {p, used}: what only a nose and arms together find
+var spikes: Array[Dictionary] = []   # thrown spikes in the air: {p, z, v, vz, by}
 var _listen := 0.0                   # seconds the leader has crouched without moving
 var _meat_ids := 0
 var tasted := -1                     # the bush the leader ate from last, if it has stink glands: nobody else eats there
@@ -229,6 +237,7 @@ static func make(island: Island, p_plan: Dictionary, you: Array[Kin], p_hunter: 
 	var turn := absi((str(p_plan.get("seed", "x")) + ":kinds").hash())
 	for i in island.sites.size(): s.site_kind.append(kinds[(turn % 3 + i * (1 + turn / 3 % 2)) % 3])
 	s._stand_stones()
+	s._bury()
 	for f in island.fossils: s.finds.append({"p": f, "taken": false, "kind": 0})
 	s._bucket()
 	for k in count:
@@ -292,6 +301,25 @@ func _stand_stones() -> void:
 			for j in Island.NZ:
 				for x in Island.NX:
 					if Vector2(x - Island.HX, j - Island.HZ).distance_to(at) < rad + 0.1: isl.rock[j * Island.NX + x] = 1
+
+
+## Five larders under the grass, off the way and out of the barrier. Their places come from a stream of their own.
+func _bury() -> void:
+	var r := Island.stream(str(plan.get("seed", "x")), "larders")
+	for k in 600:
+		if larders.size() >= 5: break
+		var p := Vector2(r.randf_range(-20.0, 20.0), r.randf_range(-14.0, 14.0))
+		if not dry(p) or isl.band(p.x, p.y) > 0.0 or isl.land[isl.node_at(p.x, p.y)] == 0: continue
+		if Geometry2D.get_closest_point_to_segment(p, isl.nest, isl.goal).distance_to(p) < 5.0: continue
+		if larders.any(func(q: Dictionary) -> bool: return (q.p as Vector2).distance_to(p) < 4.0): continue
+		larders.append({"p": p, "used": false})
+
+
+func _larder_near() -> int:
+	if leader == null or not leader.kin.pair(Kin.Pair.DIG) or leader.up or leader.swims: return -1
+	for i in larders.size():
+		if not larders[i].used and leader.pos.distance_to(larders[i].p) < 0.9: return i
+	return -1
 
 
 ## Where the boulders, the hedge and the holes are, in strips, so a body only looks at what is near.
@@ -587,6 +615,7 @@ func offers() -> String:
 	if near_nest() >= 0: return "eat" if meal and hearts < price_brood() else "breed"
 	for f in finds:
 		if not f.taken and leader.pos.distance_to(f.p) < 0.9: return "find"
+	if _larder_near() >= 0: return "dig"
 	if near_site() >= 0: return "eat" if meal and hearts < price_nest() else "nest"
 	if _wall_near(1.15) >= 0 and isl.barrier == Kin.ARMS and leader.kin.passes(Kin.ARMS) != 2: return "drag"
 	if meal: return "eat"
@@ -797,9 +826,20 @@ func _lead(w: Wish) -> void:
 	if b.do == Do.TUMBLE:
 		if b.t > 0.7 and not b.up: b.do = Do.GO
 		return
+	b.rest = maxf(b.rest - DT, 0.0)
+	b.thorn = maxf(b.thorn - DT, 0.0)
 	if b.do == Do.POUNCE:
 		_pounce(b)
 		return
+	if b.do == Do.ROLL:
+		_roll(b, w)
+		return
+	if b.do == Do.DIG:
+		b.vel *= 0.8
+		if w.move.length() > 0.3 or w.jump: b.do = Do.GO
+		else:
+			if b.t >= 1.2: _dug(b)
+			return
 	if w.grab: _hand(b)
 	if w.special: _special(b)
 	var act := _act_t > 0.0 and b.cool <= 0.0 and not b.swims
@@ -813,11 +853,14 @@ func _lead(w: Wish) -> void:
 		elif _eat(b): return
 		else: b.do = Do.GO
 	b.crouch = lerpf(b.crouch, 1.0 if w.crouch else 0.0, 0.18)
+	if w.crouch and w.run and _can_roll(b) and w.move.length() > 0.3:
+		_start_roll(b, w.move.normalized())
+		return
 	if act:
 		if b.hold >= 0 and int(things[b.hold].kind) == 0: _throw(b)
 		elif not b.up and _bite_wall(b): pass
-		else: _start_pounce(b, _aim_at(b))
-	if w.jump and not b.up and b.stone < 0 and not b.swims: _jump(b, w)
+		elif not _throw_thorn(b): _start_pounce(b, _aim_at(b))
+	if w.jump and not b.up and b.stone < 0 and (not b.swims or b.kin.pair(Kin.Pair.SKIM)): _jump(b, w)
 	_listening(b)
 	b.glide = b.up and w.jump_held and b.kin.step(Kin.WINGS) >= 2 and b.vy < 0.6
 	if b.dash > 0.0 and b.kin.has(Kin.SHELL, true): _ram(b)
@@ -856,6 +899,90 @@ func _listening(b: Beast) -> void:
 	if heard: events.append([Ev.ECHO, b.id])
 
 
+# ---- Ball: shell and tail
+
+func _can_roll(b: Beast) -> bool:
+	return b.kin.pair(Kin.Pair.BALL) and not b.up and not b.swims and b.wade <= 0.0 and b.rest <= 0.0 and b.breath >= 0.3 and not b.winded and b.stone < 0 and b.hold < 0
+
+
+func _start_roll(b: Beast, way: Vector2) -> void:
+	b.do = Do.ROLL
+	b.t = 0.0
+	b.breath -= 0.3
+	b.aim = way
+	b.yaw = atan2(-way.x, -way.y)
+	b.crouch = 0.0
+	events.append([Ev.ROLL, b.id])
+
+
+## Rolled up for 1.4 s: fast, turning at a quarter, no tooth gets through, and whoever is in the way goes down.
+func _roll(b: Beast, w: Wish) -> void:
+	if w.move.length() > 0.3:
+		var d := b.aim.angle_to(w.move)
+		b.aim = b.aim.rotated(clampf(d, -b.kin.turn * 0.25 * DT, b.kin.turn * 0.25 * DT))
+	b.yaw = atan2(-b.aim.x, -b.aim.y)
+	if not b.up: b.vel = b.vel.lerp(b.aim * b.kin.run * 2.2, 1.0 - exp(-7.0 * DT))
+	_ram(b)
+	if b.t > 1.4 or b.swims or b.wade > 0.2:
+		b.do = Do.GO
+		b.t = 0.0
+		b.rest = 2.5
+		b.vel = b.vel.limit_length(b.kin.run)
+
+
+# ---- Dig: nose and arms
+
+func _dug(b: Beast) -> void:
+	b.do = Do.GO
+	if b.spot < 0 or b.spot >= larders.size() or larders[b.spot].used: return
+	larders[b.spot].used = true
+	_fill(b, 0.42)
+	for m in _pack:
+		if m != b and m.alive() and m.pos.distance_to(b.pos) < 2.8: _fill(m, 0.23)
+	events.append([Ev.DUG, b.id, larders[b.spot].p])
+	events.append([Ev.ATE, b.id, larders[b.spot].p, 2])
+
+
+# ---- Thorn: arms and spikes
+
+## Empty hands and nobody in reach of a bite: one of its own spikes goes, at whoever is ahead within 6 m.
+func _throw_thorn(b: Beast) -> bool:
+	if not b.kin.pair(Kin.Pair.THORN) or b.hold >= 0 or b.up or b.thorn > 0.0 or b.breath < 0.08 or b.winded or _aim_at(b) != null: return false
+	var q := _far_aim(b)
+	if q == null or q.pos.distance_to(b.pos) > 6.0: return false
+	var dir := (q.pos + q.vel * 0.4 - b.pos).normalized()
+	var far := maxf(q.pos.distance_to(b.pos) - 0.3, 0.1)
+	spikes.append({"p": b.pos + dir * 0.3, "z": 0.45, "v": dir * 9.0, "vz": clampf(6.0 * far / 9.0 - 0.15 * 9.0 / far, 0.7, 6.0), "by": b.id})
+	b.yaw = atan2(-dir.x, -dir.y)
+	b.thorn = 2.0
+	b.cool = 0.5
+	b.breath -= 0.08
+	events.append([Ev.PLUCK, b.id])
+	return true
+
+
+# ---- False call: ears and jaws
+
+## Thrown from 8 m in front: the hunters within 14 m go and look there for 6 s. Each falls for it twice on an island.
+func _false_call(b: Beast) -> void:
+	if b.call_rest > time or b.breath < 0.3 or b.winded: return
+	var spot := b.pos + Vector2(-sin(b.yaw), -cos(b.yaw)) * 8.0
+	var taken := false
+	for q in _hunters:
+		if not q.alive() or q.fooled >= 2 or q.pos.distance_to(b.pos) > 14.0: continue
+		q.fooled += 1
+		q.decoy = _safe(spot)
+		q.decoy_t = 6.0
+		q.mind = Mind.ROAM
+		q.prey = -1
+		q.leash = false
+		taken = true
+	if not taken: return
+	b.call_rest = time + 12.0
+	b.breath -= 0.3
+	events.append([Ev.FOOL, b.id, spot])
+
+
 ## Whoever stands in the way of a charge is knocked down.
 func _ram(b: Beast) -> void:
 	for q in beasts:
@@ -866,6 +993,7 @@ func _ram(b: Beast) -> void:
 
 func _call(b: Beast) -> void:
 	events.append([Ev.CALL, b.id])
+	if b.crouch > 0.5 and b.kin.pair(Kin.Pair.CALL): _false_call(b)
 	if b.kin.step(Kin.EARS) >= 2 and isl.barrier == Kin.EYES and echo < 5.0:      # it hears its own call come back from the holes
 		echo = 5.0
 		events.append([Ev.ECHO, b.id])
@@ -884,6 +1012,12 @@ func _call(b: Beast) -> void:
 func _hand(b: Beast) -> void:
 	match offers():
 		"eat", "": _mouth(b)
+		"dig":
+			b.do = Do.DIG
+			b.t = 0.0
+			b.spot = _larder_near()
+			b.vel = Vector2.ZERO
+			events.append([Ev.DIG, b.id, larders[b.spot].p])
 		"kick":
 			var s := _high_bush(b)
 			food_left[s] -= 1
@@ -1083,8 +1217,14 @@ func _special(b: Beast) -> void:
 		"shock":
 			b.breath -= 0.4
 			events.append([Ev.SHOCK, b.id])
+			# fins and the jolt together: in water it goes much further, and the big fish makes off
+			var eel := b.swims and b.kin.pair(Kin.Pair.EEL)
+			if eel:
+				events.append([Ev.EEL, b.id, b.pos])
+				fish.full = 25.0
+				if int(fish.state) in [1, 2, 3]: _fish_state(4, fish.p)
 			for q in beasts:
-				if q.role == Role.PACK or not q.alive() or q.pos.distance_to(b.pos) > 1.35: continue
+				if q.role == Role.PACK or not q.alive() or q.pos.distance_to(b.pos) > (3.0 if eel else 1.35): continue
 				_harm(q, 0.35, b, "shock")
 				if q.alive():
 					q.do = Do.HELD
@@ -1100,8 +1240,24 @@ func _jump(b: Beast, w: Wish) -> void:
 	b.up = true
 	b.vy = 5.2 if leap else b.kin.hop + 0.25 * mini(b.kin.step(Kin.LEGS), 2)
 	if leap and w.move.length() > 0.2: b.vel = w.move.normalized() * maxf(b.kin.run * 1.35, b.vel.length())
+	if b.swims:
+		# out of the water, and the fish starts counting again
+		_skim(b, w.move.normalized() if w.move.length() > 0.2 else Vector2(-sin(b.yaw), -cos(b.yaw)))
+		if b == leader and not trail.is_empty(): _mark_trail(true, true)
+		return
 	events.append([Ev.JUMP, b.id])
 	if b == leader and not trail.is_empty(): _mark_trail(true, true)
+
+
+## Wings and fins together: out of the water and into a glide.
+func _skim(b: Beast, way: Vector2) -> void:
+	b.up = true
+	b.swims = false
+	b.wade = 0.0
+	b.sea_t = 0.0
+	b.vy = 3.0
+	b.vel = way * b.kin.run * 1.6
+	events.append([Ev.SKIM, b.id, b.pos])
 
 
 # ---- food
@@ -1286,6 +1442,7 @@ func _bite(b: Beast, q: Beast) -> void:
 
 func _harm(q: Beast, x: float, by: Beast, how: String) -> void:
 	if not q.alive() or x <= 0.0: return
+	if q.do == Do.ROLL: return                  # rolled up, nothing gets through
 	if q.hidden > 0.0 and how in ["bite", "bird"]: return
 	x *= q.kin.tough * (0.75 if gentle and q.role == Role.PACK else 1.0)
 	if q.young(): x *= 1.3
@@ -1727,6 +1884,9 @@ func _cross_crack(b: Beast) -> void:
 
 
 func _hop(b: Beast) -> void:
+	if b.swims:
+		if b.kin.pair(Kin.Pair.SKIM): _skim(b, Vector2(-sin(b.yaw), -cos(b.yaw)))
+		return
 	b.up = true
 	b.vy = 5.2 if b.kin.has(Kin.LEGS, false) else b.kin.hop + 0.25 * mini(b.kin.step(Kin.LEGS), 2)
 	events.append([Ev.JUMP, b.id])
@@ -1772,6 +1932,13 @@ func _hunt(b: Beast) -> void:
 				b.mind_t = 22.0
 				b.want = Vector2.ZERO
 			return
+	if b.decoy_t > 0.0:
+		b.decoy_t -= DT
+		b.mind = Mind.ROAM
+		b.mind_t = 2.0
+		b.goal = b.decoy
+		_steer(b, (b.decoy - b.pos).normalized() * b.kin.run * 0.9 if b.pos.distance_to(b.decoy) > 0.6 else Vector2.ZERO)
+		return
 	if (_tick + b.id) % 6 == 0: _hunt_think(b)
 	if b.do != Do.GO: return
 	if b.mind == Mind.RUSH and b.cool <= 0.0:
@@ -2695,6 +2862,19 @@ func _carried() -> void:
 				q.z = 0.0
 				q.by = -1
 				events.append([Ev.HIT, q.p])
+	for i in range(spikes.size() - 1, -1, -1):
+		var q := spikes[i]
+		q.z += q.vz * DT
+		q.vz -= 12.0 * DT
+		q.p += q.v * DT
+		var done: bool = q.z <= 0.0
+		for b in beasts:
+			if b.alive() and b.role != Role.PACK and b.pos.distance_to(q.p) < 0.42 and q.z < 0.9:
+				events.append([Ev.HIT, b.pos])
+				_harm(b, 0.35, get_beast(int(q.by)), "stone")
+				done = true
+				break
+		if done: spikes.remove_at(i)
 	if leader and leader.alive() and leader.stone >= 0:
 		var k := leader.stone
 		var f := Vector2(-sin(leader.yaw), -cos(leader.yaw))
