@@ -20,7 +20,7 @@ put('lesson2', T + '120_table.jpg', 1280)
 # frames of filmed journeys: tests/look_journey.tscn -- islands=3 live, from=3 islands=2 live, from=4 live cross
 for n, f in {'missing': 'X/0080', 'fall': 'X/0067', 'egg': 'A/0008', 'over': 'A/0011', 'feed': 'A/0022', 'hedge': 'A/0049', 'teeth': 'A/0054', 'pack': 'A/0113', 'home': 'B/0107',
              'larder': 'A/0118', 'beach': 'A/0085', 'totem': 'A/0133', 'swim': 'A/0129', 'bird': 'B/0018', 'tail': 'B/0074', 'snow': 'B/0099', 'dusk': 'B/0107', 'empty': 'B/0081'}.items():
-    put(n, J + f'film{f}.jpg', 1920 if n == 'missing' else 1280)
+    put(n, J + f'film{f}.jpg', 1920 if n == 'missing' else 1280, (.07, 0, .93, .86) if n in ('teeth', 'tail') else None)      # without an old sentence at the bottom
 put('cross', J + 'film/0223.jpg', 1280, (.05, 0, .95, .9))
 put('nest', J + 'ending_nest.jpg', 1280)
 put('card', J + 'ending_card.jpg', 1920)

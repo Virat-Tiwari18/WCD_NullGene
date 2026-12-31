@@ -156,6 +156,8 @@ func _ready() -> void:
 		Sfx.duck(-6.0, 1.2))
 	settings.changed.connect(_on_setting)
 	settings.title_requested.connect(_to_title)
+	settings.opened.connect(func() -> void: if title: title.input_enabled = false)          # Esc is for the page, not for the title behind it
+	settings.closed.connect(func() -> void: if title: title.input_enabled = true)
 	settings.table_requested.connect(_to_table)
 	_load_game()
 	set_less_motion(settings.less_motion)

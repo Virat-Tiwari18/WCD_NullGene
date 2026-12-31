@@ -455,7 +455,7 @@ func t_settings() -> void:
 	check(s.sound == 10, "a click on the right half raises (stays at 10)")
 	await click(Vector2(rc.position.x + 4.0, rc.get_center().y))
 	check(s.sound == 9, "a click on the left half lowers")
-	check(s.text_of("sound") == "-  Sound: 9  +" and s.text_of("music").begins_with("-  Music: ") and s.text_of("title") == "Back to title", "the rows read: %s, %s, %s" % [s.text_of("sound"), s.text_of("music"), s.text_of("title")])
+	check(s.text_of("sound") == "-  Sound: 9  +" and s.text_of("music").begins_with("-  Music: ") and s.text_of("title") == "Main menu", "the rows read: %s, %s, %s" % [s.text_of("sound"), s.text_of("music"), s.text_of("title")])
 	await key(KEY_ESCAPE)
 	check(not s.is_open and seen.closed == 1, "Esc closes")
 	s.toggle()
