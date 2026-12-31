@@ -1,7 +1,7 @@
 extends Node
 ## The first journey as a player gets it, on the real WildGame: title, planet, flight, an island played by the bot, the win, the way to the next.
 ## Writes sheets of small pictures and some big ones to .local/shots/journey/, never the player's files.
-##   python tools/gpu_run.py --timeout 500 -- res://tests/look_journey.tscn [-- islands=1 from=0 ending]
+##   python tools/gpu_run.py --timeout 500 -- res://tests/look_journey.tscn [-- islands=1 from=0 ending live cross]
 
 const OUT := "res://.local/shots/journey/"
 var g: WildGame
@@ -12,6 +12,10 @@ var _kept: Array[Image] = []
 var _every := 0.0
 var _next := 0.0
 var _t0 := 0
+var cross := false                      # the bot runs straight at the barrier, without the part: for pictures of what is missing
+var live := false                       # a big picture every second and a half, for the documents
+var _live_next := 0
+var _live_n := 0
 
 
 func _ready() -> void:
@@ -21,6 +25,9 @@ func _ready() -> void:
 	DisplayServer.window_set_size(Vector2i(1920, 1080))
 	DisplayServer.window_set_position(Vector2i.ZERO)
 	var a := OS.get_cmdline_user_args()
+	live = a.has("live")
+	cross = a.has("cross")
+	DirAccess.make_dir_recursive_absolute(OUT + "live")
 	var islands := 1
 	var from := 0
 	for q in a:
@@ -54,7 +61,7 @@ func _ready() -> void:
 		g.brain = _think
 		Engine.time_scale = 3.0
 		_film(9.0)
-		await _until(func() -> bool: return g.state != WildGame.S.PLAY and g.state != WildGame.S.DEAD or g.sim.time > 600.0, 330.0)
+		await _until(func() -> bool: return g.state != WildGame.S.PLAY and g.state != WildGame.S.DEAD or g.sim.time > (45.0 if cross else 600.0), 330.0)
 		print("island %d: %s after %.0f s, pack %d, lost %d, %d generations" % [i + 1, g.sim.over, g.sim.time, g.sim.pack().size(), g.lost, g.line.size()])
 		_sheet("%d_played" % (i + 1))
 		Engine.time_scale = 1.0
@@ -77,6 +84,7 @@ func _think(s: WildSim) -> WildSim.Wish:
 		bot = load("res://tests/wild_bot.gd").get_script_constant_map()["Bot"].new(s, g.plan.islands[g.at].clay)
 	var b := g.heir()
 	if b: s.lead_young(b)
+	if cross: bot.cross_only = true
 	bot.broods = g.line.size() - _line_was                 # the game takes the events away before the bot could read them
 	return bot.wish()
 
@@ -127,6 +135,12 @@ func _film(every: float) -> void:
 
 
 func _record() -> void:
+	if live and Time.get_ticks_msec() > _live_next:
+		_live_next = Time.get_ticks_msec() + (350 if cross else 1500)
+		var big := get_viewport().get_texture().get_image()
+		big.convert(Image.FORMAT_RGB8)
+		big.save_jpg(OUT + "live/%04d.jpg" % _live_n, 0.9)
+		_live_n += 1
 	if _every <= 0.0: return
 	var t := (Time.get_ticks_msec() - _t0) / 1000.0
 	if t < _next: return

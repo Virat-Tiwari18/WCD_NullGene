@@ -71,3 +71,16 @@ Shown first as pictures and a clip from a look study made of the real game (`tes
 | Controls | Space jumps and glides. F or the right mouse button uses the special part. Tab makes you a grown young one. The old generation stays with the pack and walks past at the end. |
 | What comes out of the last nest of an island? | The part that was missing there, modelled in clay as on the table, with its dashed drawing on the egg. The pack turns to it and hops. |
 | Next (06:18) | One curated experience from the first start to the ending, then a zip with the Windows build and its documents, ready to upload. |
+
+### One journey from start to end (07:00 to 08:00)
+
+| Question | Decision |
+|---|---|
+| What does somebody see who starts the game for the first time? | A chosen first journey: the word `star281`, a yellow Zewump that can never grow arms, and the hedge, the lake, the storm, the glaze and the canyon. It stays until a journey is won or three are lost. After that every word is a new one. |
+| How is an island introduced? | A card under the planet with its name, season and one dry line. Then one flight from the egg back over the barrier to the pack. Any key hurries it. |
+| How gentle is the start? | The first island of the first journey is always a gentle one. Lessons are given once per journey. |
+| What happens when an egg opens? | The pack walks into a ring round the nest, the part that was missing rises out of the shell, and the line says so. |
+| Nests | Braided from three rolls of clay that go over and under each other. |
+| How does it end? | The ancestors walk past, the last one climbs into the empty nest, and the missing letter of the title comes home in the colour of your clay. |
+| What may not happen? | Being stuck with a full pack. Followers close up at the far nest, lakes have low shores, one slides round the watcher, and after 25 seconds of waiting the nest opens for those who are there. |
+| Documents in the zip | A read me, a design document as PDF (`docs/book/`, printed by `docs/book/make.sh`), and the licences of the engine and the type. |

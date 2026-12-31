@@ -236,6 +236,7 @@ func step(dt: float) -> void:
 	_reach = reach if dt <= 0.0 else lerpf(_reach, reach, 1.0 - exp(-(18.0 if reach < _reach else 3.0) * dt))
 	at = head.lerp(at, _reach)
 	at.y += (1.0 - _reach) * LIFT                  # close up it looks over the animal, not into its back
+	at = _outside(at)
 	at.y = maxf(at.y, _floor(at))
 
 	_shake = _shake * exp(-6.0 * dt) if _shake > 0.002 else 0.0
@@ -310,19 +311,30 @@ func _over_sea(p: Vector3) -> float:
 	return smoothstep(-0.3, 0.7, sea.beyond(Vector2(p.x, p.z))) if sea else 0.0
 
 
-## How much of the way from the leader's head to the camera is free of hill and boulder. Five samples. Never closer than CLOSE.
+## How much of the way from the leader's head to the camera is free of hill and boulder. Ten samples. Never closer than CLOSE.
 func _clear(from: Vector3, to: Vector3) -> float:
-	for i in range(1, 6):
-		var p := from.lerp(to, i / 5.0)
-		var floor_y := _floor(p) if i == 5 else _ground(p) + 0.06
+	for i in range(1, 11):
+		var p := from.lerp(to, i / 10.0)
+		var floor_y := _floor(p) if i == 10 else _ground(p) + 0.06
 		var hit := p.y < floor_y
 		if sim and not hit:
 			for q in sim.isl.boulders:
-				if Vector2(p.x - q.x, p.z - q.y).length_squared() < q.z * q.z and p.y < _ground(Vector3(q.x, 0, q.y)) + q.z:
+				if Vector2(p.x - q.x, p.z - q.y).length_squared() < q.z * q.z and p.y < _ground(Vector3(q.x, 0, q.y)) + q.z * 1.45:      # they stand higher than they are wide
 					hit = true
 					break
-		if hit: return clampf(maxf((i - 1) / 5.0, CLOSE / maxf(from.distance_to(to), 0.1)), 0.0, 1.0)
+		if hit: return clampf(maxf((i - 1) / 10.0, CLOSE / maxf(from.distance_to(to), 0.1)), 0.0, 1.0)
 	return 1.0
+
+
+## Never inside a boulder, nor so near that one fills the picture: whatever is in there comes out by the shortest way.
+func _outside(p: Vector3) -> Vector3:
+	if sim == null: return p
+	for q in sim.isl.boulders:
+		var foot := Vector3(q.x, _ground(Vector3(q.x, 0, q.y)), q.y)
+		var d := (p - foot) / Vector3(1.0, 1.45, 1.0)
+		var r := q.z * 1.12 + 0.3
+		if d.length_squared() < r * r: p = foot + d.normalized() * r * Vector3(1.0, 1.45, 1.0)
+	return p
 
 
 func _glimpse(follow: Transform3D, dt: float) -> Transform3D:
