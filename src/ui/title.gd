@@ -42,6 +42,9 @@ var _main: Label
 var _focus: Label
 var _moved := false
 var _yes := false
+var where := ""                       # "Island 3 of 5" for a saved run, set before setup()
+var clay := Color(0, 0, 0, 0)         # the colour of the leader of that run; see-through for a ball not yet coloured
+var _where: Label
 var practice := ""                    # what the small button about the practice island says, set before setup(); "" for none
 var practice_chosen := false          # it was pressed
 var _confirm: Control
@@ -109,6 +112,14 @@ func _build() -> void:
 	_ball = TableView.make_view(e)
 	add_child(_ball)
 	TableView.paint_bare(_ball)
+	if clay.a > 0.0: _colour(FleshBody.vivid(clay))
+
+
+func _colour(c: Color) -> void:
+	for m: ShaderMaterial in _ball.kit.mats.values():
+		if m == _ball.kit.mats["eye"]: continue
+		m.set_shader_parameter("base_colour", c)
+		m.set_shader_parameter("second_colour", c)
 
 
 static func version() -> String: return "Version %s" % ProjectSettings.get_setting("application/config/version", "")
@@ -136,7 +147,25 @@ func _make_main() -> Label:
 		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT: start())
 	l.mouse_entered.connect(func() -> void: _to(l))
 	_layer.add_child(l)
+	if has_save and where != "":                     # which run that is, inside the button, under the word
+		l.offset_top = -204.0
+		l.pivot_offset = Vector2(150.0, 53.0)
+		_room(l)
+		_where = Ink.dress(Label.new(), 22)
+		_where.text = where
+		_where.add_theme_color_override("font_color", Ink.PAPER)
+		_where.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_where.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_where.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+		_where.offset_top = -40.0
+		_where.offset_bottom = -10.0
+		l.add_child(_where)
 	return l
+
+
+## The word moves up, to leave the line under it its place.
+func _room(l: Label) -> void:
+	(l.get_theme_stylebox("normal") as StyleBoxFlat).content_margin_bottom = 30.0
 
 
 func _button(text: String, preset: int, x: float, on_click: Callable) -> Label:
@@ -176,6 +205,7 @@ func _to(l: Label) -> void:
 		if b == _main: Ink.dress(b, 46, Ink.NAME, "ink", Ink.WARM if b == l and _moved else Ink.INK)
 		else: Ink.dress(b, 24, Ink.LINE, "ink" if b == l else "paper")
 	(_main.get_theme_stylebox("normal") as StyleBoxFlat).set_corner_radius_all(42)
+	if _where: _room(_main)
 	_moved = true
 
 
@@ -248,6 +278,13 @@ func _answer(yes: bool) -> void:
 	for b in _small: b.modulate.a = 1.0
 	if yes:
 		_main.text = "Start"
+		if _where:                                   # the run is gone, and with it what was said about it
+			_where.queue_free()
+			_where = null
+			_main.offset_top = -182.0
+			_main.pivot_offset = Vector2(150.0, 42.0)
+			(_main.get_theme_stylebox("normal") as StyleBoxFlat).content_margin_bottom = -1.0
+		TableView.paint_bare(_ball)
 		start_over.emit()
 	_to(_main)
 

@@ -18,7 +18,7 @@ func _initialize() -> void:
 func _run() -> void:
 	await process_frame
 	var only := OS.get_cmdline_user_args()
-	for part: String in ["restart", "window", "skips", "version", "pad", "keys", "small", "look", "ring"]:
+	for part: String in ["restart", "window", "skips", "version", "pad", "keys", "small", "look", "ring", "title"]:
 		if only.is_empty() or part in only: await call("_" + part)
 	print("%d fails" % _bad)
 	quit(_bad)
@@ -287,6 +287,32 @@ func _ring() -> void:
 	ok(hud._ring_a == 0.0, "and is gone two seconds later")
 	ok(WildHud.RING + WildHud.RING_WIDE * 0.5 <= 21.0 - (WildHud.DOT + 2.2), "it stops short of the next dot")
 	hud.free()
+
+
+## A saved run shows which island and whose colour on the title, read from the file without starting it. An old or damaged one does not.
+func _title() -> void:
+	var path := "user://test_flow_title.json"
+	var plan := RunPlan.make("flowtitle")
+	var line: Array[Kin] = [plan.you]
+	var save := WildSave.new(path)
+	save.keep(plan.seed_text, 2, line, plan.hunter, plan.grazer, 2.0, 0, 5)
+	var g := await _game()
+	g.save = WildSave.new(path)
+	g.to_title()
+	await process_frame
+	ok(g.title._where != null and g.title._where.text == "Island 3 of 5" and g.title.clay.is_equal_approx(plan.you.looks.base), "the button says %s and the ball has the leader's colour" % [g.title._where.text if g.title._where else "nothing"])
+	ok(g.sim == null and g.state == WildGame.S.TITLE, "nothing is started for it")
+	for damage: String in ["islands", "seed"]:
+		var bad := WildSave.new(path)
+		if damage == "islands": bad.run.erase("islands")
+		else: bad.run.kins[0].erase("seed")
+		g.save = bad
+		g.to_title()
+		await process_frame
+		ok(g.title._where == null and g.title._main.text == "Continue", "without %s it is the plain button" % damage)
+	g.queue_free()
+	await process_frame
+	DirAccess.remove_absolute(path)
 
 
 ## The name on the title follows the window.

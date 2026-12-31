@@ -261,6 +261,10 @@ func to_title() -> void:
 	add_child(title)
 	_word = str(save.run.seed) if save.has_run() else RunPlan.next_word(save.past)
 	title.practice = "" if fresh() and not save.practised and not save.has_run() else "Skip tutorial" if not save.practised and not save.has_run() else "Tutorial"
+	var run := save.summary()
+	if not run.is_empty():                                   # which run Continue means, and in whose colour
+		title.where = "Island %d of %d" % [run.at, run.of]
+		title.clay = run.base
 	title.setup(studio.rig, Looks.roll(_word + ":you"), save.has_run())        # the clay on the title is the animal you are about to be
 	Sfx.level("music_table", -15.0)
 	Sfx.level("amb_table", -24.0)

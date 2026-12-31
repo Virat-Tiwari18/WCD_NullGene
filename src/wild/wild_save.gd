@@ -69,6 +69,17 @@ func _read() -> void:
 	if r is Dictionary and _usable(r): run = r
 
 
+## For the title, without starting anything: {at, of, base}, the island one is on, how many there are and the leader's colour.
+## Empty for a save from before runs had a length, and for anything that does not look right.
+func summary() -> Dictionary:
+	if run.is_empty() or not (run.get("islands", null) is float or run.get("islands", null) is int): return {}
+	var of := int(run.islands)
+	var at := int(run.at) + 1
+	var k: Dictionary = run.kins[run.kins.size() - 1]
+	if of < 1 or of > 5 or at > of or not k.get("seed", null) is String or not k.get("steps", null) is Array: return {}
+	return {"at": at, "of": of, "base": Kin.from_dict(k).looks.base}
+
+
 ## Lessons given and first times seen, out of a run. Whatever else stands there is left.
 static func knows_of(r: Dictionary) -> Dictionary:
 	var k: Variant = r.get("knows", null)
