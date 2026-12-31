@@ -27,7 +27,7 @@ func _init() -> void:
 			var tries := 0
 			var how := {}
 			for at in 7:
-				for angle: float in [-75.0, -60.0, -45.0, -30.0, 0.0, 30.0, 45.0, 60.0, 75.0]:
+				for angle: float in [-75.0, -50.0, -25.0, 0.0, 25.0, 50.0, 75.0]:
 					for way: String in ["walk", "run", "jump", "zigzag"]:
 						if grown == 2 and way != "walk": continue
 						var s := WildSim.make(isl, one[2], kins, one[3].hunter, one[3].grazer, 1, 0.0)

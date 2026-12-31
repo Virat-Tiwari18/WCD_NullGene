@@ -265,7 +265,8 @@ func _events() -> Array:
 		[E.CHEW, p, 0], [E.GAP, p, 0], [E.FIND, p, 0], [E.WIN, p], [E.OVER], [E.SPLASH, p], [E.SNAP, 0, p], [E.FELL, a, p], [E.TIRED, a], [E.BRED],
 		[E.NIGHT, true], [E.GONE, 1], [E.GRAB, a, 0], [E.DROP, a], [E.THROW, a], [E.HIT, p], [E.BLOCKED, "tool"], [E.OLD, b], [E.MEAT, p], [E.BURN, a],
 		[E.GASP, a], [E.ECHO, a], [E.BLOW, a], [E.STINK, a, p], [E.SHOCK, a], [E.POISON, b], [E.WADE, a], [E.SWIM, a], [E.ASHORE, a, p, p],
-		[E.FISH, 2, p], [E.EATEN, b, p], [E.GROWL, b, a], [E.RAIN, true], [E.DEEP, a]]
+		[E.FISH, 2, p], [E.EATEN, b, p], [E.GROWL, b, a], [E.RAIN, true], [E.DEEP, a],
+		[E.SKIM, a, p], [E.ROLL, a], [E.DIG, a, p], [E.DUG, a, p], [E.PLUCK, a], [E.EEL, a, p], [E.FOOL, a, p], [E.TEETER, a, p]]
 
 
 func _process(_delta: float) -> bool:
