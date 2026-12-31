@@ -84,6 +84,13 @@ var _puffs: MultiMesh
 var _home: MultiMesh
 var _glint: MultiMesh                        # what sharp eyes and feelers pick out from far off
 const GLINTS := 24
+const RINGS := 9
+const LARDERS := 5
+const SPIKED := 4
+var _rings: MultiMesh
+var _ring_list: Array[Dictionary] = []
+var _mounds: MultiMesh
+var _spikes: MultiMesh
 var _echo: MeshInstance3D
 var _echo_mat: ShaderMaterial
 var _echo_t := 99.0
@@ -135,6 +142,8 @@ class Rec:
 	var flash := 0.0                        # seconds of the red double flash left
 	var eating := false
 	var glee := 0.0                         # full: seconds until its happy hop
+	var skim := 0.0                         # seconds of drops still trailing off it after a jump out of the water
+	var perk := 0.0                         # seconds the ears stay turned forward
 
 
 # ------------------------------------------------------------------ setting up
@@ -324,6 +333,28 @@ func take(events: Array) -> void:
 					if r.role == WildSim.Role.PACK and r.id != int(e[1]): r.speak_in = randf_range(0.15, 0.6)
 				_speak(int(e[1]), 0.4)
 			WildSim.Ev.ROAR: _speak(int(e[1]), 0.8)
+			WildSim.Ev.ROLL:
+				var q := sim.get_beast(int(e[1]))
+				if q: _burst(q, -q.aim, 14)
+			WildSim.Ev.SKIM:
+				var r := _rec_of(int(e[1]))
+				if r:
+					r.skim = 0.7
+					if r.body: r.body.poke(5.0)
+				_ring(e[2], Sea.LEVEL + 0.02, 0.15, 1.1, 0.7)
+			WildSim.Ev.DUG:
+				var q := sim.get_beast(int(e[1]))
+				if q:
+					for k in 14: _earth(e[2])
+			WildSim.Ev.PLUCK:
+				var body := body_of(int(e[1]))
+				if body: body.pluck()
+			WildSim.Ev.EEL:
+				for k in 3: _ring(e[2], Sea.LEVEL + 0.03, 0.2 - 0.35 * k, 3.1, 0.9)
+			WildSim.Ev.FOOL:
+				var r := _rec_of(int(e[1]))
+				if r: r.perk = 1.6
+				for k in 3: _ring(e[2], ground_at(e[2]) + 0.35, 0.1 - 0.25 * k, 1.3, 1.1)
 			WildSim.Ev.BORN:
 				var r := _rec_of(int(e[1]))
 				if r: r.hop = 0.0
@@ -599,6 +630,17 @@ func _animate(r: Rec, b: WildSim.Beast, dt: float, cam: Camera3D) -> void:
 	body.angry = (1.0 if b.mind == WildSim.Mind.RUSH else (0.6 if b.mind == WildSim.Mind.GUARD else 0.0)) if b.role == WildSim.Role.HUNTER else 0.0
 	body.pant = clampf(1.0 - b.breath, 0.0, 1.0) if b.breath < 0.45 or b.winded else 0.0
 	body.hold = 1.0 if b.hold >= 0 else 0.0
+	body.roll = 1.0 if b.do == WildSim.Do.ROLL else 0.0
+	body.dig = 1.0 if b.do == WildSim.Do.DIG else (0.3 if leader and sim.isl.barrier == Kin.FEELERS and b.kin.step(Kin.NOSE) >= 2 and sim.isl.pits.any(func(q: Vector2) -> bool: return q.distance_to(b.pos) < 1.6) else 0.0)
+	r.skim = maxf(r.skim - step_dt, 0.0)
+	r.perk = maxf(r.perk - step_dt, 0.0)
+	body.skim = 1.0 if r.skim > 0.0 and b.up else 0.0
+	body.perk = 1.0 if r.perk > 0.0 or (b.crouch > 0.5 and b.kin.pair(Kin.Pair.CALL)) else 0.0
+	if r.skim > 0.0 and not still:
+		# a line of drops behind it
+		_crumb({"from": body.at + Vector3(randf_range(-0.08, 0.08), body.air + body.size * 0.4, randf_range(-0.08, 0.08)), "t": 0.0, "life": 0.55, "size": 0.035, "vel": Vector3(0, -0.2, 0), "colour": Color(0.62, 0.82, 0.90).srgb_to_linear()})
+	if b.do == WildSim.Do.ROLL and randf() < 0.35: _burst(b, -b.aim, 2)
+	if b.do == WildSim.Do.DIG and randf() < 0.5: _earth(b.pos + Vector2(-sin(b.yaw), -cos(b.yaw)) * 0.3)
 	body.look = Vector3.INF if old else _look(r, b, cam)
 	if b.hurt > r.hurt_was + 0.25:
 		var from := (r.hit_from if r.hit_from.is_finite() else _blow_from(b)) - b.pos
@@ -902,6 +944,65 @@ func _bushes(dt: float) -> void:
 
 
 ## rich: how much this mouthful is worth to whoever eats it, which shows as larger or smaller bits.
+## A bit of earth thrown up by digging hands.
+func _earth(p: Vector2) -> void:
+	_crumb({"from": Vector3(p.x, ground_at(p) + 0.05, p.y), "t": 0.0, "life": randf_range(0.35, 0.6), "size": randf_range(0.03, 0.055),
+		"vel": Vector3(randf_range(-0.7, 0.7), randf_range(1.0, 2.0), randf_range(-0.7, 0.7)), "colour": Color(0.36, 0.25, 0.17).srgb_to_linear()})
+
+
+## A ring of pale clay that spreads and fades. A negative delay makes it come later than the others.
+func _ring(p: Vector2, y: float, delay: float, reach: float, life: float) -> void:
+	_ring_list.append({"p": p, "y": y, "t": delay, "reach": reach, "life": life})
+	if _ring_list.size() > RINGS: _ring_list.pop_front()
+
+
+## The rings, the larders a nose and arms can find, and the spikes in the air.
+func _pair_things(dt: float) -> void:
+	for i in RINGS:
+		var colour := Color(1, 1, 1, 0)
+		var at := Transform3D(Basis().scaled(Vector3.ZERO), Vector3.ZERO)
+		if i < _ring_list.size():
+			var q := _ring_list[i]
+			q.t = float(q.t) + dt
+			var u := clampf(float(q.t) / float(q.life), 0.0, 1.0)
+			if float(q.t) > 0.0 and u < 1.0:
+				var rad := float(q.reach) * (1.0 - (1.0 - u) * (1.0 - u))
+				var p: Vector2 = q.p
+				at = Transform3D(Basis().scaled(Vector3(rad, 0.5, rad)), Vector3(p.x, float(q.y), p.y))
+				colour = Color(0.97, 0.94, 0.86, 0.85 * (1.0 - u))
+		_rings.set_instance_transform(i, at)
+		_rings.set_instance_color(i, colour)
+	for i in range(_ring_list.size() - 1, -1, -1):
+		if float(_ring_list[i].t) >= float(_ring_list[i].life): _ring_list.remove_at(i)
+	# a dark swell over a larder, only for who can find it and only close by; dug out it lies flat
+	var digs := sim.leader != null and sim.leader.kin.pair(Kin.Pair.DIG)
+	for i in LARDERS:
+		var at := Transform3D(Basis().scaled(Vector3.ZERO), Vector3.ZERO)
+		var colour := Color(1, 1, 1, 0)
+		if digs and i < sim.larders.size():
+			var p: Vector2 = sim.larders[i].p
+			var far := sim.leader.pos.distance_to(p)
+			if far < 6.0:
+				var used: bool = sim.larders[i].used
+				var swell := 0.0 if used or less_motion else 0.006 * sin(_time * 3.0 + i)
+				at = Transform3D(Basis().scaled(Vector3(0.34, 0.03 if used else 0.13 + swell, 0.34)), Vector3(p.x, ground_at(p) + 0.01, p.y))
+				colour = Color(0.30, 0.21, 0.15, 0.55 if used else 0.95)
+		_mounds.set_instance_transform(i, at)
+		_mounds.set_instance_color(i, colour)
+	for i in SPIKED:
+		var at := Transform3D(Basis().scaled(Vector3.ZERO), Vector3.ZERO)
+		var colour := Color(1, 1, 1, 0)
+		if i < sim.spikes.size():
+			var q := sim.spikes[i]
+			var p: Vector2 = q.p
+			var way := Vector3((q.v as Vector2).x, float(q.vz), (q.v as Vector2).y).normalized()
+			var side := way.cross(Vector3.UP).normalized()
+			at = Transform3D(Basis(side * 0.045, way * 0.15, side.cross(way) * 0.045), Vector3(p.x, ground_at(p) + float(q.z), p.y))
+			colour = FleshBody.vivid(sim.leader.kin.looks.second if sim.leader else Color.WHITE).srgb_to_linear()
+		_spikes.set_instance_transform(i, at)
+		_spikes.set_instance_color(i, colour)
+
+
 func _crumbs_from(from: Vector2, kind: int, id: int, rich := 1.0) -> void:
 	# low berries, high ones, nuts, meat, mussels
 	var colour: Color = [Color(0.90, 0.24, 0.32), Color(0.58, 0.20, 0.62), Color(0.63, 0.40, 0.21), Color(0.92, 0.62, 0.58), Color(0.93, 0.66, 0.42)][clampi(kind, 0, 4)]
@@ -1425,6 +1526,19 @@ func _build_small() -> void:
 	_puffs = _mm(mesh, PUFFS, _shader_mat("ring"), true, false)
 	_home = _mm(mesh, PUFFS, _shader_mat("ring"), true, false)
 	_glint = _mm(mesh, GLINTS * 2, _shader_mat("ring"), true, false)
+	var band := TorusMesh.new()
+	band.inner_radius = 0.88
+	band.outer_radius = 1.0
+	band.rings = 40
+	band.ring_segments = 6
+	_rings = _mm(band, RINGS, _shader_mat("ring"), true, false)
+	_mounds = _mm(mesh, LARDERS, _shader_mat("ring"), true, false)
+	var thorn := CylinderMesh.new()
+	thorn.top_radius = 0.0
+	thorn.bottom_radius = 1.0
+	thorn.height = 2.0
+	thorn.radial_segments = 8
+	_spikes = _mm(thorn, SPIKED, _shader_mat("splat"), true, true)
 	var sheet := PlaneMesh.new()
 	sheet.size = Vector2(28.0, 28.0)
 	sheet.subdivide_width = 90
@@ -1531,6 +1645,7 @@ func _small(dt: float) -> void:
 		if float(_crumb_list[i].t) >= float(_crumb_list[i].life): _crumb_list.remove_at(i)
 
 	_glinting()
+	_pair_things(dt)
 	_homing()
 	var to := sim.scent()
 	for i in PUFFS:

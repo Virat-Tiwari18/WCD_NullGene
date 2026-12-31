@@ -20,6 +20,10 @@ var vel := Vector2.ZERO              # metres a second, world x and z
 var air := 0.0                       # metres above the ground (jumping, gliding)
 var ground: Callable                 # (x, z) -> height; empty = flat at `at`
 var crouch := 0.0
+var roll := 0.0                      # 1 while it rolls as a ball: it winds up, curls, turns over and settles
+var dig := 0.0                       # 1 while nose and hands are in the ground
+var skim := 0.0                      # 1 while it is out of the water in one piece: long, fins folded
+var perk := 0.0                      # 1 with the ears turned forward
 var swim := 0.0
 var glide := 0.0
 var asleep := 0.0
@@ -72,6 +76,13 @@ const BITE_WIND := 0.06
 const BITE_SNAP := 0.24
 const BITE_END := 0.44
 var _bite_t := -1.0
+var _curl := 0.0                     # how far it has rolled up
+var _spin := 0.0                     # the turn of the ball
+var _rolling := false
+var _pluck_t := -1.0                 # a hand going back to the spikes
+var _dug := 0.0
+var _perked := 0.0
+var _skimmed := 0.0
 var _lunge := 0.0                    # the front of the body: ahead above 0, drawn back below
 var _long := 1.0                     # stretched along the way
 var _arc := 0.0                      # off the ground, metres
@@ -323,6 +334,25 @@ func speak(t := 0.35) -> void:
 
 func bite() -> void:
 	_bite_t = 0.0
+
+
+## A hand reaches to the back for a spike.
+func pluck() -> void:
+	_pluck_t = 0.0
+
+
+## The ball: it squashes down before it goes over, turns as far as the ground goes by, and lands with a bounce on its feet.
+func _rolls(dt: float, speed: float) -> void:
+	var on := roll > 0.5
+	if on != _rolling:
+		_rolling = on
+		_squash_v -= 9.0 if on else 6.5                  # down before it goes, and down again when it comes out
+	_curl = move_toward(_curl, 1.0 if on else 0.0, dt * (7.0 if on else 4.5))
+	if on: _spin = fposmod(_spin + dt * clampf(speed / maxf(flesh.ride * 1.2, 0.2), 5.0, 14.0) * smoothstep(0.25, 0.9, _curl), TAU)
+	elif _spin != 0.0:
+		# on round to its feet, never back the way it came
+		_spin = minf(_spin + dt * maxf((TAU - _spin) * 9.0, 3.0), TAU)
+		if _spin >= TAU - 0.001: _spin = 0.0
 
 
 ## It has hit: the jaws shut now.
@@ -622,6 +652,15 @@ func step(dt: float) -> void:
 
 	# ---- the body as a whole
 	_jaws(dt)
+	_rolls(dt, v)
+	_dug = move_toward(_dug, dig, dt * 4.0)
+	_perked = move_toward(_perked, perk, dt * 3.0)
+	_skimmed = move_toward(_skimmed, skim, dt * 5.0)
+	if _pluck_t >= 0.0:
+		_pluck_t += dt
+		if _pluck_t > 0.45: _pluck_t = -1.0
+	_tip -= 0.30 * _dug * (0.7 + 0.3 * sin(time * 11.0))
+	_long *= 1.0 + 0.22 * _skimmed
 	_squash_v += (1.0 - _squash) * 190.0 * dt
 	_squash_v *= exp(-13.0 * dt)
 	_squash = clampf(_squash + _squash_v * dt, 0.62, 1.4)
@@ -631,7 +670,7 @@ func step(dt: float) -> void:
 	if _f_t >= 0.0 and _f_t < 0.25: flinched = smoothstep(0.0, 0.10, _f_t) * (1.0 - smoothstep(0.10, 0.25, _f_t))
 	sq *= (1.0 - 0.04 * _f_h * flinched) * (1.0 - _land_a * _land_c)
 	var wide := 1.0 / sqrt(sq)
-	var low := 1.0 - 0.40 * crouch - 0.55 * asleep - 0.55 * limp
+	var low := 1.0 - 0.40 * crouch - 0.55 * asleep - 0.55 * limp - 0.25 * _dug
 	var high := flesh.ride * low
 	if legs and v > 0.12: high += (cos(phase * TAU * 2.0) * 0.022 * (1.0 + fast)) * flesh.ride
 	elif not legs: high = maxf(flesh.ride * sq, 0.02) + hop
@@ -672,6 +711,12 @@ func step(dt: float) -> void:
 	# it leans with the slope about the place it stands on, so hips and feet keep their distance
 	var stand := Basis(Vector3.RIGHT, _slope.x * _tilt) * Basis(Vector3.BACK, _slope.y * _tilt)
 	var body := Transform3D(bas, stand * Vector3(0, high + _arc * ds, 0) + Vector3(push_l.x, 0, push_l.z - _lunge * 0.45))
+	var turned := Transform3D()                    # the ball turns about its own middle
+	if _spin != 0.0:
+		var c := stand * Vector3(0, high, 0)
+		var over := Basis(Vector3.RIGHT, -_spin)
+		turned = Transform3D(over, c - over * c)
+		body = turned * body
 
 	# ---- where it looks
 	var ly := clampf(_turn * 0.10, -0.6, 0.6)
@@ -684,7 +729,7 @@ func step(dt: float) -> void:
 		ly += 0.35 * sin(time * 0.43 + _seed) * sin(time * 0.17 + _seed * 2.0)
 	if chew > 0.0:
 		lp -= 0.55 * chew
-	lp -= 0.45 * _dip
+	lp -= 0.45 * _dip + 0.75 * _dug
 	if asleep > 0.0: lp = lerpf(lp, -0.35, asleep)
 	# small changes of the wish are left to the eyes; a bigger one turns the head, softly at both ends
 	var wish := Vector2(ly, lp)
@@ -702,6 +747,7 @@ func step(dt: float) -> void:
 	var mid := (nn - 1) / 2
 	var wave := (0.05 * clampf(v, 0.0, 1.0) + 0.20 * swim * clampf(0.4 + v, 0.0, 1.0)) * (1.0 if legs else 1.6)
 	var chain := float(maxi(mid + _tail_n, 1))          # from the hips to the tip of the tail, one whole wave
+	var curl := _curl * _curl * (3.0 - 2.0 * _curl)
 	var head_up := 0.25 * swim + (0.18 * _doing("yawn", 0.35) if busy else 0.0)
 	var r := Basis()
 	var p0 := flesh.nodes[mid]
@@ -713,7 +759,7 @@ func step(dt: float) -> void:
 	for i in range(mid + 1, nn):
 		var w := (0.5 if i == nn - 1 else 0.5 / maxf(fronts - 1, 1)) if fronts > 1 else 1.0
 		var wv := sin(phase * TAU + (i - mid) / chain * TAU) * wave * 0.5
-		r = r * Basis(Vector3.UP, _look_yaw * w + wv) * Basis(Vector3.RIGHT, (_look_pitch + head_up) * w)
+		r = r * Basis(Vector3.UP, _look_yaw * w + wv) * Basis(Vector3.RIGHT, (_look_pitch + head_up) * w - 1.7 * curl / maxf(fronts, 1))
 		pos += r * (flesh.nodes[i] - flesh.nodes[i - 1])
 		_sp[i] = body * Transform3D(r, pos + Vector3(0, -drop, -lunge) * float(i - mid) / fronts)
 	r = Basis()
@@ -721,7 +767,7 @@ func step(dt: float) -> void:
 	for i in range(mid - 1, -1, -1):
 		var q := (mid - i) / chain
 		var wv := sin(phase * TAU - q * TAU) * wave * lerpf(0.5, 1.6, q)
-		r = r * Basis(Vector3.UP, clampf(_turn * 0.05, -0.35, 0.35) / maxf(mid, 1) + wv)
+		r = r * Basis(Vector3.UP, clampf(_turn * 0.05, -0.35, 0.35) / maxf(mid, 1) + wv) * Basis(Vector3.RIGHT, 1.7 * curl / maxf(mid, 1))
 		pos += r * (flesh.nodes[i] - flesh.nodes[i + 1])
 		_sp[i] = body * Transform3D(r, pos)
 	if busy or _shake_t >= 0.0: _wriggle(body)
@@ -784,7 +830,8 @@ func step(dt: float) -> void:
 			loc = loc.lerp(Vector3(foot.x * 0.95, high - flesh.ride * 0.72 + 0.05 * sin(kick), foot.z + 0.12), flying)
 		if swim > 0.0:
 			loc = loc.lerp(_stroke(q, high), swim)
-		if maxf(flying, swim) > 0.5:          # off the ground: it comes down under itself
+		if curl > 0.0: loc = loc.lerp(turned * Vector3(foot.x * 0.55, high * 0.55, foot.z * 0.4), curl)       # folded in under it
+		if maxf(maxf(flying, swim), curl) > 0.5:          # off the ground: it comes down under itself
 			q.plant = home
 			q.from = home
 			q.swing = false
@@ -808,6 +855,14 @@ func step(dt: float) -> void:
 		var rest: Vector3 = _att(l.u, l.foot)
 		var swing := sin(phase * TAU + (PI if float(l.side) > 0.0 else 0.0)) * clampf(v * 0.25, 0.0, 1.0) * 0.16 * float(l.len)
 		var to := rest + Vector3(0, absf(swing) * 0.3 + 0.012 * sin(time * 1.7 + _seed), swing)
+		if _dug > 0.0:
+			# both hands shovel in the ground in front, one after the other
+			var stroke := sin(time * 13.0 + (PI if float(l.side) > 0.0 else 0.0))
+			to = to.lerp(Vector3(float(l.side) * 0.16, 0.06 + 0.14 * maxf(stroke, 0.0), flesh.mouth.z - 0.06 + 0.14 * stroke), _dug)
+		if _pluck_t >= 0.0 and float(l.side) > 0.0:
+			var reach := sin(PI * clampf(_pluck_t / 0.45, 0.0, 1.0))
+			to = to.lerp(_att(0.4, Vector3(0.05, flesh.ride + 0.55, 0.0)), reach)
+		if curl > 0.0: to = to.lerp(turned * (rest * 0.6 + Vector3(0, high * 0.4, 0)), curl)
 		if hold > 0.0:
 			var m := _att(flesh.mouth_u, flesh.mouth) + Vector3(float(l.side) * 0.09, -0.10 + 0.03 * sin(time * 9.0) * chew, -0.10)
 			to = to.lerp(m, hold)
@@ -838,6 +893,8 @@ func step(dt: float) -> void:
 		var bend := Basis()
 		for i in rest.size():
 			var want := base * rest[i]
+			if ch.has("ear") and _perked > 0.0: want = want.lerp(Vector3(0, 0.35, -0.95), 0.8 * _perked)
+			if c.tail and _curl > 0.0: want = want.lerp(base * Vector3(0, -0.85, -0.5), 0.75 * _curl)
 			if c.tail:
 				want = want.rotated(Vector3.UP, sin(time * (2.0 + 9.0 * wag) - i * 0.7 + _seed) * (0.05 + 0.13 * wag))
 				if scared > 0.0: want = want.lerp(Vector3(0, -0.9, 0.5), scared * 0.6)
@@ -873,7 +930,7 @@ func step(dt: float) -> void:
 	for f in flesh.fins:
 		var a := sin(time * (2.2 + 5.0 * swim) + _seed) * (0.10 + 0.35 * swim) * float(f.side)
 		var b := _att_basis(f.u)
-		skel.set_bone_pose(f.b, Transform3D(b * Basis(Vector3(0, 0, 1), a) * Basis(Vector3.UP, 0.25 * float(f.side) * clampf(v * 0.2, 0.0, 1.0)), _att(f.u, f.at)))
+		skel.set_bone_pose(f.b, Transform3D(b * Basis(Vector3(0, 0, 1), a * (1.0 - _skimmed)) * Basis(Vector3.UP, lerpf(0.25 * float(f.side) * clampf(v * 0.2, 0.0, 1.0), -1.1 * float(f.side), _skimmed)), _att(f.u, f.at)))
 	var stretch := _doing("wings", 0.4) if busy else 0.0
 	var held := 0.25 * wade * (1.0 - swim)
 	_wing = maxf(_fly, maxf(held, 0.7 * stretch))
