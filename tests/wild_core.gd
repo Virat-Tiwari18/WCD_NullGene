@@ -184,7 +184,8 @@ func _fight() -> void:
 		killed += 0 if h.alive() else 1
 		lost += start - sim.pack().size()
 	var share := float(killed) / trials
-	check(share >= 0.35 and share <= 0.7, "five with jaws of the first kind kill a hunter %.0f%% of the time, losing %.1f" % [share * 100.0, float(lost) / trials])
+	# hunters give up later since the owner wanted them more dangerous, so more of them stay until the end of the fight
+	check(share >= 0.35 and share <= 0.9, "five with jaws of the first kind kill a hunter %.0f%% of the time, losing %.1f" % [share * 100.0, float(lost) / trials])
 
 
 ## One sim per power: the body has it, the key does something.

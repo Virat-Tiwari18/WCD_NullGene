@@ -146,4 +146,8 @@ Shown first as pictures and a clip from a look study made of the real game (`tes
 | Dashed lines | Thinner and fainter again, everywhere. |
 | How many broods for the part an island asks for? | One. Before, the first brood only had the small version of the part, which did not help yet. |
 | What goes into the zip? | The game and the licences of the fonts and the engine. The documentation is handled separately. |
+| Some islands could be passed without the right part | Whoever has neither of the two answers is thrown back in the middle of the barrier, loses some health and sees the part that is missing. Followers without it step back out and wait in front (`WildSim._kept_out`, checked for all ten barriers by `tests/barrier_probe.gd`). |
+| Hunters were not dangerous enough | There are two to four on an island instead of one to three, they come closer faster, chase longer and give up later. In easy mode they also set out sooner, bite harder and rest less. |
+| What comes first when the game is started for the first time? | The tutorial. "Start over" is only there when something has been played. This version keeps saves of its own (`wild_run.json`), so it starts like that on every computer, also where an older version was played. |
+| Which version is the main one? | This one. The owner said yes on 31 December at 22:44, and `hands-on` was merged into `main`. |
 | Later, after the deadline | A mode where players make their own worlds. |
