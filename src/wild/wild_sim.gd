@@ -1463,9 +1463,10 @@ func _harm(q: Beast, x: float, by: Beast, how: String) -> void:
 			q.hidden = 1.2
 			_throw_back(q, (q.pos - by.pos).normalized() * 3.2, 1.4)
 	elif q.role == Role.HUNTER and by and q.mind != Mind.FLEE:
+		# a hunter that was resting does not turn its rest time into a chase
+		q.mind_t = maxf(q.mind_t, 4.0) if q.mind == Mind.RUSH else 4.0
 		q.mind = Mind.RUSH
 		q.prey = by.id
-		q.mind_t = maxf(q.mind_t, 4.0)
 
 
 ## The cliff is under it, and it is too steep for this one.
@@ -2970,6 +2971,11 @@ func again() -> bool:
 		h.mind_t = 30.0
 		h.leash = false
 		h.want = Vector2.ZERO
+		# and none of them is left standing at the nest
+		if h.alive() and h.pos.distance_to(c) < 8.0:
+			h.pos = _safe(c + ((h.pos - c).normalized() if h.pos.distance_to(c) > 0.1 else Vector2(0, 1)) * 9.0)
+			h.goal = h.pos
+			h.do = Do.GO
 	var k := kins[kins.size() - 1]
 	for n in 3:
 		var b := _add(Role.PACK, k, c + Vector2.from_angle(n * 2.1) * 0.35)
