@@ -38,7 +38,7 @@ var _fade_tween: Tween
 var _glimpse := false
 var _dead_t := 0.0
 var _said_wits := 1
-var _odd: OddWords
+var _odd: Changed
 var _curled := false                   # the land is bent into a ball: marks tied to flat places are put away
 var _globe_of: RunPlan                 # the run the globe has been built for
 var knows := {}                        # lessons learnt and first times seen: they are not said again on the next island
@@ -347,7 +347,7 @@ func _planet(e: int, i: int) -> void:
 	if e != _epoch: return
 	_fade_to(0.0)
 	globe.turn_to(i, 1.6)
-	if i in [2, 4] and not fresh() and not brain.is_valid() and _odds() < i / 2:
+	if (i == 2 or i == 4) and not brain.is_valid() and _odds() < i / 2:
 		await _change(e)
 		if e != _epoch: return
 	_card = Chapter.new()
@@ -496,17 +496,22 @@ func _look_at_globe() -> void:
 	c.look_at(globe.global_position)
 
 
-## After every second island something in the line has gone odd. Three words to choose from.
+## After every second island something in the line has changed. Three of your animal show it, one of them lives on.
 func _change(e: int) -> void:
 	var k := line[line.size() - 1].copy()
-	_odd = OddWords.new()
+	var c := studio.rig.camera
+	c.look_at(globe.global_position - c.global_basis.y * 1.05)     # the planet goes up, there is room in front of it
+	_odd = Changed.new()
+	_odd.less_motion = settings.less_motion
 	add_child(_odd)
-	_odd.offer(Odd.offer(plan.seed_text + str(at), k.odd, plan.islands[at]).filter(func(o: int) -> bool: return o in OddWords.WILD))
+	_odd.setup(c, k, Odd.offer(plan.seed_text + str(at), k.odd, plan.islands[at], Changed.WILD))
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	var got: int = await _odd.picked
+	if e != _epoch: return
 	_odd.queue_free()
 	_odd = null
-	if e != _epoch or got < 0: return
+	_look_at_globe()
+	if got < 0: return
 	k.odd |= 1 << got
 	k.grow()
 	line[line.size() - 1] = k
@@ -804,59 +809,3 @@ func _fade_to(a: float, t := 0.28) -> void:
 	_fade_tween.tween_property(_fade, "modulate:a", a, t)
 	await get_tree().create_timer(t).timeout
 	await get_tree().process_frame                         # the last step of the tween comes after the timer: now the full paper has been drawn
-
-
-## Three words in the air beside the planet: what has gone odd in the line. A click, 1 to 3, or left, right and A.
-class OddWords extends CanvasLayer:
-	signal picked(id: int)
-	const WILD: Array[int] = [Odd.BURST, Odd.STICKY, Odd.QUICK, Odd.HOLLOW, Odd.LOUD, Odd.DULL, Odd.FAT]      # the ones the leader version knows
-	const SAYS := {Odd.BURST: "Bursts when it dies. Scares the bird off.", Odd.STICKY: "Holds on better in the wind.", Odd.QUICK: "Much faster, but hungrier.",
-		Odd.HOLLOW: "Barely sinks. The wind pushes it further.", Odd.LOUD: "Its call reaches much further.", Odd.DULL: "The stare burns it half as much.", Odd.FAT: "Lasts longer without food, but is slower."}
-	var _ids: Array[int] = []
-	var _on := 0
-	var _rows: Array[Control] = []
-
-	func offer(ids: Array) -> void:
-		layer = 20
-		_ids.assign(ids)
-		if _ids.is_empty():
-			(func() -> void: picked.emit(-1)).call_deferred()
-			return
-		_text("Your species has mutated. Pick one change.", Ink.LINE, 28, Vector2(0, 0.09))
-		for i in _ids.size():
-			var x := (i + 0.5) / _ids.size() - 0.5
-			var c := _text(Odd.ALL[_ids[i]].name, Ink.NAME, 44, Vector2(x, 0.77))
-			var l := _text(SAYS[_ids[i]], Ink.LINE, 22, Vector2(x, 0.85))
-			_rows.append(c)
-			for n: Label in [c, l]:
-				n.mouse_filter = Control.MOUSE_FILTER_STOP
-				n.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-				n.mouse_entered.connect(func() -> void: _to(i))
-				n.gui_input.connect(func(ev: InputEvent) -> void:
-					if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT: picked.emit(_ids[i]))
-		_to(0)
-
-	func _to(i: int) -> void:
-		_on = i
-		for k in _rows.size(): Ink.dress(_rows[k], 44, Ink.NAME, "ink" if k == i else "paper")
-
-	func _text(t: String, font: String, px: int, where: Vector2) -> Label:
-		var l := Label.new()
-		l.text = t
-		Ink.dress(l, px, font, "paper")                    # over the sky, not the table
-		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		l.anchor_left = 0.5 + where.x                      # the paper is as wide as the words
-		l.anchor_right = l.anchor_left
-		l.grow_horizontal = Control.GROW_DIRECTION_BOTH
-		l.anchor_top = where.y
-		l.anchor_bottom = where.y
-		add_child(l)
-		return l
-
-	func _unhandled_input(event: InputEvent) -> void:
-		if _ids.is_empty(): return
-		if event is InputEventKey and event.pressed and not event.echo and event.keycode >= KEY_1 and event.keycode < KEY_1 + _ids.size(): picked.emit(_ids[event.keycode - KEY_1])
-		elif event.is_action_pressed("ui_left"): _to(posmod(_on - 1, _ids.size()))
-		elif event.is_action_pressed("ui_right"): _to(posmod(_on + 1, _ids.size()))
-		elif event.is_action_pressed("ui_accept"): picked.emit(_ids[_on])

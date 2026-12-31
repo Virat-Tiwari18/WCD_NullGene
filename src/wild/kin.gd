@@ -148,6 +148,24 @@ func to_dict() -> Dictionary:
 	return {"seed": seed_text, "steps": Array(steps), "branch": branch, "null": null_gene, "design": design.to_dict(), "odd": odd, "gen": generation}
 
 
+## What a mutation does to the outline: wide when it is fat, narrow when it is quick, thin with hollow bones.
+func figure() -> Vector3:
+	var v := Vector3.ONE
+	if Odd.has(odd, Odd.FAT): v *= Vector3(1.32, 1.12, 1.05)
+	if Odd.has(odd, Odd.QUICK): v *= Vector3(0.86, 0.96, 1.08)
+	if Odd.has(odd, Odd.HOLLOW): v *= Vector3(0.84, 1.06, 0.96)
+	return v
+
+
+## And to its colour: a dull skin is grey, a hollow one pale.
+func tint() -> Color:
+	var c := Color.WHITE
+	if Odd.has(odd, Odd.DULL): c = c * Color(0.66, 0.68, 0.76)
+	if Odd.has(odd, Odd.HOLLOW): c = c * Color(1.12, 1.12, 1.12)
+	if Odd.has(odd, Odd.STICKY): c = c * Color(1.08, 1.02, 0.86)
+	return c
+
+
 static func from_dict(d: Dictionary) -> Kin:
 	var k := Kin.roll(str(d.get("seed", "x")))
 	var s: Variant = d.get("steps", [])

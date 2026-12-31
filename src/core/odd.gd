@@ -59,7 +59,8 @@ static func dress(sp: Species, mask: int) -> Species:
 
 
 ## Three to choose from, always the same for this line and island. One of them helps with what comes next, none is one it has already.
-static func offer(text: String, have: int, next: Dictionary) -> Array[int]:
+## `only`: the ones there are to choose from, empty for all of them.
+static func offer(text: String, have: int, next: Dictionary, only: Array[int] = []) -> Array[int]:
 	var r := Island.stream(text, "odd")
 	var fits: Array[int] = []
 	if float(next.get("wind", 0.0)) > 0.15: fits.append_array([STICKY, RUBBER, SLEEP])
@@ -68,7 +69,7 @@ static func offer(text: String, have: int, next: Dictionary) -> Array[int]:
 	if bool(next.get("bird", false)): fits.append_array([BURST, LOUD, QUICK])
 	var left: Array[int] = []
 	for i in COUNT:
-		if not has(have, i): left.append(i)
+		if not has(have, i) and (only.is_empty() or i in only): left.append(i)
 	fits = fits.filter(func(i: int) -> bool: return left.has(i))
 	var out: Array[int] = []
 	if not fits.is_empty():

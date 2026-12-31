@@ -159,6 +159,7 @@ func open(p_kin: Kin, p_clay: int, p_missing: int, p_meat: float, p_studio: Stud
 	body.at = Vector3(0.0, Studio.TABLE_Y, 0.0)
 	body.less_motion = less_motion
 	body.setup(FleshBaker.bake(kin.design, kin.steps, kin.branch, FleshBaker.HERD), _mats)
+	body.mi.set_instance_shader_parameter("tint", kin.tint())
 	body.step(1.0 / 60.0)
 	_shown_rev = _rev
 	_shown_cell = FleshBaker.HERD
@@ -1165,6 +1166,7 @@ func _bake() -> void:
 		_shown_cell = _job.cell
 		_job = {}
 		body.swap(f, _mats)
+		body.mi.set_instance_shader_parameter("tint", kin.tint())
 	var fine := not _holding and _rest_t <= 0.0
 	if _rev == _shown_rev and not (fine and _shown_cell != FleshBaker.FINE): return
 	var cell := FleshBaker.FINE if fine else FleshBaker.DRAFT

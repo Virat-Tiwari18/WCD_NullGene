@@ -171,7 +171,7 @@ func _dig_step(delta: float) -> void:
 		_mats[s].set_shader_parameter("base_c", from.lerp(_looks.second if s == 1 else _looks.base, paint))
 		_mats[s].set_shader_parameter("second_c", _dark().lerp(Looks.mark(_looks.base, _looks.second) if gene >= SKIN else _looks.second, paint))
 	for m in _ring_mats:
-		m.albedo_color.a = (0.55 if m == _ring_mats[0] else 1.0) * (1.0 - u)
+		m.albedo_color.a = (IslandView.LINE_PALE if m == _ring_mats[0] else IslandView.LINE_INK) * (1.0 - u)
 	if _sounds == 0 and _t >= 0.9:
 		_sounds = 1
 		Sfx.play("sfx_pull", 1.0, -8.0)

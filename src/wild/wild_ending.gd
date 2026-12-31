@@ -127,6 +127,8 @@ func _process(dt: float) -> void:
 				var b := FleshBody.new()
 				add_child(b)
 				b.setup(_flesh[i], FleshBody.materials(_kins[i].looks, _kins[i].has(Kin.GLANDS, false)))
+				b.skel.scale = _kins[i].figure()
+				b.mi.set_instance_shader_parameter("tint", _kins[i].tint())
 				b.size = 1.0
 				b.yaw = PI * 0.5
 				var half := 0.5 * _kins[i].design.length() + 0.35

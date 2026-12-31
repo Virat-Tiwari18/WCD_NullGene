@@ -91,8 +91,12 @@ var _win := -1.0
 var _dash_mesh := ImmediateMesh.new()
 var _dash_node: MeshInstance3D
 var _dash_mats: Array[ShaderMaterial] = []
-var _ghost: Kin
+var _ghosts: Array[Kin] = []           # the animal with one of the parts that would help, one for each answer
+var _ghost_gs: Array[int] = []
 var _ghost_for := ""
+var _ghost_a := 0.0
+var _ghost_t := 0.0
+var _steam: Array[Dictionary] = []     # over a warm nest place: {node, foot, turn}
 
 
 ## One animal as the view holds it.
@@ -357,6 +361,7 @@ func take(events: Array) -> void:
 					var r := _rec_of(int(e[1]))
 					if r: r.carried = true
 			WildSim.Ev.DIED: _dies(int(e[1]), str(e[2]))
+			WildSim.Ev.MISSING, WildSim.Ev.FAILED: _ghost_t = 6.0
 			WildSim.Ev.NEST: _nest_rises(e[1])
 			WildSim.Ev.EGGS:
 				for q in sim.eggs: bank.want(q.kin)
@@ -411,6 +416,7 @@ func step(dt: float) -> void:
 	_weather(dt)
 	_water(dt)
 	_dashed(dt)
+	_steams()
 	_splats.step(dt)
 	if _win >= 0.0:
 		_win += dt
@@ -479,7 +485,8 @@ func _dress(r: Rec) -> void:
 		r.body.on_step = _steps_on.bind(r)
 		r.body.on_shake = _shakes
 	r.body.setup(bank.flesh(r.kin), r.mats)
-	r.body.mi.set_instance_shader_parameter("tint", r.tint)
+	r.body.skel.scale = r.kin.figure()
+	r.body.mi.set_instance_shader_parameter("tint", r.tint * r.kin.tint())
 	r.hurt = -1.0
 	r.dark = -1.0
 	r.acc = 0.0
@@ -936,7 +943,7 @@ func _taken(p: Vector2) -> bool:
 	if p.distance_to(sim.isl.nest) < 1.0 or p.distance_to(sim.isl.goal) < 1.6: return true
 	if sim.isl.barrier in [Kin.MOUTH, Kin.LEGS, Kin.ARMS, Kin.TAIL, Kin.WINGS] and absf(p.x - sim.isl.band_x(p.y)) < Island.BAND_HALF[sim.isl.barrier] + 0.3: return true
 	for q in sim.isl.sites:
-		if p.distance_to(q) < 0.8: return true
+		if p.distance_to(q) < 1.5: return true
 	for q in sim.isl.food:
 		if p.distance_to(q) < 0.5: return true
 	for q in sim.isl.boulders:
@@ -1021,22 +1028,24 @@ func _build_finds() -> void:
 
 # ------------------------------------------------------------------ places for nests
 
-## A dashed circle draped on the ground round `at`, ink over paper.
+## A dashed circle draped on the ground round `at`.
 func _dashed_circle(at: Vector2, radius: float) -> ArrayMesh:
 	var v := PackedVector3Array()
 	var c := PackedColorArray()
 	var y0 := land.real_ground(at)
 	const DASHES := 18
 	for pass_k in 2:
-		var half := 0.044 if pass_k == 0 else 0.020
-		var colour := Color(0.97, 0.94, 0.86, 0.75) if pass_k == 0 else Color(INK, 1.0)
+		# a groove pressed into the clay: a soft shadow and the light on its outer edge
+		var half := 0.010 if pass_k == 0 else 0.013
+		var off := 0.022 if pass_k == 0 else 0.0
+		var colour := Color(1.0, 0.96, 0.88, 0.34) if pass_k == 0 else Color(0.27, 0.17, 0.13, 0.40)
 		for d in DASHES:
 			for s in 5:
 				var quad: Array[Vector3] = []
 				for q in 2:
 					var a := TAU * (d + 0.6 * (s + q) / 5.0) / DASHES
 					for side: float in [-1.0, 1.0]:
-						var p := at + Vector2.from_angle(a) * (radius + side * half)
+						var p := at + Vector2.from_angle(a) * (radius + off + side * half)
 						quad.append(Vector3(p.x - at.x, land.real_ground(p) - y0 + 0.02 + 0.004 * pass_k, p.y - at.y))
 				for k: int in [0, 1, 2, 2, 1, 3]:
 					v.append(quad[k])
@@ -1077,6 +1086,100 @@ func _build_sites() -> void:
 		line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_rings.append(node)
 		_ring_line.append(line)
+		match sim.site_kind[i]:
+			WildSim.Site.BERRIES: _bower(p)
+			WildSim.Site.WARM: _embers(p)
+
+
+## The nest place with food: canes bent over it from three sides, heavy with berries.
+func _bower(p: Vector2) -> void:
+	var leaf := _leaf_mat(Color(0.28, 0.55, 0.30), Color(0.56, 0.74, 0.30))
+	var fruit := _clay_mat(Color(0.90, 0.24, 0.32), Color(0.98, 0.52, 0.44), 0.42)
+	var canes := BirdView.Clay.new()
+	var hung := BirdView.Clay.new()
+	var wood := Color(0.1, 0, 0)
+	var green := Color(1, 0, 0)
+	for i in 6:
+		var a := TAU * i / 6.0 + 0.35
+		var high := 0.95 if i % 2 == 0 else 0.72
+		var path: Array = []
+		for k in 7:
+			var u := k / 6.0
+			var out := lerpf(1.32, 0.62, u * u)
+			var q := p + Vector2.from_angle(a + 0.25 * u) * out
+			path.append(Vector3(q.x - p.x, land.real_ground(q) - land.real_ground(p) - 0.04 + high * sin(u * 2.2), q.y - p.y))
+		canes.sausage(path, [0.042, 0.038, 0.034, 0.030, 0.026, 0.022, 0.016], Vector2.ONE, wood, green)
+		for k in range(2, 7):
+			var at: Vector3 = path[k]
+			var side := Vector3(-sin(a), 0, cos(a)) * (1.0 if k % 2 == 0 else -1.0)
+			canes.sausage([at, at + side * 0.12 + Vector3(0, 0.05, 0), at + side * 0.24], [0.02, 0.06, 0.012], Vector2(1.0, 0.35), green, green)
+			for j in 2:
+				hung.ball(at + Vector3(0, -0.10 - 0.07 * j, 0) - side * 0.04 * j, 0.062 - 0.008 * j, Color(0.3 * j, 0, 0), Vector2.ZERO, 2)
+	var node := Node3D.new()
+	node.position = Vector3(p.x, land.real_ground(p), p.y)
+	add_child(node)
+	_part(canes.mesh(), leaf, node)
+	_part(hung.mesh(), fruit, node)
+
+
+## The warm nest place: the ground is dark and split, there is fire in the cracks and steam over them.
+func _embers(p: Vector2) -> void:
+	var crust := BirdView.Clay.new()
+	var fire := BirdView.Clay.new()
+	var y0 := land.real_ground(p)
+	var node := Node3D.new()
+	node.position = Vector3(p.x, y0, p.y)
+	add_child(node)
+	for i in 9:
+		var a := TAU * i / 9.0
+		var out := 1.12 + 0.16 * (i % 3)
+		var q := p + Vector2.from_angle(a) * out
+		var at := Vector3(q.x - p.x, land.real_ground(q) - y0, q.y - p.y)
+		var big := 0.15 + 0.045 * ((i * 2) % 3)
+		for k in 5:                                            # a little chimney: lumps round a glowing middle
+			var b := TAU * k / 5.0 + a
+			crust.ball(at + Vector3(cos(b) * big * 0.75, big * 0.18, sin(b) * big * 0.75), big * 0.52, Color(0.25 * (k % 3), 0, 0), Vector2.ZERO, 2)
+		fire.ball(at + Vector3(0, big * 0.22, 0), big * 0.50, Color(0, 0, 0), Vector2.ZERO, 2)
+		var way := Vector2.from_angle(a + 0.22)
+		var crack: Array = []
+		for u: float in [0.70, 0.86, 1.02, 1.30, 1.55]:
+			var c := p + way.rotated(0.07 * sin(u * 19.0 + i)) * u
+			crack.append(Vector3(c.x - p.x, land.real_ground(c) - y0 + 0.008, c.y - p.y))
+		fire.sausage(crack, [0.006, 0.017, 0.012, 0.015, 0.004], Vector2(1.0, 0.7))
+	_part(crust.mesh(), _clay_mat(Color(0.30, 0.23, 0.24), Color(0.46, 0.34, 0.31), 0.85), node)
+	var hot := StandardMaterial3D.new()
+	hot.albedo_color = Color(1.0, 0.42, 0.14)
+	hot.emission_enabled = true
+	hot.emission = Color(1.0, 0.36, 0.08)
+	hot.emission_energy_multiplier = 1.5
+	_part(fire.mesh(), hot, node).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var puff := SphereMesh.new()
+	puff.radius = 0.5
+	puff.height = 1.0
+	puff.radial_segments = 14
+	puff.rings = 7
+	for i in 9:
+		var m := StandardMaterial3D.new()
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.albedo_color = Color(1.0, 0.97, 0.92, 0.0)
+		m.proximity_fade_enabled = true
+		m.proximity_fade_distance = 0.25
+		var mi := _part(puff, m, node)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visibility_range_end = 24.0
+		var q := p + Vector2.from_angle(TAU * i / 9.0) * (1.12 + 0.16 * (i % 3))
+		_steam.append({"node": mi, "mat": m, "foot": Vector3(q.x - p.x, land.real_ground(q) - y0 + 0.1, q.y - p.y), "turn": fposmod(i * 0.37, 1.0)})
+
+
+func _steams() -> void:
+	for s in _steam:
+		var u := fposmod(sim.time * 0.28 + float(s.turn), 1.0)
+		var node: Node3D = s.node
+		var drift := Vector3(sim.isl.wind_dir.x, 0, sim.isl.wind_dir.y) * 0.35 * u
+		node.position = (s.foot as Vector3) + Vector3(0, 1.0 * u, 0) + drift
+		node.scale = Vector3.ONE * lerpf(0.08, 0.30, u)
+		(s.mat as StandardMaterial3D).albedo_color.a = 0.26 * sin(PI * pow(u, 0.6))
 
 
 ## A low ring as wide as the young need: two plaits of three clay rolls, one on the other. The rolls go over and under each other and never through.
@@ -1118,6 +1221,7 @@ func _nests_step(dt: float) -> void:
 		var p := sim.isl.sites[i]
 		_rings[i].position.y = ground_at(p)
 		_ring_line[i].visible = not _walls.has(i)
+		if _ring_line[i].visible and sim.leader: _ring_line[i].set_instance_shader_parameter("clear", lerpf(1.0, 0.45, smoothstep(2.0, 7.0, sim.leader.pos.distance_to(p))))
 	for i: int in _walls:
 		var w: Dictionary = _walls[i]
 		var node: Node3D = w.node
@@ -1376,27 +1480,38 @@ func _hour(dt: float) -> void:
 
 # ------------------------------------------------------------------ the dashed part: what is missing, drawn on the living body
 
-func _dashed(_dt: float) -> void:
+func _dashed(dt: float) -> void:
 	_dash_mesh.clear_surfaces()
 	var g := sim.missing
 	var l := sim.leader
-	if g < 0 or l == null or not l.alive() or l.kin.step(g) >= 2: return
+	if g < 0 or l == null or not l.alive() or l.kin.passes(g) > 0: return
+	# clear for a moment after the try and where a nest can be made, else no more than a trace
+	_ghost_t = maxf(_ghost_t - dt, 0.0)
+	var strong := 1.0 if _ghost_t > 0.0 or sim.near_site() >= 0 or sim.nests.any(func(n: Dictionary) -> bool: return l.pos.distance_to(n.p) < 2.0) else 0.30
+	_ghost_a = move_toward(_ghost_a, strong, dt * 0.9)
 	var body := leader_body()
 	if body == null or body.flesh == null: return
 	var want := "%d:%s" % [g, FleshBank.key_of(l.kin)]
 	if want != _ghost_for:
 		_ghost_for = want
-		_ghost = l.kin.copy()
-		_ghost.set_step(g, 2)
-		if _ghost.design.of_family(g).is_empty(): _ghost.design.sprout(g, _ghost.seed_text)
-		bank.want(_ghost, FleshBaker.DRAFT)
-	if not bank.ready(_ghost, FleshBaker.DRAFT): return
-	var lines := _ghost_lines(body, bank.flesh(_ghost, FleshBaker.DRAFT), g)
+		_ghosts.clear()
+		_ghost_gs = l.kin.answers(g)
+		for f in _ghost_gs:
+			var k := l.kin.copy()
+			k.set_step(f, Kin.need(g, f))
+			if f != g and int(Kin.OTHER[g][2]) == 1: k.branch |= 1 << f
+			if k.design.of_family(f).is_empty(): k.design.sprout(f, k.seed_text)
+			bank.want(k, FleshBaker.DRAFT)
+			_ghosts.append(k)
+	var lines: Array[PackedVector3Array] = []
+	for i in _ghosts.size():
+		if bank.ready(_ghosts[i], FleshBaker.DRAFT): lines.append_array(_ghost_lines(body, bank.flesh(_ghosts[i], FleshBaker.DRAFT), _ghost_gs[i]))
+	if lines.is_empty(): return
 	var cam := studio.rig.camera.global_position
 	for pass_k in 2:
 		_dash_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES, _dash_mats[pass_k])
-		var half := 0.0085 if pass_k == 0 else 0.0042
-		var colour := Color(0.98, 0.95, 0.88, 0.85) if pass_k == 0 else Color(INK, 1.0)
+		var half := 0.0062 if pass_k == 0 else 0.0026
+		var colour := Color(1.0, 0.97, 0.90, 0.38 * _ghost_a) if pass_k == 0 else Color(0.24, 0.16, 0.15, 0.62 * _ghost_a)
 		for line: PackedVector3Array in lines: _dash_line(line, half, colour, cam)
 		_dash_mesh.surface_end()
 
@@ -1482,21 +1597,27 @@ func _ghost_lines(body: FleshBody, ghost: Flesh, g: int) -> Array[PackedVector3A
 	match g:
 		Kin.LEGS, Kin.ARMS:
 			var limbs: Array = ghost.legs if g == Kin.LEGS else ghost.arms
+			var front := INF                               # with more than two pairs only the first and the last are drawn, or the dashes run into each other
+			var rear := -INF
 			for l: Dictionary in limbs:
+				front = minf(front, float(l.u))
+				rear = maxf(rear, float(l.u))
+			for l: Dictionary in limbs:
+				if absf(float(l.u) - front) > 0.02 and absf(float(l.u) - rear) > 0.02: continue
 				var side := signf(float(l.side))
 				var root: Vector3 = live.call(l.u, l.root)
 				var end: Vector3
 				var knee: Vector3
 				if g == Kin.LEGS:
 					var f: Vector3 = l.foot
-					end = t * Vector3(f.x * 1.25 + side * 0.10, 0.04, f.z)
+					end = t * Vector3(f.x * 1.25 + side * 0.28, 0.04, f.z)
 					knee = root.lerp(end, 0.5) + right * side * 0.14 * size
 				else:
 					end = live.call(l.u, (l.foot as Vector3) + Vector3(side * 0.12, 0.0, 0.0))
 					end.y = maxf(end.y, t.origin.y + 0.04)
 					knee = root.lerp(end, 0.5) + right * side * 0.12 * size
 				var pts: Array[Vector3] = [root.lerp(knee, 0.3), knee, end]
-				out.append(_tube(pts, 0.10 * size, 0.15 * size, cam))
+				out.append(_tube(pts, 0.13 * size, 0.17 * size, cam))
 		Kin.TAIL:
 			for c: Dictionary in ghost.tails:
 				var pts: Array[Vector3] = []

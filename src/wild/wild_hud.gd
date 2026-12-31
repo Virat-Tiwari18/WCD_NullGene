@@ -500,7 +500,7 @@ func _paint() -> void:
 		var a := clampf(minf(float(_now.t) / 0.25, (float(_now.len) - float(_now.t)) / 0.4), 0.0, 1.0)
 		var lift := 0.0 if less_motion else (1.0 - minf(float(_now.t) / 0.25, 1.0)) * 5.0 * k
 		var big: bool = _now.has("big")
-		Ink.write(_page, _font_line, str(_now.text), Vector2(size.x * 0.5, size.y - (118.0 if big else 94.0) * k + lift), roundi((32 if big else LINE_SIZE) * k), INK, a, 0.5)
+		Ink.write(_page, _font_line, str(_now.text), Vector2(size.x * 0.5, size.y - ((118.0 if big else 94.0) + 42.0 * _pic_a) * k + lift), roundi((32 if big else LINE_SIZE) * k), INK, a, 0.5)
 
 
 # where a thing of the world is on the screen, or INF when it cannot be seen
@@ -629,7 +629,7 @@ func _paint_egg(size: Vector2, k: float) -> void:
 	var at: Vector2 = _spot(Vector3(sim.isl.goal.x, view.ground_at(sim.isl.goal) + 2.3, sim.isl.goal.y), size, k)[0]
 	var r := 14.0 * k
 	_page.draw_circle(at, r + 9.0 * k, Color(PAPER, Ink.PLATE * _egg_a), true, -1.0, true)
-	for ring: Array in [[2.4 * k, Color(INK, _egg_a)]]:
+	for ring: Array in [[1.6 * k, Color(INK, 0.65 * _egg_a)]]:
 		for i in 9:
 			var pts := PackedVector2Array()
 			for j in 5:

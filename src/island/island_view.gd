@@ -1073,19 +1073,21 @@ static func _plan(p: Vector2) -> float:
 
 ## The two surfaces of a dashed loop: pale underlay, dark ink. `fading`: both can be faded with alpha (the fossil's line goes away).
 ## Returns [underlay, ink] materials.
-static func dress_dashes(mesh: ArrayMesh, fading := false) -> Array[StandardMaterial3D]:
+const LINE_PALE := 0.28                       # drawn softly, like a pencil on clay
+const LINE_INK := 0.62
+
+static func dress_dashes(mesh: ArrayMesh, _fading := false) -> Array[StandardMaterial3D]:
 	var under := StandardMaterial3D.new()
 	under.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	under.albedo_color = Color(0.96, 0.92, 0.84, 0.55)
+	under.albedo_color = Color(1.0, 0.97, 0.90, LINE_PALE)
 	under.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	under.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var ink := StandardMaterial3D.new()
 	ink.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	ink.albedo_color = Color(0.16, 0.14, 0.15)
+	ink.albedo_color = Color(0.30, 0.21, 0.17, LINE_INK)
 	ink.cull_mode = BaseMaterial3D.CULL_DISABLED
-	if fading:
-		ink.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		ink.render_priority = 1                  # over the underlay, which is transparent too
+	ink.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	ink.render_priority = 1                      # over the underlay, which is transparent too
 	mesh.surface_set_material(0, under)
 	mesh.surface_set_material(1, ink)
 	return [under, ink]

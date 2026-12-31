@@ -222,6 +222,7 @@ static func make(island: Island, p_plan: Dictionary, you: Array[Kin], p_hunter: 
 	var kinds := [Site.BERRIES, Site.SHELTER, Site.WARM]
 	var turn := absi((str(p_plan.get("seed", "x")) + ":kinds").hash())
 	for i in island.sites.size(): s.site_kind.append(kinds[(turn % 3 + i * (1 + turn / 3 % 2)) % 3])
+	s._stand_stones()
 	for f in island.fossils: s.finds.append({"p": f, "taken": false, "kind": 0})
 	s._bucket()
 	for k in count:
@@ -261,6 +262,29 @@ func _add(role: int, kin: Kin, at: Vector2) -> Beast:
 static func most_hp(b: Beast) -> float:
 	var h := 1.0 if b.role != Role.HUNTER else 2.7
 	return h * pow(b.kin.bulk, 0.35)
+
+
+## The sheltered nest place has a half ring of stones round it, as solid as any other. Its open side looks the way the
+## journey goes, so nobody who walks towards the far nest is caught in it, and there is room to pass between two stones.
+func _stand_stones() -> void:
+	for i in isl.sites.size():
+		if site_kind[i] != Site.SHELTER: continue
+		var p := isl.sites[i]
+		var from := (isl.nest - p).angle()
+		for k in 5:
+			var rad: float = [0.32, 0.40, 0.46, 0.38, 0.30][k]
+			var at := p + Vector2.from_angle(from + (k - 2) * 0.80) * 1.85
+			var n := isl.node_at(at.x, at.y)
+			if isl.land[n] == 0 or isl.coast[n] < 0.8 or isl.bog[n] > 0.05 or isl.band(at.x, at.y) > 0.0: continue
+			var free := true
+			for f in isl.food: if f.distance_to(at) < rad + 0.55: free = false
+			for f in isl.fossils: if f.distance_to(at) < rad + 0.5: free = false
+			for q in isl.boulders: if Vector2(q.x, q.y).distance_to(at) < q.z + 0.2: free = false
+			if not free: continue
+			isl.boulders.append(Vector3(at.x, at.y, rad))
+			for j in Island.NZ:
+				for x in Island.NX:
+					if Vector2(x - Island.HX, j - Island.HZ).distance_to(at) < rad + 0.1: isl.rock[j * Island.NX + x] = 1
 
 
 ## Where the boulders, the hedge and the holes are, in strips, so a body only looks at what is near.
@@ -1928,7 +1952,10 @@ func _body(b: Beast) -> void:
 		var drag: float = [2.6, 1.6, 0.3, 0.0][f] if f >= 2 or b.kin.step(Kin.LEGS) < 2 else 3.6      # on long legs: it stands, and gets on slowly
 		b.vel *= 1.0 - minf(drag * deep * 1.6 * DT, 0.9)
 		if f < 2 and deep > 0.4 and b.kin.step(Kin.LEGS) < 2:
-			b.sink += DT * (0.45 if f == 0 else 0.32) * (0.8 if gentle else 1.0)
+			var rate: float = (0.45 if f == 0 else 0.32) * (0.8 if gentle else 1.0)
+			# the lake that crosses an island is never narrow enough to run through, unless the bones are hollow
+			if isl.barrier == Kin.FINS and b.role == Role.PACK and in_band(b.pos) and not Odd.has(b.kin.odd, Odd.HOLLOW): rate = 0.85 if f == 0 else 0.65
+			b.sink += DT * rate
 			b.vel *= 1.0 - b.sink * DT * 3.0
 			if b.sink >= 0.55 and b == leader and isl.barrier == Kin.FINS and missing != Kin.FINS: _fail(b, "It is deeper than it looks.")
 			if b.sink >= 1.0:

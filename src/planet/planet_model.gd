@@ -306,7 +306,7 @@ func _build_dashes(i: int, out: PackedFloat32Array) -> MeshInstance3D:
 			var c := pts[seg].lerp(pts[seg + 1], clampf((at - cum[seg]) / maxf(cum[seg + 1] - cum[seg], 0.00001), 0.0, 1.0)).normalized()
 			var across := (pts[seg + 1] - pts[seg]).cross(c).normalized()
 			# round ends, like a mark made with the end of a tool
-			var half := 0.011 * (0.55 if s == 0 or s == steps else 1.0)
+			var half := 0.0065 * (0.55 if s == 0 or s == steps else 1.0)
 			for side: float in [-1.0, 1.0]:
 				verts.append((c + across * half * side).normalized() * 1.004)
 				normals.append(c)
@@ -321,7 +321,8 @@ func _build_dashes(i: int, out: PackedFloat32Array) -> MeshInstance3D:
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	var m := StandardMaterial3D.new()
-	m.albedo_color = CHALK
+	m.albedo_color = Color(CHALK, 0.55)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.roughness = 1.0
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var mi := _solid(mesh, m, _globe)

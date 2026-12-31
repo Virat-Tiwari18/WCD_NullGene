@@ -23,14 +23,21 @@ func _init() -> void:
 	for i in p.length:
 		var k := p.you.copy()
 		for j in i + 1: k.set_step(p.order[j], 2)
+		var dear := p.you.copy()                                   # and for the other answer every time
+		for j in i + 1:
+			for f in p.you.answers(p.order[j]): if f != p.order[j]: dear.set_step(f, maxi(dear.step(f), Kin.need(p.order[j], f)))
+		ok(dear.clay() <= int(p.islands[i].clay), "island %d: and for the other answer (%d)" % [i + 1, dear.clay()])
 		ok(p.you.step(p.order[i]) == 1 and k.clay() <= int(p.islands[i].clay), "island %d: one step is missing, and there is clay for it (%d of %d)" % [i + 1, k.clay(), int(p.islands[i].clay)])
 	var won := 0
 	for n in 3: won += 1 if _journey(RunPlan.FIRST, n) else 0
 	ok(won >= 2, "the first journey: %d of 3" % won)
+	won = 0
+	for n in 3: won += 1 if _journey(RunPlan.FIRST, n, true) else 0
+	ok(won >= 2, "the first journey with the other answer and many weak young: %d of 3" % won)
 	var a := OS.get_cmdline_user_args()
 	var more := int(a[0]) if a.size() > 0 else 4
 	won = 0
-	for n in more: won += 1 if _journey("new%d" % n, n) else 0
+	for n in more: won += 1 if _journey("new%d" % n, n, n % 2 == 1) else 0
 	ok(won * 3 >= more * 2, "other journeys: %d of %d" % [won, more])
 	var g := Guide.new()
 	var kins: Array[Kin] = [p.you]
@@ -47,7 +54,7 @@ func _init() -> void:
 	quit(_bad)
 
 
-func _journey(word: String, n: int) -> bool:
+func _journey(word: String, n: int, other := false) -> bool:
 	var plan := RunPlan.make(word, [], true)
 	var kins: Array[Kin] = [plan.you]
 	var count := 4
@@ -89,10 +96,16 @@ func _journey(word: String, n: int) -> bool:
 						elif s.hearts >= s.price_brood():
 							var k: Kin = kins[kins.size() - 1].copy()
 							k.generation += 1
-							k.set_step(s.isl.barrier, k.step(s.isl.barrier) + 1)
-							if k.design.of_family(s.isl.barrier).is_empty(): k.design.sprout(s.isl.barrier, k.seed_text)
+							var bar := s.isl.barrier
+							var ways := k.answers(bar)
+							var f: int = ways[ways.size() - 1] if other else ways[0]
+							if k.passes(bar) == 0:
+								k.set_step(f, Kin.need(bar, f))                 # the table of a new player takes the whole way at once
+								if f != bar and int(Kin.OTHER[bar][2]) == 1: k.branch |= 1 << f
+							if k.design.of_family(f).is_empty(): k.design.sprout(f, k.seed_text)
 							k.grow()
-							s.breed(k, 3)
+							var how: Array = WildSim.MANY if other else WildSim.STRONG
+							s.breed(k, int(how[0]), how)
 							broods += 1
 					"young":
 						var b := g._heir()

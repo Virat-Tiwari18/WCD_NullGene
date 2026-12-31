@@ -175,7 +175,7 @@ func _draw_slots(s: float) -> void:
 			var breathe := 0.0 if shaper.less_motion else sin(t * 2.4) * 3.0
 			var ring := PackedVector2Array()
 			for k in 48: ring.append(mid + Vector2.from_angle(TAU * k / 48.0) * (47.0 + breathe) * s)
-			_dashed_loop(ring, 2.2 * s, 9.0 * s, CORAL)
+			_dashed_loop(ring, 1.5 * s, 6.0 * s, Color(CORAL, 0.8))
 		var y := rect.end.y - 1.0 * s
 		for k in step:
 			var x := rect.get_center().x + (k - (step - 1) * 0.5) * 13.0 * s

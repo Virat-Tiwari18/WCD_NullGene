@@ -26,8 +26,8 @@ const CRUMBS := 16
 const DRAW_Y := 0.88                      # middle of the drawing on the egg
 const DRAW_HALF := 0.43
 const PERIOD := 0.155                     # one dash and its gap, metres
-const INK_HALF := 0.027
-const PALE_HALF := 0.056
+const INK_HALF := 0.016
+const PALE_HALF := 0.030
 const RISE_FROM := 0.75
 const RISE_TO := 2.45
 const PART_ACROSS := 1.15                 # the widest side of the part that comes out
@@ -335,8 +335,8 @@ func _ring_strength() -> float:
 
 func _fade_line(a: float) -> void:
 	_line.visible = a > 0.01
-	_line_mats[0].albedo_color.a = 0.55 * a
-	_line_mats[1].albedo_color.a = a
+	_line_mats[0].albedo_color.a = IslandView.LINE_PALE * a
+	_line_mats[1].albedo_color.a = IslandView.LINE_INK * a
 
 
 ## Bits of shell that fly when the top comes off, and stay lying in the nest.
@@ -951,7 +951,7 @@ static func _empty_line() -> ArrayMesh:
 	for pass_k in 2:
 		var flat := PackedVector2Array()
 		var idx := PackedInt32Array()
-		_dash(line, true, 0.052 if pass_k == 1 else 0.11, flat, idx, 0.34)
+		_dash(line, true, 0.030 if pass_k == 1 else 0.055, flat, idx, 0.34)
 		var verts := PackedVector3Array()
 		for q in flat:
 			verts.append(Vector3(q.x, q.y, 0.004 if pass_k == 1 else 0.0))

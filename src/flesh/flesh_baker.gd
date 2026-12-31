@@ -686,7 +686,8 @@ func _net() -> void:
 				var q := org + Vector3(ci, j + ((c >> 1) & 1), k + (c >> 2)) * cell
 				x = _sdf(q)
 				val[m] = x
-				if even: val[m - ci + (nx - 1 - ci)] = x
+				# only where nobody has been: a value changed after its cell was laid would leave a hole in the skin
+				if even and val[m - ci + (nx - 1 - ci)] > 1e19: val[m - ci + (nx - 1 - ci)] = x
 			x8[c] = x
 			if x < 0.0: mask |= 1 << c
 		if mask == 0 or mask == 255:

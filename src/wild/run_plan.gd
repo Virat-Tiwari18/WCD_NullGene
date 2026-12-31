@@ -68,7 +68,7 @@ static func make(text: String, past: Array = [], short := false) -> RunPlan:
 			"seed": "%s:%d" % [text, i], "index": i, "barrier": b, "clay": CLAY[i], "slope": r.randf_range(0.3, 0.75),
 			"wind": 0.85 if (kinds != 1 or b == Kin.SPIKES) else 0.0, "water": r.randf_range(0.4, 0.7) if (kinds != 0 or b == Kin.FINS) else 0.0,
 			"bird": i >= 1, "hunters": [1, 1, 2, 2, 3][i], "grazers": [5, 6, 6, 7, 7][i]})
-	if p.length == SHORT:                         # always clay enough for the part an island asks for
+	if p.length == SHORT:                         # always clay enough for either part an island asks for
 		for i in SHORT: p.islands[i].clay = maxi(CLAY[i], p.you.clay() + _next_steps(p, i))
 	if text == LESSON: p.islands[0].merge({"wind": 0.0, "water": 0.0, "slope": 0.3, "clay": 9, "bird": false, "hunters": 0, "grazers": 3}, true)
 	for k: Kin in [p.you, p.hunter, p.grazer]: k.grow()
@@ -77,7 +77,10 @@ static func make(text: String, past: Array = [], short := false) -> RunPlan:
 
 static func _next_steps(p: RunPlan, i: int) -> int:
 	var n := 0
-	for k in i + 1: n += Kin.clay_of(p.order[k], 2) - Kin.clay_of(p.order[k], 1)
+	for k in i + 1:
+		var dear := 0                                       # whichever of the two answers is taken
+		for f in p.you.answers(p.order[k]): dear = maxi(dear, Kin.clay_of(f, Kin.need(p.order[k], f)) - Kin.clay_of(f, p.you.step(f)))
+		n += dear
 	return n
 
 
