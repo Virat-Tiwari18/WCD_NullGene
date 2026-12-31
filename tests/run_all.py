@@ -99,7 +99,7 @@ def suite(name, script, args, limit):
     return name, state, time.time() - start, bad
 
 
-def balance(counts, judge):
+def balance(counts, judge, jobs=3):
     """Journeys of the late, clumsy player (tests/person.gd). counts: normal, easy, new player."""
     start = time.time()
     normal, easy, new = counts
@@ -119,7 +119,7 @@ def balance(counts, judge):
         bad = first_bad(text) or ("" if code == 0 else "HANG" if code is None else f"ended with code {code}")
         return rows, bad
 
-    with futures.ThreadPoolExecutor(3) as pool:
+    with futures.ThreadPoolExecutor(min(max(jobs, 1), 3)) as pool:
         results = list(pool.map(one, shards))
     rows = [r for got, _ in results for r in got]
     bad = [b for _, b in results if b]
@@ -180,7 +180,7 @@ def main():
             print(f"{r[1]:4}  {r[0]:14} {r[2]:6.0f} s  {r[3]}", flush=True)
     if "balance" in alone:
         counts = [int(x) for x in a.balance.split(",")]
-        results.append(balance(counts, a.balance == "8,0,4"))
+        results.append(balance(counts, a.balance == "8,0,4", a.jobs))
     print("\n--- all")
     order = {n: i for i, n in enumerate(names)}
     for r in sorted(results, key=lambda r: order[r[0]]):
