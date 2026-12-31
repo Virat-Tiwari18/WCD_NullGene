@@ -18,7 +18,7 @@ func _initialize() -> void:
 func _run() -> void:
 	await process_frame
 	var only := OS.get_cmdline_user_args()
-	for part: String in ["restart", "window", "skips", "version", "pad"]:
+	for part: String in ["restart", "window", "skips", "version", "pad", "keys"]:
 		if only.is_empty() or part in only: await call("_" + part)
 	print("%d fails" % _bad)
 	quit(_bad)
@@ -193,6 +193,18 @@ func _pad() -> void:
 	ok(g.settings.help_rows().size() > 10, "the controls page has rows for the pad")
 	g.queue_free()
 	await process_frame
+
+
+## A keyboard on which Z stands where W is elsewhere: the card and the lines say Z.
+func _keys() -> void:
+	WildInput.namer = func(key: Key) -> String: return "Z" if key == KEY_W else OS.get_keycode_string(key)
+	ok(TaskCard.label("W") == "Z" and TaskCard.label("Shift") == "Shift", "the drawing of the keys shows Z")
+	var line: Array = Ink._bits("Hold down [W]. [WASD] to walk.")
+	ok(line[1][0] == "Z" and line[3][0] == "ZASD", "and so does a line: %s" % str(line.map(func(b: Array) -> String: return b[0])))
+	WildInput.on_pad = true
+	ok(Ink._bits("Press [W].")[1][0] == "W", "a button of the pad is never renamed")
+	WildInput.on_pad = false
+	WildInput.namer = Callable()
 
 
 ## The name on the title follows the window.

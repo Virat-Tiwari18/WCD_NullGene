@@ -275,6 +275,11 @@ func _goal(what: String, at: Vector2, r: float, k: float) -> void:
 		"tick": Signs.tick(_page, at, r * 0.9, _a)
 
 
+## What stands on a key of the drawing: letters as they are printed on this keyboard.
+static func label(name: String) -> String:
+	return WildInput.name_of(KEYS[name][0]) if name.length() == 1 else name
+
+
 ## The left hand's part of a keyboard and a mouse. What is needed is dark and nudges; the rest is only there to find it by.
 func _picture(at: Vector2, marks: Array, k: float) -> void:
 	var u := KEY * k
@@ -288,10 +293,10 @@ func _picture(at: Vector2, marks: Array, k: float) -> void:
 		var middle := Vector2(r.get_center().x, r.get_center().y + 7.0 * k)
 		if on:
 			Ink.plate(_page, r, _a, Ink.WARM if down else Ink.INK, 8.0 * k)
-			Ink.write(_page, _small, name, middle, roundi(21 * k), Ink.PAPER, _a, 0.5, false)
+			Ink.write(_page, _small, label(name), middle, roundi(21 * k), Ink.PAPER, _a, 0.5, false)
 		else:
 			_box(r, 7.0 * k, Color(Ink.SOFT, 0.45 * _a), 1.5 * k)
-			Ink.write(_page, _small, name, middle, roundi(20 * k), Ink.SOFT, 0.62 * _a, 0.5, false)
+			Ink.write(_page, _small, label(name), middle, roundi(20 * k), Ink.SOFT, 0.62 * _a, 0.5, false)
 	var m := Rect2(at + Vector2(262.0, 22.0) * k, Vector2(66.0, 108.0) * k)
 	var move := marks.has("Mouse")
 	if move and not less_motion: m.position.x += sin(_beat * 3.0) * 9.0 * k - 6.0 * k

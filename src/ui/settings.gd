@@ -23,15 +23,15 @@ const TEXT := Ink.INK
 ## what to press on keys and mouse, what to press on a gamepad, what it does. The page shows the column of the hands in use.
 const HELP := [
 	["On the island", "On the island", ""],
-	["WASD, mouse", "Left stick, right stick", "Walk and look around"],
+	["[WASD], mouse", "Left stick, right stick", "Walk and look around"],
 	["Shift", "Right trigger", "Run"],
 	["Space", "A", "Jump. With wings, hold it to glide"],
 	["Click", "X", "Attack"],
-	["E", "B", "Eat, build a nest, lay eggs, dig, pick things up"],
-	["F or right-click", "Y", "Use your special part"],
-	["R or middle-click", "D-pad right", "Switch to the next special part"],
-	["Q", "LB", "Call your pack"],
-	["C or Ctrl", "RB", "Crouch"],
+	["[E]", "B", "Eat, build a nest, lay eggs, dig, pick things up"],
+	["[F] or right-click", "Y", "Use your special part"],
+	["[R] or middle-click", "D-pad right", "Switch to the next special part"],
+	["[Q]", "LB", "Call your pack"],
+	["[C] or Ctrl", "RB", "Crouch"],
 	["Tab", "View", "Switch to the young one that has grown up"],
 	["Scroll", "D-pad up and down", "Zoom"],
 	["While you shape the body", "While you shape the body", ""],
@@ -184,7 +184,7 @@ func help_rows() -> Array:
 	var out := []
 	for r: Array in HELP:
 		if r[col] == "" or (fresh and r[2] == "Zoom"): continue
-		out.append([r[col], r[2]])
+		out.append([WildInput.printed(r[col]).replace("[", "").replace("]", ""), r[2]])
 	return out
 
 

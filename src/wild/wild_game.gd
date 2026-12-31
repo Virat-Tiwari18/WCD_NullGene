@@ -692,7 +692,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			camera.hurry()
 			knows["skipped"] = true                        # said once is enough
 		return
-	var pressed: bool = (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_TAB) or (event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_BACK)
+	var pressed: bool = (event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_TAB) or (event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_BACK)
 	if pressed:
 		var b := heir()
 		if b: sim.lead_young(b)
@@ -794,7 +794,7 @@ func lay(k: Kin, how: Array = WildSim.STRONG) -> void:
 	for w: int in Kin.WITS if not (fresh() or practising()) else {}:
 		# the roar needs a mouth and heat sight needs eyes: without them there is nothing to press
 		if w == k.generation and w > _said_wits and (w != Kin.SHOUT or k.can_roar()) and (w != Kin.WARMTH or k.can_heat()):
-			hud.say(Kin.WITS[w].format({"special": "Y" if input.device == "pad" else "F"}), 4.0)
+			hud.say(Kin.WITS[w].format({"special": "Y" if input.device == "pad" else WildInput.name_of(KEY_F)}), 4.0)
 			_said_wits = w
 
 

@@ -37,7 +37,10 @@ const ACTIONS := {
 	"wild_pause": {"keys": [KEY_ESCAPE], "pad": [JOY_BUTTON_START]},
 }
 
-var device := "keys"                          # "keys" or "pad": what the hints name
+var device := "keys":                         # "keys" or "pad": what the hints name
+	set(v):
+		device = v
+		on_pad = v == "pad"
 var fresh := false                            # somebody who has never played: calmer, and no zoom
 var enabled := true:                          # false while a menu is up: nothing is read
 	set(v):
@@ -47,6 +50,10 @@ var mouse_sense := 0.0026
 var look := 1.0                               # the look speed of the settings, for mouse and stick
 var up := 1.0                                 # -1: up and down the other way round
 var pad_id := 0
+
+static var on_pad := false                    # the hands are on a pad: its buttons are never renamed
+static var namer := Callable()                # tests: func(physical: Key) -> String stands for the keyboard
+static var _keys_in: RegEx
 
 var hold_pause := false                       # on the practice island Start held skips it, so the pause waits for a short press to end
 var _start_at := -1
@@ -62,6 +69,31 @@ var _zoom := 0.0
 
 func _ready() -> void:
 	register()
+
+
+## What is printed on the key that stands where QWERTY has `key`: Z for W on a French keyboard. Where nothing can be asked,
+## or the sign is not one the type has, the QWERTY name.
+static func name_of(key: Key) -> String:
+	if namer.is_valid(): return namer.call(key)
+	if DisplayServer.get_name() != "headless":
+		var s := OS.get_keycode_string(DisplayServer.keyboard_get_label_from_physical(key))
+		if s.length() == 1 and s.unicode_at(0) < 0x250: return s
+	return OS.get_keycode_string(key)
+
+
+## The letter keys of a line, "[E]" or "[WASD]", renamed to what is printed on this keyboard. Walking and using are by place,
+## so the sign can differ; the table's M, V, X, Z are by letter and are never written this way.
+static func printed(text: String) -> String:
+	if on_pad or not "[" in text: return text
+	if _keys_in == null: _keys_in = RegEx.create_from_string("\\[(WASD|[A-Z])\\]")
+	var out := ""
+	var from := 0
+	for m in _keys_in.search_all(text):
+		var names := ""
+		for c in m.get_string(1): names += name_of(OS.find_keycode_from_string(c))
+		out += text.substr(from, m.get_start() - from) + "[%s]" % names
+		from = m.get_end()
+	return out + text.substr(from)
 
 
 ## Puts the actions into the InputMap, once.

@@ -1590,7 +1590,7 @@ func _lines() -> void:
 	if eggs >= 0:
 		line = WildWords.BROODS[eggs]
 		sub_line = ""
-	if pad: line = line.replace("F: ", "Y: ")                # the special part has another button there
+	line = line.replace("F: ", "%s: " % ("Y" if pad else WildInput.name_of(KEY_F)))      # the key as printed, or the button the special part has on a pad
 	if not in_hand.is_empty() or first and eggs >= 0:
 		line = ""
 		sub_line = ""

@@ -63,7 +63,7 @@ static func keyed(on: CanvasItem, font: Font, text: String, at: Vector2, px: int
 
 static func _bits(text: String) -> Array:
 	var out := []
-	var rest := text
+	var rest := WildInput.printed(text)
 	while rest != "":
 		var i := rest.find("[")
 		var j := rest.find("]", i)
