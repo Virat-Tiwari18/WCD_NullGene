@@ -29,19 +29,19 @@ const STEPS: Array = [
 	["Ear holes", "Ears", "Bat ears", "Fan ears"], ["Nostrils", "Nose", "Bloodhound", "Trunk"], ["Warts", "Stink", "Poison", "Shock"],
 ]
 const DOES: Array = [
-	["You see a little further.", "You see through mist.", "F: warmth shows, even behind hills.", "Nothing comes from behind unseen."],
-	["You bite, and eat a little faster.", "You chew through thorns and crack nuts.", "Your bite does twice the harm.", "Plants fill you twice as much."],
-	["A bit faster.", "Faster, and you can climb.", "You pounce twice as far.", "Your jump becomes a great leap."],
-	["You reach the high berries.", "You drag stones away.", "What you catch cannot run.", "Stones fly twice as far, and hurt."],
-	["You turn on the spot.", "You keep your balance on glazed clay.", "F: a lash that throws them back.", "You carry food for a long way."],
-	["Bites hurt less.", "The stare hardly burns.", "F: a charge. Stones break too.", "F: the pack huddles. Nothing gets in."],
-	["You sink more slowly.", "You swim.", "F: a burst of speed.", "Water hides you completely."],
-	["Your hops carry further.", "Hold jump in the air: you glide.", "From the air your pounce kills.", "The wind lifts you instead of throwing you."],
-	["You hold on in a gust.", "A storm cannot move you.", "Your pounce knocks them over.", "Whoever bites you regrets it."],
-	["Warnings come earlier.", "You feel what is under the ground.", "F: grazers come to you.", "Hearts come faster."],
-	["You hear danger a little sooner.", "You hear hunters creep up on you.", "F: a shriek. The echo shows what hides.", "Your call reaches the whole island."],
-	["You smell the nearest berries.", "You smell what is buried.", "You smell where animals went.", "You reach high berries. F: you blow others over."],
-	["You taste awful. Hunters let go.", "F: a cloud nobody wants to stand in.", "Whoever you bite stays poisoned.", "F: a jolt. Biting you hurts, too."],
+	["You see a little further.", "You see the holes in the mist.", "F: you see body heat, even behind hills.", "Nothing can sneak up behind you."],
+	["You bite and eat a little faster.", "You can chew through thorns and crack nuts.", "Your bite does twice the damage.", "Plants fill you twice as much."],
+	["You run a bit faster.", "You run faster and can climb.", "You pounce much further.", "You jump much higher and further."],
+	["You can reach high berries.", "You can drag stones away.", "Animals you bite can't run away.", "You throw stones twice as far, and they hurt more."],
+	["You turn faster.", "You keep your balance on wet slopes.", "F: a tail lash that throws attackers back.", "You can store almost twice as much food."],
+	["Bites hurt less.", "The stare hardly burns you.", "F: a charge that also breaks stones.", "F: nobody can bite your pack for a few seconds."],
+	["You sink more slowly.", "You can swim.", "F: a burst of speed.", "Hunters can hardly see you in water."],
+	["You jump further.", "Hold jump in the air to glide.", "A pounce from the air does twice the damage.", "Strong wind lifts you up."],
+	["You hold on better in the wind.", "A storm can't push you back.", "Your pounce knocks others over.", "Whoever bites you gets hurt."],
+	["Warnings come earlier.", "You notice snappers under the ground.", "F: grazers come to you.", "Your pack makes hearts faster."],
+	["You hear danger a little sooner.", "You hear hunters sneaking up on you.", "F: a shriek that shows what is hidden.", "The whole island hears your call."],
+	["You smell the nearest berries.", "You smell what is buried.", "You smell where animals went.", "You reach high berries. F: blow others over."],
+	["You taste awful. Hunters let go of you.", "F: a stink cloud that keeps others away.", "Your bite poisons.", "F: an electric jolt. Biting you hurts, too."],
 ]
 const COST: Array[int] = [1, 1, 1, 2, 1, 2, 1, 2, 2, 1, 1, 1, 2]        # clay for the first step; every further step is one more
 

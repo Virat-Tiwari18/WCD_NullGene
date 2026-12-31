@@ -38,7 +38,7 @@ References from Spore were used only for how free the bodies are. Nothing may lo
 | `c2_hunter` | Good weirdness, but must speak our visual language. New hunters: `c3_hunter_*`. |
 | `c2_brute` | No. Straight out of Spore. |
 
-Second round, made after those verdicts (31 December, waiting for a yes or no):
+Second round, made after those verdicts (31 December) and used as the reference for hunters, senses and glands:
 
 | Concept | What it is for |
 |---|---|
@@ -99,3 +99,4 @@ Shown first as pictures and a clip from a look study made of the real game (`tes
 | Tone of the text | Plain sentences: what happened and what to do. The dry one-liners are gone. |
 | Ending | "You were the missing piece", then the credits. No count of islands, generations and losses. |
 | Credits | Virat Tiwari, Winter Capstone Project, Digis and IITGN. Godot and Blender first, then the AI models, then "Code written with AI", then Spore as inspiration. |
+| What the parts promise | The one line per part at the table is written plainly and checked against the rules. The throwing arm promised longer throws and did not have them. Now it throws twice as far. |

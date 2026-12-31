@@ -1,20 +1,62 @@
 # Null Gene: code guide
 
-Architecture and file map for branch `pack-leader` (Godot 4.8, GDScript, Forward+). For the older herd version archived under `src/core/sim.gd`, see [DESIGN_HERD.md](DESIGN_HERD.md). For game design and decisions, see [DESIGN.md](DESIGN.md) and [DECISIONS.md](DECISIONS.md).
+Which script does what, how a frame runs, and how to test it. Branch `pack-leader`, Godot 4.8, GDScript, Forward+. The main scene is `scenes/wild.tscn` (`src/wild/wild_game.gd`).
 
-**Important:** several packages from `.local/plan/PLAN.md` are actively being written in parallel right now. This document distinguishes clearly between the **committed base** (`HEAD` `e256e67`) and **files still being built / not yet complete**.
+For the design see [DESIGN.md](DESIGN.md), for the reasons [DECISIONS.md](DECISIONS.md). The first version of the game (29 December) is still in the repository and described in [DESIGN_HERD.md](DESIGN_HERD.md).
 
 ## 1. Directory and file map
 
-### Pack-leader simulation (`src/wild/` — committed base)
+The rule for the whole project: **the rules know nothing about pictures.** `WildSim` has no nodes and can run a whole island without a window. The view, the sound and the HUD read it and its list of events, and change nothing in it.
+
+### Rules (`src/wild/`, `src/core/`)
 
 | File | Role |
 | --- | --- |
-| `src/wild/kin.gd` | `Kin`: species genome (`steps[13]`, `branch`, `null_gene`, `design`, `looks`, `odd`, `generation`), clay cost (`clay_of`, `clay`), stat computation (`measure`, `grow`), step/effect text (`STEPS`, `DOES`), and generation-based intelligence (`WITS`, `knows`, `can_tool`, `can_heat`, `can_roar`). |
-| `src/wild/run_plan.gd` | `RunPlan`: generates a 5-island run from a seed text (`order`, `CLAY`, `islands`, `you`, `hunter`, `grazer`). Can reuse past species as rivals. |
-| `src/wild/wild_sim.gd` | `WildSim`: pure rules with no scene nodes. Fixed tick `DT = 1/60`. Holds `Beast`, `Wish`, `Ev` enums, pack following, hunter/grazer AI, barriers, weather, bird, watcher stare, carried stones/sticks, eggs, hearts, `powers()`, `scent()`, `shown()`, `offers()`, `breed()`, `again()`, `lead_young()`, and `answer()`. |
+| `src/wild/kin.gd` | `Kin`: one species. Its genome (`steps[13]`, `branch`, `null_gene`), shape, looks and generation, what a part costs (`COST`), what the numbers do (`measure`, `grow`), and what a generation knows (`WITS`). |
+| `src/wild/run_plan.gd` | `RunPlan`: a whole journey from one word: five barriers in order, islands, clay limits, rivals. `FIRST` is the first journey everybody gets, `LESSON` the tutorial island. |
+| `src/wild/wild_sim.gd` | `WildSim`: the rules of one island. Fixed tick `DT = 1/60`. Walking, pack, hunters, grazers, barriers, weather, sea, fish, bird, eggs and hearts. |
+| `src/wild/wild_save.gd` | `WildSave`: `user://wild.json` with the journey in progress, earlier species and whether the tutorial is done. Only usable values are read back. |
+| `src/core/island.gd` | `Island`: the ground of one island on a 45 x 33 grid, barrier, food, nests, boulders. Made by `make_wild()`. |
+| `src/core/sea.gd` | `Sea`: shore, depth and rocks round an island. Rules and picture both read it, so nobody swims through a rock you can see. |
+| `src/core/odd.gd` | `Odd`: the mutations to choose from after an island. |
 
-### Procedural body pipeline (`src/flesh/` — committed base)
+### The game round the rules (`src/wild/`)
+
+| File | Role |
+| --- | --- |
+| `src/wild/wild_game.gd` | `WildGame`: from the opening card to the ending. Which island, when the table opens, who takes over, what is saved. |
+| `src/wild/lesson.gd` | `Lesson`: the tutorial island, twelve tasks one after another, and what is made easy for it. |
+| `src/wild/wild_input.gd` | `WildInput`: keyboard, mouse and gamepad become one `Wish`. |
+| `src/wild/lead_camera.gd` | `LeadCamera`: the camera behind the leader. Looks over followers and round rocks, flies over a new island. |
+| `src/wild/wild_view.gd` | `WildView`: draws the island, the animals, food, nests, weather and time of day. |
+| `src/wild/barrier_view.gd` | One look for each of the ten barriers. |
+| `src/wild/big_fish.gd`, `big_bird.gd`, `sea_life.gd`, `home_marks.gd`, `splats.gd` | The fish at the edge of the map, the bird, the mussels, the stones round a hunter's home, the clay drops of the dead. |
+| `src/wild/flesh_bank.gd` | Bakes bodies on worker threads and keeps one per shape. |
+| `src/wild/shaper.gd` | `Shaper`: the studio table. Moulding, parts, one genetic step, undo. `shaper_marks.gd` draws over it, `shaper_icons.gd` makes the pictures of the parts. |
+| `src/wild/wild_hud.gd`, `wild_words.gd` | Everything written over the island, and every sentence of the game in one file. |
+| `src/wild/chapter.gd` | The card under the planet between islands. |
+| `src/wild/voice.gd`, `wild_sound.gd` | Voices computed from the body, and all other sound of an island. |
+| `src/wild/wild_ending.gd` | The last nest, the ancestors and the credits. |
+
+### Text and menus (`src/ui/`)
+
+| File | Role |
+| --- | --- |
+| `src/ui/ink.gd` | `Ink`: the only place that writes text. Dark ink on its own piece of paper, nothing below 20 px at 1080p. Use `Ink.write()`, `Ink.keyed()` for keys such as `[E]`, or `Ink.dress()` for a `Label`. |
+| `src/ui/opening.gd` | The first card: "A game by Virat Tiwari". |
+| `src/ui/title.gd` | The title and its buttons. |
+| `src/ui/settings.gd` | Pause, settings and the list of controls. |
+
+### Look (`src/look/`, `src/planet/`)
+
+| File | Role |
+| --- | --- |
+| `src/look/look.gd` | `Look`: light, sky, air, weather and quality in one place. Nobody else writes to the environment or the `look_*` shader globals. |
+| `src/look/sea_view.gd`, `prints.gd` | The water with its mirror, and footprints in the clay. |
+| `src/planet/planet.gd`, `planet.gdshaderinc` | Bends the flat island into a ball in the vertex shader. |
+| `src/planet/planet_model.gd` | The whole planet between islands, on the title and in the ending. |
+
+### Bodies (`src/flesh/`)
 
 | File | Role |
 | --- | --- |
@@ -25,61 +67,25 @@ Architecture and file map for branch `pack-leader` (Godot 4.8, GDScript, Forward
 | `src/flesh/shaders/flesh.gdshader` | Clay material with rest-space thumbprints, tool strokes, markings (`pattern_at`), belly/mouth/paw/gland colours, hurt tint, dark/sleep dimming, and emission glow. |
 | `src/flesh/shaders/flesh_eye.gdshader` | Eye sphere shader driven by `CUSTOM0` rest direction: white, iris ring, round or hunter slit pupil, `wide` dilation, night glow. |
 
-### Shared world, studio, and UI modules
+### Shared with the first version
 
 | File | Role |
 | --- | --- |
-| `src/core/island.gd` | `Island`: `45 x 33` grid (`1 m` spacing, `x` `-22..22`, `z` `-16..16`). `make_wild()` builds barrier bands (`BAND_X`, `BAND_HALF`, `band_x`, `band`, `side_of`), 18 food spots (`food_kind`), 3 nest sites (`sites`), hidden pits (`pits`), physical walls (`wall`), and throwable sticks/stones (`things`). `make()` remains for the older herd mode. |
-| `src/core/odd.gd` | `Odd`: 12 oddities bitmask, descriptions, and `offer()` selection. |
-| `src/core/tuning.gd` | Shared tuning parameters (passed to `Island.make_wild` and `WildSim`). |
-| `src/creature/looks.gd` | Species colour palettes, patterns, names, and variation helpers. |
-| `src/creature/shaders/clay_surface.gdshaderinc` | Shared clay noise, thumbprint height, `dented()` normal perturbation, and procedural `pattern_at()`. |
-| `src/island/island_view.gd` | Renders terrain, bog, gaze beam, boulders, food spots, reveal fog, and ground height queries. |
-| `src/island/goal_view.gd`, `find_view.gd` | Goal nest/egg (with hatch progress) and buried finds. |
-| `src/run/bird_view.gd` | Big bird mesh, shadow, dive, and claw positioning. |
-| `src/studio/studio.gd` | Studio light, backdrop, table, and camera rig. |
-| `src/ui/settings.gd`, `src/game/sfx.gd`, `src/game/save.gd` | Reused settings (`less_motion`), audio helpers, and save utilities. |
+| `src/core/tuning.gd` | Shared tuning numbers, passed to `Island.make_wild` and `WildSim`. |
+| `src/creature/looks.gd` | Colours, patterns and names of species. |
+| `src/creature/shaders/clay_surface.gdshaderinc` | Clay noise, thumbprints and markings, used by all clay shaders. |
+| `src/island/island_view.gd`, `goal_view.gd` | Ground, water in the bog, boulders, the colour that spreads as you walk, and the egg. |
+| `src/run/bird_view.gd` | How the bird circles, dives and carries. |
+| `src/studio/studio.gd`, `camera_rig.gd` | Lamp, backdrop and camera of the table. |
+| `src/game/sfx.gd`, `save.gd` | Sound helpers and safe writing of files. |
 
-### Work in progress (packages being built)
+### First version only
 
-At the time of writing, these files have been started in the working tree as untracked/modified work for `.local/plan/PLAN.md` packages R, V, H, T, P, S, and G, or are not yet finished. Do not treat them as stable or verified until their package tests pass:
+`src/core/{build,campaign,explain,flow,fossils,live,loose,run_record,sim,species,traits}.gd`, `src/creator/creator.gd`, `src/creature/{body_field,clay_join,creature_view,gait,species_kit}.gd`, `src/game/{aim_ring,game,main,natives,whistle}.gd`, `src/run/{result_text,run_view}.gd`, `src/table/*.gd`. The scene is `scenes/main.tscn`. These are only used by the game of 29 December, documented in [DESIGN_HERD.md](DESIGN_HERD.md).
 
-- **Package R (rules & tests):** active updates to `src/wild/wild_sim.gd`, `src/wild/run_plan.gd`, `src/core/island.gd`; planned `tests/wild_core.gd`.
-- **Package V (world view):** `src/wild/flesh_bank.gd`, `src/wild/barrier_view.gd`, `src/wild/splats.gd`, `src/wild/shaders/*.gdshader`; `wild_view.gd` still pending/in progress.
-- **Package H (controls, camera, HUD):** `src/wild/wild_input.gd`, `src/wild/lead_camera.gd`, `src/wild/wild_hud.gd`, `src/wild/wild_words.gd`.
-- **Package T (studio shaper table):** `src/wild/shaper_icons.gd`, `src/wild/shaper_marks.gd`; `shaper.gd` still pending/in progress.
-- **Package P (clay planet):** `src/planet/planet.gdshaderinc`, `project.godot` shader globals, `tests/look_planet.gd/.tscn`; `planet_model.gd` still pending/in progress.
-- **Package S (voice & sound):** `src/wild/voice.gd`, `src/wild/wild_sound.gd`, `assets/audio/wild/`, `tools/audio/`.
-- **Package G (game shell):** `src/wild/wild_game.gd`, `src/wild/wild_save.gd`, `src/wild/wild_ending.gd`.
+## 2. How a frame runs
 
-### Legacy herd-version modules (still in repo)
-
-`src/core/{build,campaign,explain,flow,fossils,live,loose,run_record,sim,species,traits}.gd`, `src/creator/creator.gd`, `src/creature/{body_field,clay_join,creature_view,gait,species_kit}.gd`, `src/game/{aim_ring,game,main,natives,whistle}.gd`, `src/run/{result_text,run_view}.gd`, `src/table/*.gd`. These implement the older 29 December game documented in [DESIGN_HERD.md](DESIGN_HERD.md).
-
-## 2. How a tick runs
-
-`WildSim.tick(wish)` runs at a fixed step `WildSim.DT = 1.0 / 60.0` with no scene nodes. If `over != ""`, the tick returns immediately. In order:
-
-1. `time += DT`
-2. `_day()`: advances the `190` s day/night curve (`dark`), emits `Ev.NIGHT` on transitions, cools down `heat`, `lure`, `echo`, and fades stink `clouds`.
-3. `_weather()`: schedules and runs gusts (`gust`) and the diving bird (`bird`), emitting `Ev.WARN`, `Ev.GUST`, `Ev.BIRD`, and `Ev.TOOK`.
-4. `_larder()`: regrows eaten food spots (up to 4 portions), expires old meat piles, and spawns new grazers (cap 10) or hunters (cap 4) once enough food is eaten.
-5. `_lead(w)`: applies player `Wish` to `leader` (call, held/tumble/pounce recovery, hand actions, special powers, eating, crouch, bite/throw/pounce, jump/glide, sprint breath, steering).
-6. For every other living beast:
-   - `Role.PACK`: `_follow(b, w)` (follows the leader's trail or forms a loose bunch, ducks in gusts if `DUCK` known, flanks prey if `FLANK` known, defends against hunters, forages nearby, avoids known pits if `HOLES` known).
-   - `Role.HUNTER`: `_hunt(b)` (roam, stalk from behind, rush, bite, flee when outnumbered or wounded, eat meat).
-   - `Role.GRAZER`: `_graze(b)` (eat bushes, obey lure, flee from hunters or meat-eating packs).
-7. `_crowd()`: soft pairwise separation between living non-held beasts (leader stays unpushed).
-8. `_body(b)` for every living beast: hurt/hidden/poison timers, stink cloud evasion, age-based `size` (`0.45..1.0`), breath recovery/winded check, pack hunger and young growth (`75` s passive), wind push, slope resistance and glaze sliding, bog drag/sinking, air/glide integration, wall/boulder/coast collision (`_walls`), pit/snapper hazards (`_hazards`), and canyon fall check.
-9. `_stare()`: sweeps the watcher beam on `SHELL` islands, burning visible non-hunter beasts and emitting `Ev.BURN` / `Ev.FAILED` / `Ev.MISSING`.
-10. `_carried()`: updates held and thrown sticks/stones and dragged wall boulders.
-11. `_eggs()`: hatches ready eggs into young pack members (`age = 0.0`, `Ev.BORN`).
-12. `_love()`: increments `hearts` based on fed, calm pack members (`food > 0.55`, `fear < 0.3`), emitting `Ev.HEART` on each whole heart.
-13. `_mark_trail()`: records leader trail waypoints every `TRAIL = 0.22` m (trimmed past 900 entries).
-14. Prunes `Do.DEAD` beasts whose death timer `t > 4.0`.
-15. `_ends()`: checks total wipe (`over = "gone"`, `Ev.OVER`), barrier crossing (`crossed = true`, puts un-equipped stragglers to `Do.OLD` after 7 s), and win condition (`leader` near `isl.goal` with `mini(3, pack.size())` pack members for `0.6` s -> `over = "won"`, `Ev.WIN`).
-
-Planned outer frame loop (from `.local/plan/PLAN.md`, implemented in `wild_game.gd` when Package G lands):
+`wild_game.gd` does this every frame:
 
 ```gdscript
 wish = input.read(camera)
@@ -95,6 +101,23 @@ hud.step(dt)
 sound.take(events)
 sound.step(dt)
 ```
+
+`WildSim.tick(wish)` runs in this order. If `over` is set it returns at once.
+
+1. `_index()` sorts the living by role.
+2. `_day()`, `_rain()`, `_weather()`: time of day (190 s a day), rain, gusts and the bird.
+3. `_larder()`: food grows back. With enough food, more grazers and hunters appear.
+4. `_lead(w)`: the player's wish moves the leader.
+5. `_follow(b)`, `_hunt(b)` or `_graze(b)` for everybody else.
+6. `_crowd()`: bodies push each other apart. The leader is never pushed.
+7. `_body(b)` for every living animal: hunger, breath, growing up, wind, slopes, bog, sea, flight, walls and pits.
+8. `_way()`: helps a pack that waits at the far nest, so that nobody gets stuck.
+9. `_fish()`, `_stare()`, `_carried()`, `_eggs()`: the fish, the watcher's beam, things carried and thrown, hatching.
+10. `_love()`: fed and calm animals make hearts.
+11. `_mark_trail()`: the path the pack follows.
+12. `_ends()`: is the pack gone, is the barrier crossed, is the island won.
+
+Whatever happens is added to `events` as `[Ev.SOMETHING, ...]`. That list is the only way pictures, words and sound learn about it.
 
 ## 3. How a body is baked and animated
 
@@ -124,52 +147,52 @@ Every species goes through four stages:
 
 ## 4. How to run tests
 
-No Godot or GPU runs were executed during this documentation pass.
-
-### Pack-leader headless bot
-
-Runs full 5-island campaigns with `WildSim` and prints per-island time, pack size, hearts, generation, deaths, food eaten, and microseconds per tick:
+All of these run without a window. A line that starts with `FAIL` is a failure.
 
 ```text
-godot --headless --path . --script res://tests/wild_bot.gd -- [runs] [first_seed] [gentle]
+godot --headless --path . --script res://tests/NAME.gd
 ```
 
-Example: `3` normal runs starting at `bot0`:
+| Test | What it checks |
+| --- | --- |
+| `wild_core` | The rules: every barrier stops who lacks the part and lets pass who has it, food, hearts, saving, speed of a tick |
+| `lesson_test` | The tutorial: order of the tasks, and that every one can be done |
+| `ink_test` | Contrast and size of all text, and that no script writes text past `Ink` |
+| `wild_input_test` | Keyboard, mouse and gamepad, and the sentences |
+| `shaper_test`, `lap_test` | The studio table, and the lap an animal trots on it |
+| `sea_test` | Shore, wading, swimming and the fish |
+| `voice_test`, `pulse_test` | Voices and the warning pulse |
+| `moves_test` | Movement of bodies and what it costs. It compares times with an older snapshot, so it can fail on a busy or slower machine |
+
+### Bots
+
+They play through the rules without a window and print time, pack, hearts and deaths for each island.
 
 ```text
-godot --headless --path . --script res://tests/wild_bot.gd -- 3 0 0
+godot --headless --path . --script res://tests/first_journey.gd
+godot --headless --path . --script res://tests/wild_bot.gd -- [runs] [first_seed] [1 for easy mode]
+godot --headless --path . --script res://tests/lesson_bot.gd
 ```
 
-Passing `1` as the third argument enables gentle mode.
+### Pictures from the running game
 
-### Windowed look/render tests (GPU)
-
-The repository includes `tools/gpu_run.py` to serialize GPU jobs safely on one machine:
+The `look_*.tscn` scenes start the real game, play a scene and save pictures. They need a graphics card. `tools/gpu_run.py` makes sure only one of them runs at a time.
 
 ```text
-python tools/gpu_run.py --timeout 120 -- res://tests/look_flesh.tscn
-python tools/gpu_run.py --timeout 120 -- res://tests/look_lead.tscn
+python tools/gpu_run.py --timeout 300 -- res://tests/look_journey.tscn -- ending
+python tools/gpu_run.py --timeout 300 -- res://tests/look_lesson.tscn
+python tools/gpu_run.py --timeout 300 -- res://tests/look_places.tscn -- title table hud
 ```
 
-### Legacy herd-version headless tests
-
-These still live in `tests/` and exercise the older 29 December simulation and creator pipeline:
+### Design document
 
 ```text
-godot --headless --path . -s tests/balance.gd
-godot --headless --path . -s tests/balance.gd -- --clay
-godot --headless --path . -s tests/body.gd
-godot --headless --path . -s tests/motion.gd
-godot --headless --path . -s tests/shaders.gd
-godot --headless --path . -s tests/creature.gd
-godot --headless --path . -s tests/flow.gd
-godot --headless --path . -s tests/run_core.gd
-godot --headless --path . -s tests/save.gd
-godot --headless --path . -s tests/stage2.gd
-godot --headless --path . -s tests/table.gd
-godot --headless --path . -s tests/loose.gd
-godot --headless --path . -s tests/fossils.gd
-godot --headless --path . -s tests/play_through.gd
+python docs/book/pictures.py
+bash docs/book/make.sh
 ```
 
-Planned new test suites from `.local/plan/PLAN.md` (not yet verified as complete): `tests/wild_core.gd`, `tests/look_wild.tscn`, `tests/look_hud.tscn`, `tests/wild_input_test.gd`, `tests/look_shaper.tscn`, `tests/shaper_test.gd`, `tests/look_planet.tscn`, `tests/voice_test.gd`.
+The first command takes the pictures the scenes above have saved, the second prints `docs/Null Gene design document.pdf`.
+
+### First version
+
+`balance`, `body`, `motion`, `shaders`, `creature`, `flow`, `run_core`, `save`, `stage2`, `table`, `loose`, `fossils` and `play_through` test the game of 29 December in the same way.

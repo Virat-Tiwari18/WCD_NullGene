@@ -232,6 +232,22 @@ func _powers() -> void:
 			"blow": ok = h.pos.distance_to(me.pos) > 1.6
 			"stink": ok = not sim.clouds.is_empty() and h.mind == WildSim.Mind.FLEE
 		check(ok, "%s does its work" % power)
+	# the third step of the arms: hunters hold what they bite, grazers throw twice as far
+	for hunts: bool in [true, false]:
+		var hit := {}
+		for far: float in [5.0, 13.0]:
+			var k := _kin({Kin.ARMS: 3}, "power", (1 << Kin.ARMS) if hunts else 0)
+			var sim := _sim("power", Kin.TAIL, k)
+			var me := sim.leader
+			me.yaw = PI * 0.5
+			sim.things.append({"kind": 0, "p": me.pos, "by": me.id, "z": 0.0, "v": Vector2.ZERO, "vz": 0.0})
+			me.hold = sim.things.size() - 1
+			var h := sim._add(WildSim.Role.HUNTER, sim.hunter, me.pos + Vector2(-far, 0))
+			var full := h.hp
+			sim._throw(me)
+			for i in 90: sim._carried()
+			hit[far] = full - h.hp
+		check(hit[5.0] > 0.0 and (hit[13.0] > 0.0) == not hunts, "arms of the %s kind throw %s (harm %.2f near, %.2f far)" % ["hunter's" if hunts else "grazer's", "8 m" if hunts else "twice as far", hit[5.0], hit[13.0]])
 
 
 func check_has(list: Array[String], power: String) -> bool:

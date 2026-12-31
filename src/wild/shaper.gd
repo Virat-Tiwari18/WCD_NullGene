@@ -1264,6 +1264,7 @@ func _lines() -> void:
 	elif _over.get("kind", "") == "ball":
 		line = "Body"
 		sub_line = "Stick: move.   Triggers: thickness." if pad else "Drag: move.   Scroll: thickness.   Shift+scroll: width.   Alt+drag: pull out a new lump."
+	if pad: line = line.replace("F: ", "Y: ")                # the special part has another button there
 	if _said_t > 0.0: line = _said
 
 

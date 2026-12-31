@@ -1145,8 +1145,12 @@ func _throw(b: Beast) -> void:
 		dd = q.pos.distance_to(b.pos)
 	th.by = -2 - b.id
 	th.p = b.pos + dir * 0.3
-	th.v = dir * 8.0
-	th.vz = 4.6 * clampf(dd / 8.0, 0.15, 1.0)
+	var arm := _arm(b)
+	if arm > 1.0 and q == null: dd *= 2.0
+	th.v = dir * 8.0 * arm
+	var t := maxf(dd - 0.3, 0.1) / (8.0 * arm)             # the time to get there, and the push up that makes it come down there
+	th.vz = clampf(6.0 * t - 0.15 / t, 0.7, 6.0)
+	th.harm = 0.55 if arm <= 1.0 else 0.8
 	th.z = 0.45
 	b.hold = -1
 	b.cool = 0.5
@@ -1154,10 +1158,15 @@ func _throw(b: Beast) -> void:
 	events.append([Ev.THROW, b.id])
 
 
+## A throwing arm throws twice as far as any other.
+func _arm(b: Beast) -> float:
+	return 2.0 if b.kin.has(Kin.ARMS, false) else 1.0
+
+
 func _far_aim(b: Beast) -> Beast:
 	var f := Vector2(-sin(b.yaw), -cos(b.yaw))
 	var best: Beast = null
-	var bs := 8.0
+	var bs := 8.0 * _arm(b)
 	for q in beasts:
 		if not q.alive() or q.role == Role.PACK: continue
 		var to := q.pos - b.pos
@@ -2319,7 +2328,7 @@ func _carried() -> void:
 			for b in beasts:
 				if b.alive() and b.role != Role.PACK and b.pos.distance_to(q.p) < 0.42 and q.z < 0.8:
 					events.append([Ev.HIT, b.pos])
-					_harm(b, 0.55, get_beast(-2 - by), "stone")
+					_harm(b, float(q.get("harm", 0.55)), get_beast(-2 - by), "stone")
 					if b.alive(): _throw_back(b, (q.v as Vector2).normalized() * 1.6, 1.0)
 					q.by = -1
 					break

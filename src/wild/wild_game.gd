@@ -3,7 +3,7 @@ extends Node3D
 ## The leader version from title to ending: which island, when the studio table opens, who takes over, what is saved.
 ## Rules are in WildSim, pictures in WildView, words and hints in WildHud. This only moves between them.
 ##   --seed WORD   --island N   for trying things out
-##   --shot PATH.png   the title, then the first island after a few seconds, saved; then it quits (never touches a save)
+##   --shot PATH.png   pictures of the opening card, the title and the tutorial island, then it quits (never touches a save)
 
 enum S { TITLE, TRAVEL, PLAY, TABLE, WON, DEAD, ENDING }
 
