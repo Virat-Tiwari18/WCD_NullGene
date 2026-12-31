@@ -18,7 +18,7 @@ func _initialize() -> void:
 func _run() -> void:
 	await process_frame
 	var only := OS.get_cmdline_user_args()
-	for part: String in ["restart"]:
+	for part: String in ["restart", "window"]:
 		if only.is_empty() or part in only: await call("_" + part)
 	print("%d fails" % _bad)
 	quit(_bad)
@@ -52,3 +52,21 @@ func _restart() -> void:
 		ok((not free) == ("three" in now or "two" in now), "and names the hearts paid (%.0f): %s" % [sim.paid, now])
 		ok(not hud._waiting.any(func(q: Dictionary) -> bool: return str(q.text).begins_with("You died")), "nothing about one of you waits behind it")
 		hud.free()
+
+
+## The name on the title follows the window.
+func _window() -> void:
+	var screen := SubViewport.new()
+	screen.size = Vector2i(1920, 1080)
+	root.add_child(screen)
+	var word := Title._Word.new()
+	word.set_anchors_preset(Control.PRESET_FULL_RECT)
+	screen.add_child(word)
+	word.prepare(load("res://assets/fonts/%s.ttf" % Ink.NAME))
+	await process_frame
+	ok(absf(word.word_rect().get_center().x - 960.0) < 2.0, "in the middle at 1920 x 1080 (%.0f)" % word.word_rect().get_center().x)
+	screen.size = Vector2i(1720, 720)
+	await process_frame
+	await process_frame
+	ok(absf(word.word_rect().get_center().x - 860.0) < 2.0, "and after the window is 1720 x 720 (%.0f)" % word.word_rect().get_center().x)
+	screen.queue_free()

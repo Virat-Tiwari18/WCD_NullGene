@@ -352,19 +352,27 @@ class _Word extends Control:
 
 	func prepare(f: Font) -> void:
 		font = f
+		for k in WORD.length(): fall_t.append(-1.0)
+		_place()
+		resized.connect(_place)
+		contours = _clean(_outline_of("e"))
+
+	## Where every letter stands, in this window as it is now. What is falling goes on falling.
+	func _place() -> void:
 		var vp := size
 		if vp.x < 100.0:
-			vp = title.get_viewport().get_visible_rect().size
+			vp = get_viewport().get_visible_rect().size
 		var total := font.get_string_size(WORD, HORIZONTAL_ALIGNMENT_LEFT, -1, SIZE).x
 		origin_x = (vp.x - total) * 0.5
 		_ascent = font.get_ascent(SIZE)
 		var h := font.get_height(SIZE)
 		baseline = CENTRE_Y - h * 0.5 + _ascent
+		xs.clear()
+		widths.clear()
 		for k in WORD.length():
 			xs.append(origin_x + font.get_string_size(WORD.substr(0, k), HORIZONTAL_ALIGNMENT_LEFT, -1, SIZE).x)
 			widths.append(font.get_string_size(WORD[k], HORIZONTAL_ALIGNMENT_LEFT, -1, SIZE).x)
-			fall_t.append(-1.0)
-		contours = _clean(_outline_of("e"))
+		queue_redraw()
 
 	## Only the outer contour of the letter; an inner counter only if it is big enough to stay clean as dashes.
 	func _clean(all: Array[PackedVector2Array]) -> Array[PackedVector2Array]:
