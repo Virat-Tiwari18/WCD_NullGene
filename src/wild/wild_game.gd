@@ -818,7 +818,7 @@ func _after_death() -> void:
 		return
 	var e := _epoch
 	state = S.WON
-	hud.say(words.line("over"), 5.0)
+	hud.tell(words.line("over"), 5.0)                 # over whatever was still being said
 	save.finish(line[line.size() - 1], false)
 	await _wait(5.0)
 	if e != _epoch: return

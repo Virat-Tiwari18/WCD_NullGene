@@ -107,6 +107,7 @@ var hearts := 0.0
 var events: Array = []
 var over := ""                       # "", "won", "gone"
 var gentle := false
+var paid := 0.0                        # hearts the last start-again cost, 0 when it was free
 var hour := -1.0                     # the practice island: it is always this second of the day, and it never rains. Below 0 time passes
 
 var food_left := PackedInt32Array()
@@ -2545,8 +2546,11 @@ func breed(k: Kin, count: int, how: Array = []) -> void:
 func again() -> bool:
 	# gentle: two free tries and cheap ones after. Else one, and then it costs as much as a nest
 	var price := 2.0 if gentle else price_nest()
+	paid = 0.0
 	if free_hatch > (0 if gentle else 1): free_hatch -= 1
-	elif hearts >= price: hearts -= price
+	elif hearts >= price:
+		hearts -= price
+		paid = price
 	else: return false
 	over = ""
 	fish.state = 0

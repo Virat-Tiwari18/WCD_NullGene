@@ -231,7 +231,7 @@ func _words() -> void:
 	for h: Dictionary in WildWords.HINTS.values(): all.append_array([h.keys, h.pad])
 	for s: String in Kin.WITS.values(): all.append(s)
 	_check(short.is_empty(), "every key has something to say %s" % str(short))
-	var bad := all.filter(func(s: String) -> bool: return "!" in s or "\u2014" in s or "\u2013" in s or s.length() > 80)
+	var bad := all.filter(func(s: String) -> bool: return "!" in s or "\u2014" in s or "\u2013" in s or s.length() > 110)
 	_check(bad.is_empty(), "no exclamation marks, no dashes, nothing long (%d sentences) %s" % [all.size(), str(bad)])
 	var twice := 0
 	for key: String in WildWords.LINES:

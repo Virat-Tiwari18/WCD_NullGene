@@ -46,6 +46,7 @@ const LINES := {
 	"leader:grew": ["You're the young one now."],
 	"leader:born": ["You hatched just in time. You lead the pack now."],
 	"leader:again": ["Everyone died. You start again from your last nest."],
+	"leader:paid": ["Everyone died. You paid {n} hearts to start again from your last nest."],
 	"old": ["The old ones can't get across. They stay on this side."],
 	# ---- the nest and the young
 	"nest": ["New nest. If everyone dies, you start again here."],
@@ -89,7 +90,7 @@ const LINES := {
 	"win": ["You found the missing {x}."],
 	"win_last": ["The last nest is empty. It's yours."],
 	"at_nest": ["At least three of you have to be at the nest."],
-	"over": ["Your species has died out."],
+	"over": ["Everyone died, and there were too few hearts to start again. Your species has died out."],
 	# ---- the flight over a new island: the egg, what lies before it, and you
 	"arrive:egg": ["The part you're missing is in that egg."],
 	"arrive:barrier": ["This is what stands in the way."],

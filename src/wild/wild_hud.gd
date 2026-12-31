@@ -231,7 +231,9 @@ func take(events: Array) -> void:
 					var key := "died:" + ("spikes" if how == "burrs" else how)
 					_say_key(key if WildWords.LINES.has(key) else "died:other", IMPORTANT)
 			WildSim.Ev.LEADER:
-				_say_key("leader:" + str(e[2]), IMPORTANT)
+				# everybody started again: that is the one thing to say, and whatever was waiting is old news
+				if str(e[2]) == "again": tell(words.line("leader:paid" if sim.paid > 0.0 else "leader:again", {"n": WildWords.number(int(sim.paid))}), 4.5)
+				elif str(e[2]) != "died" or not sim.pack().is_empty(): _say_key("leader:" + str(e[2]), IMPORTANT)
 			WildSim.Ev.GREW:
 				_say_key("grew", NORMAL, {}, 30.0)
 			WildSim.Ev.MISSING:
