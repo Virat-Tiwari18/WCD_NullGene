@@ -18,6 +18,7 @@ func check(ok: bool, what: String) -> void:
 
 func _run() -> void:
 	d1()
+	d3()
 	print("%d fails" % _fails)
 	quit(_fails)
 
@@ -167,3 +168,76 @@ func d1() -> void:
 	check(chosen != "dome" and chosen == rs.powers(sk)[rs.power % rs.powers(sk).size()], "special: after R the player's choice stands (%s)" % chosen)
 	rs.time += 21.0
 	check(rs.current_power(rs.leader) == "dome", "special: 20 s later the fitting one again")
+
+
+# ------------------------------------------------------------------ D3: every island asks for something
+
+## How a species answers barrier `bar`: the cheapest part, or the part of the barrier's own name.
+func answer(k: Kin, bar: int, cheapest: bool) -> void:
+	var fs := k.answers(bar)
+	if cheapest:
+		fs.sort_custom(func(x: int, y: int) -> bool: return Kin.clay_of(x, maxi(Kin.need(bar, x), k.step(x))) - Kin.clay_of(x, k.step(x)) < Kin.clay_of(y, maxi(Kin.need(bar, y), k.step(y))) - Kin.clay_of(y, k.step(y)))
+	var f: int = fs[0]
+	k.set_step(f, maxi(k.step(f), Kin.need(bar, f)))
+	if f != bar and int(Kin.OTHER[bar][1]) == 3:
+		k.branch = k.branch | (1 << f) if int(Kin.OTHER[bar][2]) == 1 else k.branch & ~(1 << f)
+
+
+func d3() -> void:
+	for cheapest: bool in [true, false]:
+		var open := 0
+		var seen := 0
+		var short := 0
+		var clash := 0
+		for n in 300:
+			var p := RunPlan.make("cover%d" % n)
+			var k := p.you.copy()
+			for i in 5:
+				if i > 0:
+					if p.keep_asking(i, k): p.fit(p.you)
+					seen += 1
+					if k.passes(p.order[i]) > 0: open += 1
+				var dear := p.you.copy()                 # there is clay for the other answer every time
+				for j in i + 1:
+					for f in p.you.answers(p.order[j]): if f != p.order[j]: dear.set_step(f, maxi(dear.step(f), Kin.need(p.order[j], f)))
+				if dear.clay() > int(p.islands[i].clay): short += 1
+				if k.passes(p.order[i]) == 0: answer(k, p.order[i], cheapest)
+			var sorted := p.order.duplicate()
+			sorted.sort()
+			var e := p.order.find(Kin.EYES)
+			var fe := p.order.find(Kin.FEELERS)
+			if sorted.any(func(g: int) -> bool: return sorted.count(g) > 1) or p.order.has(p.you.null_gene) or (e >= 0 and fe >= 0 and absi(e - fe) == 1): clash += 1
+			for i in 5: if int(p.islands[i].barrier) != p.order[i]: clash += 1
+		check(open < seen * 0.03, "%s answers: %d of %d islands from the second on were open on arrival, no candidate left" % ["cheapest" if cheapest else "named", open, seen])
+		check(short == 0, "there is clay for the other answer on every island (%d short)" % short)
+		check(clash == 0, "five different barriers, none the null gene, mist and snappers apart, islands match (%d wrong)" % clash)
+	for p: RunPlan in [RunPlan.make(RunPlan.FIRST), RunPlan.make(RunPlan.LESSON), RunPlan.make("short1", [], true)]:
+		var k := p.you.copy()
+		for f in Kin.COUNT: k.set_step(f, 3)
+		var was := p.order.duplicate()
+		check(not p.keep_asking(1, k) and p.order == was, "%s keeps its order" % p.seed_text)
+	# leave on island 3 and come back
+	var p := RunPlan.make("keep1")
+	var k := p.you.copy()
+	for i in 3:
+		if i > 0: p.keep_asking(i, k)
+		if k.passes(p.order[i]) == 0: answer(k, p.order[i], false)
+	k.set_step(p.order[2], 2)
+	var changed := p.order != RunPlan.make("keep1").order
+	var path := "res://.local/parts_save.json"
+	DirAccess.make_dir_recursive_absolute("res://.local")
+	DirAccess.remove_absolute(path)
+	var save := WildSave.new(path)
+	save.keep("keep1", 2, [k] as Array[Kin], p.hunter, p.grazer, 2.0, 0, p.order)
+	var back := WildSave.new(path)
+	var q := RunPlan.make("keep1")
+	q.set_order(WildSave.order_of(back.run))
+	var same := q.order == p.order
+	for i in 5: if int(q.islands[i].barrier) != p.order[i] or q.islands[i].wind != p.islands[i].wind or q.islands[i].water != p.islands[i].water: same = false
+	check(same and back.has_run(), "leave and resume on island 3: the same order %s (it %s changed)" % [str(q.order), "had" if changed else "had not"])
+	save.keep("keep1", 2, [k] as Array[Kin], p.hunter, p.grazer, 2.0, 0)          # as version 1.0 wrote it
+	var old := WildSave.new(path)
+	check(old.has_run() and WildSave.order_of(old.run).is_empty(), "a save of version 1.0 loads, with no order of its own")
+	for bad: Variant in [[0, 1, 2, 3], [0, 0, 1, 2, 3], [0, 1, 2, 3, 12], [0, 1, 2, 3, 2.5], "x"]:
+		if not WildSave.order_of({"order": bad}).is_empty(): check(false, "a bad order in the file is left out: %s" % str(bad))
+	DirAccess.remove_absolute(path)

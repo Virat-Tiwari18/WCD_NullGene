@@ -66,14 +66,56 @@ static func make(text: String, past: Array = [], short := false) -> RunPlan:
 	for i in 5:
 		var b := p.order[i]
 		var kinds := r.randi_range(0, 2)              # 0 wind, 1 wet, 2 both
-		p.islands.append({
-			"seed": "%s:%d" % [text, i], "index": i, "barrier": b, "clay": CLAY[i], "slope": r.randf_range(0.3, 0.75),
-			"wind": 0.85 if (kinds != 1 or b == Kin.SPIKES) else 0.0, "water": r.randf_range(0.4, 0.7) if (kinds != 0 or b == Kin.FINS) else 0.0,
-			"bird": i >= 1, "hunters": [2, 2, 3, 3, 4][i], "grazers": [5, 6, 6, 7, 7][i]})
+		var slope := r.randf_range(0.3, 0.75)
+		var water := r.randf_range(0.4, 0.7) if (kinds != 0 or b == Kin.FINS) else -1.0
+		p.islands.append(p._island(i, b, kinds, slope, water))
 	p.fit(p.you)
 	if text == LESSON: p.islands[0].merge({"wind": 0.0, "water": 0.0, "slope": 0.3, "clay": 9, "bird": false, "hunters": 0, "grazers": 3}, true)
 	for k: Kin in [p.you, p.hunter, p.grazer]: k.grow()
 	return p
+
+
+## Island i of this journey, from what was rolled for it: a change of barrier keeps the rest as it was.
+func _island(i: int, b: int, kinds: int, slope: float, water: float) -> Dictionary:
+	var wet := kinds != 0 or b == Kin.FINS
+	if wet and water < 0.0: water = Island.stream(seed_text, "swap%d" % i).randf_range(0.4, 0.7)
+	return {
+		"seed": "%s:%d" % [seed_text, i], "index": i, "barrier": b, "clay": CLAY[i], "slope": slope, "kinds": kinds, "rolled_water": water,
+		"wind": 0.85 if (kinds != 1 or b == Kin.SPIKES) else 0.0, "water": water if wet else 0.0,
+		"bird": i >= 1, "hunters": [2, 2, 3, 3, 4][i], "grazers": [5, 6, 6, 7, 7][i]}
+
+
+## The five barriers in a new order (a swap, or the one from the save), the islands rebuilt to match.
+func set_order(to: Array[int]) -> void:
+	for i in 5:
+		if to[i] == order[i]: continue
+		var d := islands[i]
+		order[i] = to[i]
+		islands[i] = _island(i, to[i], d.kinds, d.slope, d.rolled_water)
+
+
+## Every island asks for something new: when the newest generation already gets past the barrier of island i, that island takes the place of the
+## next later one it does not get past, or else gets a barrier that is not in this journey. True when the order changed. The journeys that are
+## the same for everybody keep theirs.
+func keep_asking(i: int, k: Kin) -> bool:
+	if seed_text in [FIRST, LESSON] or length == SHORT or k.passes(order[i]) == 0: return false
+	var tries: Array = []                                # [the barrier for island i, where its own goes, or -1]
+	for j in range(i + 1, length): tries.append([order[j], j])
+	for g in Kin.GATES:
+		if not order.has(g) and g != k.null_gene: tries.append([g, -1])
+	for c: Array in tries:
+		var g: int = c[0]
+		if k.passes(g) > 0 or k.answers(g).is_empty(): continue
+		var to: Array[int] = []
+		to.assign(order)
+		if int(c[1]) >= 0: to[int(c[1])] = order[i]
+		to[i] = g
+		var e := to.find(Kin.EYES)
+		var f := to.find(Kin.FEELERS)
+		if e >= 0 and f >= 0 and absi(e - f) == 1: continue          # the two that hide things never one after the other
+		set_order(to)
+		return true
+	return false
 
 
 ## There is always clay enough for either part an island asks for, whatever `first`, the first of the line, was made of.

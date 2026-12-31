@@ -327,22 +327,28 @@ func begin(word: String, from := 0) -> void:
 func resume() -> void:
 	var r := save.run
 	plan = RunPlan.make(r.seed, save.past, fresh())
+	var order := WildSave.order_of(r)
+	if not order.is_empty() and not order.has(plan.you.null_gene): plan.set_order(order)
 	line.clear()
 	for k: Dictionary in r.kins: line.append(Kin.from_dict(k))
 	if not line.is_empty(): plan.fit(line[0])
 	plan.hunter = Kin.from_dict(r.hunter)
 	plan.grazer = Kin.from_dict(r.grazer)
 	lost = int(r.get("lost", 0))
-	travel(mini(int(r.at), plan.length - 1), float(r.get("hearts", 2.0)))
+	travel(mini(int(r.at), plan.length - 1), float(r.get("hearts", 2.0)), 4, false)
 
 
 # --------------------------------------------------------------------- the planet turns, the next island grows
 
-func travel(i: int, hearts: float, count := 4) -> void:
+func travel(i: int, hearts: float, count := 4, ask := true) -> void:
 	var e := _leave()
+	# not on the way back into a saved island: that one stands as it was
+	if ask and i > 0 and not practising() and plan.keep_asking(i, line[line.size() - 1]):
+		plan.fit(line[0])
+		_globe_of = null
 	state = S.TRAVEL
 	at = i
-	if not practising(): save.keep(plan.seed_text, at, line, plan.hunter, plan.grazer, hearts, lost)      # whoever stops while the planet turns has won the last island all the same
+	if not practising(): save.keep(plan.seed_text, at, line, plan.hunter, plan.grazer, hearts, lost, plan.order)      # whoever stops while the planet turns has won the last island all the same
 	settings.show_title = true
 	Sfx.level("music_table", -17.0)
 	Sfx.level("amb_table", -60.0)
@@ -409,7 +415,7 @@ func _build(e: int, i: int, hearts: float, count: int) -> void:
 	d["next"] = plan.order[i + 1] if i < plan.length - 1 else -1
 	sim = WildSim.make(plan.island(i, Tuning.new()), d, line, plan.hunter, plan.grazer, count, hearts)
 	sim.gentle = _gentle()
-	if not practising(): save.keep(plan.seed_text, at, line, plan.hunter, plan.grazer, hearts, lost)
+	if not practising(): save.keep(plan.seed_text, at, line, plan.hunter, plan.grazer, hearts, lost, plan.order)
 	view = WildView.new()
 	view.less_motion = settings.less_motion
 	view.visible = false
@@ -746,7 +752,7 @@ func lay(k: Kin, how: Array = WildSim.STRONG) -> void:
 	var r := Island.stream(plan.seed_text + str(k.generation), "answer")
 	var h := sim.answer(plan.hunter, true, r) if not practising() else -1
 	var g := sim.answer(plan.grazer, false, r) if not practising() else -1
-	if not practising(): save.keep(plan.seed_text, at, line, plan.hunter, plan.grazer, sim.hearts, lost)
+	if not practising(): save.keep(plan.seed_text, at, line, plan.hunter, plan.grazer, sim.hearts, lost, plan.order)
 	var hunts := h >= 0 and (g < 0 or k.generation % 2 == 0)
 	if h >= 0 or g >= 0: _show_rival(WildSim.Role.HUNTER if hunts else WildSim.Role.GRAZER, h if hunts else g, hunts)
 	for w: int in Kin.WITS if not (fresh() or practising()) else {}:
