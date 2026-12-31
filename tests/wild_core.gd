@@ -46,6 +46,13 @@ func _sim(seed_text: String, barrier: int, you: Kin, extra := {}) -> WildSim:
 	return WildSim.make(isl, plan, [you] as Array[Kin], hunter, grazer, int(plan.get("pack", 4)), float(plan.get("hearts", 0.0)))
 
 
+## Sets the leader down somewhere, also beyond the barrier, as if it had got there by itself.
+## Without `came` the barrier would throw it back (WildSim._kept_out).
+func _put(sim: WildSim, p: Vector2) -> void:
+	sim.leader.pos = p
+	sim.leader.came = 1
+
+
 func _barriers() -> void:
 	for bar in Kin.GATES:
 		var name: String = Kin.BARRIERS[bar]
@@ -151,7 +158,7 @@ func _young() -> void:
 	check(h.hp < full, "the grown ones bite a hunter that rushes a youngling")
 	check(picked == child, "a hunter picks the youngling first")
 	child.food = 1.0
-	while sim.time < 200.0 and child.age < 1.0:
+	while sim.time < 200.0 and child.age < 1.0 and sim.over == "":
 		child.food = 1.0
 		child.hp = 1.0
 		sim.tick(w)
@@ -266,8 +273,8 @@ func _larder() -> void:
 		for n in 3:
 			var sim := _sim("larder%d" % n, Kin.TAIL, _kin({}), {"grazers": count, "pack": 1})
 			var w := WildSim.Wish.new()
-			sim.leader.pos = Vector2(19.0, 0)
-			while sim.time < 240.0:
+			_put(sim, Vector2(19.0, 3.5))
+			while sim.time < 240.0 and sim.over == "":
 				sim.leader.food = 1.0
 				sim._grazer_food = 0.0
 				sim.tick(w)
@@ -285,7 +292,7 @@ func _larder() -> void:
 	check(left[5] > 0.25, "five grazers leave %.0f%% on the bushes" % (left[5] * 100.0))
 	check(left[9] < left[5] - 0.1, "nine leave less: %.0f%%" % (left[9] * 100.0))
 	var sim := _sim("larder", Kin.TAIL, _kin({}), {"grazers": 5, "pack": 1})
-	sim.leader.pos = Vector2(19.0, 0)
+	_put(sim, Vector2(19.0, 3.5))
 	var most := 0
 	while sim.time < 420.0 and sim.over == "":
 		sim.leader.food = 1.0
@@ -448,7 +455,7 @@ func _swim_out(a: int, fins: int, run: bool) -> Dictionary:
 	var sim := _sim("fish", Kin.TAIL, _kin({Kin.FINS: fins}, "swim", 1 << Kin.FINS), {"pack": 1})
 	var dir := Vector2.from_angle(TAU * a / 36.0 + 0.04)
 	var me := sim.leader
-	me.pos = sim.isl.sea.place(dir, -0.8)
+	_put(sim, sim.isl.sea.place(dir, -0.8))
 	me.landed = me.pos
 	# where a reef lies before the shore one starts beyond it
 	for i in sim.isl.sea.reef:
@@ -462,7 +469,7 @@ func _swim_out(a: int, fins: int, run: bool) -> Dictionary:
 	var died := -1.0
 	var at := 0.0
 	var w := WildSim.Wish.new()
-	while sim.time < 60.0 and died < 0.0:
+	while sim.time < 60.0 and died < 0.0 and sim.over == "":
 		var side := dir.orthogonal() * (sin(sim.time * 2.0) if me.vel.length() < 0.3 else 0.0)
 		w.move = (dir + side).limit_length(1.0)
 		w.run = run
@@ -497,7 +504,7 @@ func _fish() -> void:
 		check(bad == 0 and lo >= 10.5 and hi <= 13.05 and gap >= 3.0, "FINS %d%s swimming straight out dies at %.1f to %.1f m, %.1f s from shadow to strike at least, %d bearings wrong" % [row[0], " fast" if row[1] else "", lo, hi, gap, bad])
 	var sim := _sim("fish", Kin.TAIL, _kin({Kin.FINS: 1}), {"pack": 1})
 	var me := sim.leader
-	me.pos = sim.isl.sea.place(Vector2(-1, 0.3), 1.0)
+	_put(sim, sim.isl.sea.place(Vector2(-1, 0.3), 1.0))
 	var touched := false
 	for i in 3600:
 		me.food = 1.0
@@ -539,7 +546,7 @@ func _home() -> void:
 		var ended := -1.0
 		var far := 0.0
 		var w := WildSim.Wish.new()
-		while sim.time < 20.0:
+		while sim.time < 20.0 and sim.over == "":
 			h.food = 1.0
 			me.food = 1.0
 			me.hp = me.full
@@ -568,7 +575,7 @@ func _home() -> void:
 	var inside := 0
 	var h := sim.get_beast(int(sim.homes[0].id))
 	sim.leader.pos = sim.isl.nest
-	while sim.time < 240.0:
+	while sim.time < 240.0 and sim.over == "":
 		h.food = 1.0
 		sim.leader.food = 1.0
 		sim.tick(WildSim.Wish.new())
@@ -592,7 +599,7 @@ func _rain() -> void:
 		var top_wet := 0.0
 		var dried := false
 		var spells := 0
-		while sim.time < 600.0:
+		while sim.time < 600.0 and sim.over == "":
 			sim.leader.food = 1.0
 			sim.tick(WildSim.Wish.new())
 			for e: Array in sim.events:
