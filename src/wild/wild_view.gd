@@ -87,7 +87,7 @@ const GLINTS := 24
 const RINGS := 9
 const LARDERS := 5
 const SPIKED := 4
-var _rings: MultiMesh
+var _pulses: MultiMesh
 var _ring_list: Array[Dictionary] = []
 var _mounds: MultiMesh
 var _spikes: MultiMesh
@@ -631,7 +631,7 @@ func _animate(r: Rec, b: WildSim.Beast, dt: float, cam: Camera3D) -> void:
 	body.pant = clampf(1.0 - b.breath, 0.0, 1.0) if b.breath < 0.45 or b.winded else 0.0
 	body.hold = 1.0 if b.hold >= 0 else 0.0
 	body.roll = 1.0 if b.do == WildSim.Do.ROLL else 0.0
-	body.dig = 1.0 if b.do == WildSim.Do.DIG else (0.3 if leader and sim.isl.barrier == Kin.FEELERS and b.kin.step(Kin.NOSE) >= 2 and sim.isl.pits.any(func(q: Vector2) -> bool: return q.distance_to(b.pos) < 1.6) else 0.0)
+	body.dig = 1.0 if b.do == WildSim.Do.DIG else (0.3 if leader and sim.isl.barrier == Kin.FEELERS and b.kin.step(Kin.NOSE) >= 2 and Array(sim.isl.pits).any(func(q: Vector2) -> bool: return q.distance_to(b.pos) < 1.6) else 0.0)
 	r.skim = maxf(r.skim - step_dt, 0.0)
 	r.perk = maxf(r.perk - step_dt, 0.0)
 	body.skim = 1.0 if r.skim > 0.0 and b.up else 0.0
@@ -970,8 +970,8 @@ func _pair_things(dt: float) -> void:
 				var p: Vector2 = q.p
 				at = Transform3D(Basis().scaled(Vector3(rad, 0.5, rad)), Vector3(p.x, float(q.y), p.y))
 				colour = Color(0.97, 0.94, 0.86, 0.85 * (1.0 - u))
-		_rings.set_instance_transform(i, at)
-		_rings.set_instance_color(i, colour)
+		_pulses.set_instance_transform(i, at)
+		_pulses.set_instance_color(i, colour)
 	for i in range(_ring_list.size() - 1, -1, -1):
 		if float(_ring_list[i].t) >= float(_ring_list[i].life): _ring_list.remove_at(i)
 	# a dark swell over a larder, only for who can find it and only close by; dug out it lies flat
@@ -1531,7 +1531,7 @@ func _build_small() -> void:
 	band.outer_radius = 1.0
 	band.rings = 40
 	band.ring_segments = 6
-	_rings = _mm(band, RINGS, _shader_mat("ring"), true, false)
+	_pulses = _mm(band, RINGS, _shader_mat("ring"), true, false)
 	_mounds = _mm(mesh, LARDERS, _shader_mat("ring"), true, false)
 	var thorn := CylinderMesh.new()
 	thorn.top_radius = 0.0
