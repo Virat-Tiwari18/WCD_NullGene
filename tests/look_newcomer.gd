@@ -2,6 +2,8 @@ extends Node
 ## Somebody who has never played, for real: this presses the keys the card names and moves nothing else. W is held and the camera has to find the
 ## way. Pictures of every card in .local/shots/newcomer3/, never the player's files.
 ##   python tools/gpu_run.py --timeout 560 -- res://tests/look_newcomer.tscn [-- journey]
+## Without a window it takes no pictures, runs three times as fast and leaves the mouse of this computer alone:
+##   godot --headless --path . res://tests/look_newcomer.tscn [-- journey]
 
 const OUT := "res://.local/shots/newcomer3/"
 var g: WildGame
@@ -17,6 +19,9 @@ var _odd_t := 0.0
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(OUT)
+	if DisplayServer.get_name() == "headless":
+		get_window().size = Vector2i(1920, 1080)
+		Engine.time_scale = 3.0
 	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
 	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, true)
 	DisplayServer.window_set_size(Vector2i(1920, 1080))
@@ -112,6 +117,7 @@ func _process(dt: float) -> void:
 	if _t - _since > 15.0 and fmod(_t, 5.0) < dt:
 		print("%s %.0f s: at %s, to %s, %.1f off, food %.2f, vel %.2f, side %d, still %.1f, pack %d" % [now, _t - _since, l.pos, to, wrapf(atan2(-(to - l.pos).x, -(to - l.pos).y) - g.camera.yaw, -PI, PI), l.food, l.vel.length(), g.sim.isl.side_of(l.pos), g.camera._still, g.sim.pack().size()])
 	var keys: Array = card._shown[3] if card._shown.size() > 3 else []
+	if OS.get_cmdline_user_args().has("looks") and to.is_finite() and far > 0.6: g.camera.yaw = atan2(-(to - l.pos).x, -(to - l.pos).y)      # turns the mouse towards the arrow, as people do
 	_key(KEY_W, keys.has("W") and (far > 0.8 or now in ["wall", "find", "cross", "climb", "home", "fwd", "run"]) and now != "hunter" or now == "hunter" and far > 1.0)
 	_key(KEY_SHIFT, now in ["run", "home"])
 	_mouse(keys.has("Click") and fmod(_t, 0.8) < 0.12 and (far < 1.5 or now == "cross"))
@@ -140,5 +146,7 @@ func _picture(what: String) -> void:
 
 
 func _snap(what: String) -> void:
+	print("%5.0f s  %s" % [_t, what])
+	if DisplayServer.get_name() == "headless": return
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_jpg(OUT + what + ".jpg", 0.9)
