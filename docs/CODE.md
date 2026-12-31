@@ -15,7 +15,7 @@ The rule for the whole project: **the rules know nothing about pictures.** `Wild
 | `src/wild/kin.gd` | `Kin`: one species. Its genome (`steps[13]`, `branch`, `null_gene`), shape, looks and generation, what a part costs (`COST`), what the numbers do (`measure`, `grow`), and what a generation knows (`WITS`). |
 | `src/wild/run_plan.gd` | `RunPlan`: a whole journey from one word: five barriers in order, islands, clay limits, rivals. `FIRST` is the first journey everybody gets, `LESSON` the tutorial island. With `short` a journey has three islands with the plainest barriers. |
 | `src/wild/wild_sim.gd` | `WildSim`: the rules of one island. Fixed tick `DT = 1/60`. Walking, pack, hunters, grazers, barriers, weather, sea, fish, bird, eggs and hearts. |
-| `src/wild/wild_save.gd` | `WildSave`: `user://wild.json` (new players: `user://wild_first.json`) with the journey in progress, earlier species and whether the tutorial is done. Only usable values are read back. |
+| `src/wild/wild_save.gd` | `WildSave`: `user://wild_run.json` (new players: `user://wild_run_first.json`) with the journey in progress, earlier species and whether the tutorial is done. Only usable values are read back. |
 | `src/core/island.gd` | `Island`: the ground of one island on a 45 x 33 grid, barrier, food, nests, boulders. Made by `make_wild()`. |
 | `src/core/sea.gd` | `Sea`: shore, depth and rocks round an island. Rules and picture both read it, so nobody swims through a rock you can see. |
 | `src/core/odd.gd` | `Odd`: the mutations to choose from after an island. |
@@ -25,7 +25,7 @@ The rule for the whole project: **the rules know nothing about pictures.** `Wild
 | File | Role |
 | --- | --- |
 | `src/wild/wild_game.gd` | `WildGame`: from the opening card to the ending. Which island, when the table opens, who takes over, what is saved. |
-| `src/wild/task_card.gd` | `TaskCard`: the card at the top with the picture of the keys and the arrow in the world. The sentence comes after `PATIENCE` seconds. |
+| `src/wild/task_card.gd` | `TaskCard`: the card at the top with the picture of the keys and the arrow in the world. Card and sentence come after the patience of the step (`PATIENCE_OF` in `lesson.gd` and `guide.gd`). |
 | `src/wild/signs.gd` | `Signs`: the small pictures that stand where sentences would stand, such as berries, hearts, eggs and what a nest place is good for. |
 | `src/wild/changed.gd` | `Changed`: the three living animals to choose a mutation from. |
 | `src/wild/lesson.gd` | `Lesson`, a `TaskCard`: the tutorial island, twelve tasks one after another, fifteen smaller ones for new players, and what is made easy for it. |
@@ -36,7 +36,7 @@ The rule for the whole project: **the rules know nothing about pictures.** `Wild
 | `src/wild/barrier_view.gd` | One look for each of the ten barriers. |
 | `src/wild/big_fish.gd`, `big_bird.gd`, `sea_life.gd`, `home_marks.gd`, `splats.gd` | The fish at the edge of the map, the bird, the mussels, the stones round a hunter's home, the clay drops of the dead. |
 | `src/wild/flesh_bank.gd` | Bakes bodies on worker threads and keeps one per shape. |
-| `src/wild/shaper.gd` | `Shaper`: the studio table. Moulding, parts, one genetic step, undo. `shaper_marks.gd` draws over it, `shaper_icons.gd` makes the pictures of the parts. |
+| `src/wild/shaper.gd` | `Shaper`: the studio table. Putting parts on, moving them and pulling them off, feet, moulding, colours and patterns, one genetic step, undo. `shaper_marks.gd` draws over it, `shaper_icons.gd` makes the pictures of the parts. |
 | `src/wild/wild_hud.gd`, `wild_words.gd` | Everything written over the island, and every sentence of the game in one file. |
 | `src/wild/chapter.gd` | The card under the planet between islands. |
 | `src/wild/voice.gd`, `wild_sound.gd` | Voices computed from the body, and all other sound of an island. |
@@ -116,6 +116,7 @@ sound.step(dt)
 5. `_follow(b)`, `_hunt(b)` or `_graze(b)` for everybody else.
 6. `_crowd()`: bodies push each other apart. The leader is never pushed.
 7. `_body(b)` for every living animal: hunger, breath, growing up, wind, slopes, bog, sea, flight, walls and pits.
+   Whoever is past the middle of a barrier without the right part is thrown back (`_kept_out`).
 8. `_way()`: helps a pack that waits at the far nest, so that nobody gets stuck.
 9. `_fish()`, `_stare()`, `_carried()`, `_eggs()`: the fish, the watcher's beam, things carried and thrown, hatching.
 10. `_love()`: fed and calm animals make hearts.
@@ -167,6 +168,10 @@ godot --headless --path . --script res://tests/NAME.gd
 | `ink_test` | Contrast and size of all text, and that no script writes text past `Ink` |
 | `wild_input_test` | Keyboard, mouse and gamepad, and the sentences |
 | `shaper_test`, `lap_test` | The studio table, and the lap an animal trots on it |
+| `barrier_probe` | `-- 0` to `-- 9`: walks, runs, jumps, zigzags, crouches and goes round by the beach at one barrier without the right part. Nobody may get over |
+| `cliff_probe` | The same for the cliff, from many angles |
+| `fuzz_hands` | Random clicks, drags and keys at the studio table |
+| `soak_game` | The real game without a window, played by a bot from the bare body to the ending. Looks for script errors. `-- word fresh` plays the short journey |
 | `sea_test` | Shore, wading, swimming and the fish |
 | `voice_test`, `pulse_test` | Voices and the warning pulse |
 | `moves_test` | Movement of bodies and what it costs. It compares times with an older snapshot, so it can fail on a busy or slower machine |
@@ -191,6 +196,8 @@ python tools/gpu_run.py --timeout 300 -- res://tests/look_lesson.tscn
 python tools/gpu_run.py --timeout 580 -- res://tests/look_newcomer.tscn -- journey
 python tools/gpu_run.py --timeout 400 -- res://tests/look_choices.tscn -- sites body table odd across
 python tools/gpu_run.py --timeout 100 -- res://tests/look_opening.tscn
+python tools/gpu_run.py --timeout 300 -- res://tests/look_hands.tscn
+python tools/gpu_run.py --timeout 200 -- res://tests/look_feel.tscn
 python tools/gpu_run.py --timeout 300 -- res://tests/look_places.tscn -- title table hud
 ```
 

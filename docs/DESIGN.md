@@ -15,23 +15,33 @@ The first version felt more like a demo than a game, because the player only wat
 3. **See what is missing.** Two parts would help, and they work differently. Both appear as dashed outlines on your animal and as pictures in a thought bubble.
 4. **Eat.** Berries, high berries, nuts, mussels or meat. A fed and calm pack makes hearts.
 5. **Nest and eggs.** Three hearts build a nest closer to the barrier, on one of three kinds of ground. Four hearts pay for eggs, three in easy mode.
-6. **Shape.** At the table you grow one part, reshape the body as much as you like, and lay two strong eggs or five weak ones.
+6. **Shape.** At the table you drag the missing part onto the body, reshape it as much as you like, and lay two strong eggs or five weak ones. One brood with the right part is enough.
 7. **Guard.** The young carry the new part. They are grown after 85 seconds, sooner if they eat. Then you can become one of them.
-8. **Cross.** Get past the barrier and bring three of your pack to the egg.
+8. **Cross.** Get past the barrier and bring three of your pack to the egg. Nobody gets through without one of the two answers.
 
 If the leader dies, the next one in the pack takes over. If everybody dies, three more hatch at the last nest. That is free once, twice in easy mode. After that it costs three hearts, two in easy mode.
 
 One of the first ten families of parts can never grow in your species. This is its **null gene**. The nest at the end of the fifth island is empty, and your species is the missing piece.
 
+### Making an animal
+
+A journey starts at the table with a bare body: no legs, no eyes, no mouth, and five balls of clay. The parts are put on by hand.
+
+- **Drag a part from the tray** to where it should be. Drag it again to move it, or away from the body to take it off.
+- **As many legs as fit.** The first pair costs clay, more of the same part are free. Each leg stands where it was put, and its foot can be dragged to where it should stand. Legs that are close together get thinner, and four or more rows step one after another.
+- **Looks.** Twelve body colours, twelve pattern colours, nine patterns and fur. They are free.
+
+![The bare body, eyes and a mouth, legs, colours and stripes](book/img/birth.jpg)
+
 **Tone:** cute, with some dark humour in what happens rather than in the text. Clay splats, never blood. The text says what happened and what to do.
 
 ### The first journey
 
-The first journey is the same for everybody (`RunPlan.FIRST`): a yellow Zewump that can never grow arms, and the hedge, the lake, the storm, the wet slope and the canyon, one per season. It stays until somebody wins it or loses three times. After that every journey comes from a new word.
+The first journey is the same for everybody (`RunPlan.FIRST`): a Zewump that can never grow arms, and the hedge, the lake, the storm, the wet slope and the canyon, one per season. It stays until somebody wins it or loses three times. After that every journey comes from a new word.
 
 ### The tutorial
 
-A small island with one cliff (`RunPlan.LESSON`, `src/wild/lesson.gd`). Twelve tasks, one at a time. Each one is a picture of the keys and an arrow that shows where. The sentence comes only if somebody has made no progress for about ten seconds. It covers walking, jumping, calling the pack, eating, hearts, building a nest, fighting a hunter, failing at a barrier, growing a part, switching to the young one and reaching the egg. It takes about three minutes, cannot be lost, can be skipped, and can be played again from the title.
+A small island with one cliff (`RunPlan.LESSON`, `src/wild/lesson.gd`). Twelve tasks, one at a time. Each one is a picture of the keys and an arrow that shows where. The card and the sentence come only if somebody is stuck. Every step has its own patience, from 5 to 12 seconds, and progress takes the hint away again. It covers walking, jumping, calling the pack, eating, hearts, building a nest, fighting a hunter, failing at a barrier, growing a part, switching to the young one and reaching the egg. It takes about three minutes, cannot be lost and can be played again from the title. It is the first thing that starts on a computer where the game has not been played. People who have played games before can skip it.
 
 ### For people who have never played a game
 
@@ -98,7 +108,7 @@ The numbers are in `src/wild/kin.gd`. Each family has three steps. The third one
 | Island | 1 | 2 | 3 | 4 | 5 |
 | --- | --- | --- | --- | --- | --- |
 | Clay | 6 | 8 | 9 | 11 | 12 |
-| Hunters at the start | 1 | 1 | 2 | 2 | 3 |
+| Hunters at the start | 2 | 2 | 3 | 3 | 4 |
 | Grazers at the start | 5 | 6 | 6 | 7 | 7 |
 | Bird | no | yes | yes | yes | yes |
 
@@ -127,6 +137,8 @@ A journey uses five of the nine barriers that your null gene leaves over. The st
 
 Two parts get you past each one. They differ in what they cost, how fast they are and what else they are good for.
 
+Without either of them nobody gets through, from any angle, running or jumping. The leader is thrown back in the middle of the barrier, loses some health and sees the missing part. Followers without it wait in front. At the hedge the branches lean away and shake when somebody comes close, and break into pieces only for somebody who can do it.
+
 | Barrier | What it does | First answer | Second answer |
 | --- | --- | --- | --- |
 | The mist | Fog over a field of holes | **Eyes** see every hole from far away | **Ears:** call, and the echo shows the holes for a few seconds |
@@ -154,7 +166,8 @@ Fins open a second way past every barrier: through the sea. It costs breath, and
 - **One larder.** Eighteen feeding places for everybody. A portion grows back in about 46 seconds, 36 in easy mode, faster in spring and in the rain.
 - **Rivals.** One species of hunters and one of grazers per journey, sometimes one you played before. Whenever you lay eggs, both answer with a part you can see. If you grow a shell, the hunters get a bigger mouth.
 - **Numbers follow food.** Grazers and hunters that eat well have young.
-- **Hunters have homes**, marked with stacked stones, where the best bushes grow. They growl before they attack, and a low pulse warns you when one is stalking you.
+- **Hunters have homes**, marked with stacked stones, where the best bushes grow. They growl before they attack, and a low pulse warns you when one is stalking you. They go for the young first. A healthy pack of five beats a single hunter in about eight of ten fights, so the danger is being alone or being few.
+- **Eating and attacking** are two different buttons, `E` and the left mouse button. A bite is a visible sweep in front of the mouth, the game stops for a moment on a hit, whoever is hit flashes and flinches, and the edge of the screen turns red on the side the bite came from.
 - **The bird** circles from the second island on, then dives at somebody at the edge of the pack.
 - **The fish** is the border of the map. First its shadow, then its fin, then its mouth.
 - **Night.** A day lasts 190 seconds. In the dark hunters are bolder and hearts come more slowly.
@@ -194,7 +207,9 @@ Second round (`docs/concepts/c3_*`): hunters whose head opens like a suitcase, w
 
 ## 8. How it was checked
 
-- **Bots** play whole journeys without a window. On the first journey the bot wins about nine out of ten tries at the normal setting, in about 20 minutes.
+- **Bots** play whole journeys without a window. With the final numbers a bot won 4 of 4 journeys in easy mode (10 to 12 minutes, about two animals lost per island) and 6 of 8 at the normal setting (10 to 21 minutes). A person who looks around takes longer.
+- **Barriers.** A test walks, runs, jumps, zigzags, crouches and goes round by the beach at each of the ten barriers without the right part. Nobody gets over.
+- **The table.** A test does about 3000 random clicks, drags and key presses on it and finishes about a hundred animals without an error.
 - **Tests** cover the rules, the bodies, the table, the controls, saving, the tutorial and the contrast of all text. [CODE.md](CODE.md) lists them.
 - **Speed.** On a laptop with an RTX 3050 (6 GB) at 1920 by 1080, a frame takes the graphics card 6 to 11 ms on an island and about 4 ms at the table.
 

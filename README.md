@@ -15,21 +15,27 @@ Windows 10 or 11, 64-bit. Unzip the folder and start `NullGene.exe`. Nothing nee
 The first time you start it, the game asks whether you have played games like this before.
 
 - **No, this is new to me.** Every step is shown with a picture of the keys to press and an arrow, in the tutorial and on every island after it. Words come only if you are stuck. The camera turns towards the next place by itself, easy mode is on, and the journey has three islands. It takes 10 to 20 minutes.
-- **Yes.** A short tutorial, then a journey of five islands. It takes 20 to 30 minutes.
+- **Yes.** A short tutorial, which you can skip, then a journey of five islands. It takes 20 to 30 minutes.
 
-You can change this later under Settings, New player help. Both ways keep their own saved game. The first journey is the same for everyone, and every one after that is generated new.
+You can change this later under Settings, New player help. Both ways keep their own saved game. "Start over" appears on the first screen once you have a saved journey. The first journey is the same for everyone, and every one after that is generated new.
 
 ![The first island for a new player: the card at the top shows which keys to press, the arrow shows where](docs/book/img/guide.jpg)
 
 ## How it works
 
+After the tutorial you make your first animal. It starts as a bare body without legs, eyes or a mouth. You drag parts from the tray onto it, as many legs as you like, and choose colours and a pattern.
+
+![Making an animal: the bare body, eyes and a mouth, legs, colours and stripes](docs/book/img/birth.jpg)
+
 1. **Try.** Walk your pack from the nest to the egg on the far side. Something blocks the way: a hedge, a lake, a storm, a canyon.
 2. **Fail.** The two parts that would help appear as dashed outlines on your animal. Jaws chew a gap in the hedge for everybody, a shell pushes through the thorns alone.
 3. **Eat.** Berries, nuts, mussels or meat. A fed pack makes hearts.
 4. **Build and lay eggs.** Three hearts pay for a nest closer to the barrier, four for eggs. Berry canes give more hearts, a ring of stones is safe, warm ground makes the young grow fast.
-5. **Shape.** At the table you grow one part and reshape the body as much as you like. Parts cost clay, shape is free. Then lay two strong eggs or five weak ones.
+5. **Shape.** At the table you put on the missing part and reshape the body as much as you like. A new part costs clay. Shape, colours and more legs are free. Then lay two strong eggs or five weak ones.
 6. **Guard.** The young carry the new part. They grow up in about a minute, sooner if they eat.
-7. **Cross.** Switch to a grown young one, get past the barrier and bring three of you to the egg.
+7. **Cross.** Switch to a grown young one, get past the barrier and bring three of you to the egg. Nobody gets through without one of the two parts.
+
+Hunters live on the same islands. They follow you, bite and take the young first. A full pack can beat a single hunter, an animal on its own usually cannot.
 
 After an island you choose a mutation: three living animals show you what each one does.
 
@@ -37,7 +43,7 @@ Your species also has one family of parts it can never grow, its null gene. The 
 
 ![A red animal at the canyon. Thin dashed outlines show wings and longer legs, a thought bubble shows the same two parts](docs/book/img/missing.jpg)
 
-![The studio table with an animal, the thirteen families of parts, and two strong or five weak eggs](docs/book/img/table.jpg)
+![The studio table: jaws are being dragged onto the animal. Two circled parts would get it past the next barrier](docs/book/img/table.jpg)
 
 ![Three living mutations to choose from: fat, hollow bones and quick](docs/book/img/odd.jpg)
 
@@ -48,8 +54,8 @@ Your species also has one family of parts it can never grow, its null gene. The 
 | WASD, mouse | Walk and look around |
 | Shift | Run |
 | Space | Jump. With wings, hold it to glide |
-| Click | Eat, bite or pounce |
-| E | Build a nest, lay eggs, pick things up |
+| Click | Attack |
+| E | Eat, build a nest, lay eggs, dig, pick things up |
 | F or right-click | Use your special part. R switches to the next one |
 | Q | Call your pack |
 | C or Ctrl | Crouch |
@@ -58,7 +64,21 @@ Your species also has one family of parts it can never grow, its null gene. The 
 | Esc | Pause, settings, easy mode, new player help, all controls |
 | F11 | Fullscreen |
 
-Gamepads work too. The game saves at the start of every island.
+At the studio table:
+
+| Input | What it does |
+| --- | --- |
+| Drag a picture | Put that part on the body |
+| Click a picture | Grow a part you already have |
+| Drag a part | Move it. Away from the body takes it off |
+| Drag a foot | Set where the leg stands |
+| Drag the body | Reshape it. Hold Alt to pull out a new lump |
+| Scroll on a part | Length. With Shift thickness, with Ctrl bend |
+| M, V, X | Mirror, change shape, remove |
+| Z | Undo |
+| Enter | Lay eggs |
+
+Gamepads work too. B eats and builds, X attacks. The game saves at the start of every island.
 
 ## What is generated
 
@@ -80,6 +100,10 @@ Gamepads work too. The game saves at the start of every island.
 | [docs/CODE.md](docs/CODE.md) | Which script does what, and how to run the tests |
 | [docs/DESIGN_HERD.md](docs/DESIGN_HERD.md) | The first version of the game, from 29 December (branch `first-version`) |
 
+## Source code
+
+The repository is https://github.com/Virat-Tiwari18/WCD_NullGene. The download also has a copy of it in the folder `Source`.
+
 ## Open and export
 
 1. Install Godot 4.8 with its Windows export templates.
@@ -96,7 +120,7 @@ To check that an exported file runs, start it like this. It saves pictures of th
 NullGene.exe -- --shot C:\path\to\proof.png
 ```
 
-The run is saved in `user://wild.json`, the run of a new player in `user://wild_first.json`, and the settings in `user://settings.cfg`. The tests are described in [docs/CODE.md](docs/CODE.md).
+The run is saved in `user://wild_run.json`, the run of a new player in `user://wild_run_first.json`, and the settings in `user://settings.cfg`. The tests are described in [docs/CODE.md](docs/CODE.md).
 
 ## Credits
 

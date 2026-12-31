@@ -20,21 +20,32 @@ N = '.local/shots/newcomer3/'
 E = '.local/shots/nc_lesson/'
 put('splash', '.local/shots/opening/o_160.png', 1280)
 put('ask', '.local/shots/opening/ask.png', 1280)
-put('lesson', E + '0_t_eat.jpg', 1280)
-put('lesson2', E + '0_table_legs.jpg', 1280)
+Q = '.local/shots/quiet1/'                                   # tests/look_quiet.tscn
+H = '.local/shots/hands3/'                                   # tests/look_hands.tscn
+put('lesson', Q + '3_lesson_words.jpg', 1280)
+put('lesson2', H + 'new_lesson_2_how.jpg', 1280)
 put('first', E + '0_t_wall.jpg', 1280)
-put('pick', N + '2_table_part.jpg', 1280)
+put('pick', H + 'new_island_1.jpg', 1280)
 put('guide', N + '1_find.jpg', 1280)
 put('guide2', N + '1_cross.jpg', 1280)
 # the choices: tests/look_choices.tscn
 C = '.local/shots/choices6/'
 put('missing', C + 'body_wings.jpg', 1920, (0, 0, .92, .92))
-put('table', C + 'table_strong.jpg', 1600)
+put('table', H + 'new_island_2_how.jpg', 1600)
+# making an animal: tests/look_hands.tscn
+B = '.local/shots/'                                          # the first two from tests/look_hands.tscn, the others from tests/look_feet.tscn
+for n, f in {'bare': 'hands1/03_eye_way', 'face': 'hands1/04_mouth', 'legs': 'hands4/feet_2', 'paint': 'hands4/feet_4'}.items():
+    x = .2 if n in ('bare', 'face') else .25
+    put(n, B + f + '.png', 860, (x, 0, x + .42, .74))
+strip = Image.new('RGB', (1640, 398), '#e9e4da')
+for i, n in enumerate(['bare', 'face', 'legs', 'paint']):
+    im = Image.open(f'{OUT}{n}.jpg'); strip.paste(im.resize((404, round(404 * im.height / im.width)), Image.LANCZOS), (i * 412, 0))
+strip.save(OUT + 'birth.jpg', quality=88)
 put('canes', C + 'site_berries_near.jpg', 1280, (0, 0, 1, .93))
 put('stones', C + 'site_shelter.jpg', 1280, (.1, .05, .9, .85))
 put('warm', C + 'site_warm_near.jpg', 1280, (.05, .05, .95, .95))
 put('odd', C + 'odd_2_on.jpg', 1600)
-put('eggs', C + 'table_strong.jpg', 1280, (.785, .77, 1, .985))
+put('eggs', H + 'new_island_4_put_on.jpg', 1280, (.785, .77, 1, .985))
 put('push', C + 'across_mouth_1.jpg', 1280, (.05, 0, .95, .92))
 put('fall', C + 'body_wings.jpg', 1280, (.3, .16, .7, .86))
 put('egg', C + 'goal_wings.jpg', 1280, (.05, 0, .95, .9))
