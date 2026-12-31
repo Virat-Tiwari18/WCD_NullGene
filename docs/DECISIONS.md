@@ -160,3 +160,8 @@ Shown first as pictures and a clip from a look study made of the real game (`tes
 | What does it cost? | Nothing. Donations are optional. |
 | One launch or two steps? | Two. First version 1.1 with fixes, tuned difficulty and deeper parts. The open world follows as a big update. |
 | When does the page go up? | The game is built first. The page is filled in and uploaded after that. |
+| How much depth in the parts goes into 1.1? | Steps that did nothing are repaired, weak and strong parts are evened out, every family gets a use in crossing, eating, fighting and moving about, the third steps get a price, and six pairs of parts make a third thing (Skim, Ball, Dig, Thorn throw, Eel, False call). A pair never opens a barrier. |
+| Some islands could already be passed on arrival (48 % of random journeys had one) | A random journey changes its order so that every island asks for something new. The first journey stays as it is. |
+| The nose opened nothing | It is the second way past the snappers. The stink cloud keeps the stare. |
+| Which open world? | One sea with the islands in any order round the last nest, built in stages: first life beside the way on the islands of today, then wider islands. After that the owner plays it and decides whether the islands are joined. A small round planet was turned down: nearly a new game, and the pacing would be lost. |
+| Five changes on the screen, seen as pictures | Yes to all: a card for the first animal, a dark mouse with arrows in the first task, a ring for the leader's health, words on the egg buttons, and "Island 3 of 5" with the colour of the animal at Continue. |
