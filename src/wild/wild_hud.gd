@@ -9,6 +9,9 @@ const CORAL := Color("#e9756b")
 const GREY := Color("#6f6873")
 const AIR := Color("#7f95a8")
 const DOT := 6.0                              # radius of a grown animal's dot at 1080p
+const RING := 9.6                             # the ring round the leader's dot: inside the paper of the next dot, 21 away
+const RING_WIDE := 2.8
+const RING_STAYS := 2.0
 const LINE_SIZE := 24
 const HINT_SIZE := 23
 const NAME_SIZE := 22
@@ -21,13 +24,14 @@ const NORMAL := 1
 const IDLE := 0
 
 ## What the world shows by itself, or a picture says: no sentence for it.
-const SILENT := ["leader:grew", "nest", "eggs", "born", "grew", "gap", "find", "first_berry", "first_nut", "first_meat", "first_mussel", "first_heart", "first_hunter", "first_swim", "first_home", "first_snap", "first_jump",
-	"first_wade", "old", "at_nest", "day", "rain"]
+const SILENT := ["at_nest"]
 ## The key that takes you across once you have the part, [by barrier] for the part of that name and for the other one. "" is just walking.
 const ACROSS := {"keys": [["", "[Click]", "", "[E]", "", "", "", "[Space]", "", ""], ["[Q]", "", "", "[Click]", "", "[F]", "", "[Space]", "[C]", ""]],
 	"pad": [["", "[X]", "", "[B]", "", "", "", "[A]", "", ""], ["[LB]", "", "", "[X]", "", "[Y]", "", "[A]", "[RB]", ""]]}
 
 var less_motion := false
+var flash := true                             # the red at the edges when bitten
+var skip_hint := false                        # over a new island: any key hurries the flight
 var icons := ShaperIcons.new()                # the little pictures of the parts, for thoughts
 var heir: WildSim.Beast                       # a grown young one that you could become
 var sim: WildSim
@@ -52,6 +56,8 @@ var _fed := 0.0                               # 1 just after a mouthful: the foo
 var _red := 0.0                               # 1 just after a blow: the edges go red
 var _red_from := Vector2.ZERO                 # the side it came from, on the screen (x right, y down)
 var _hp_was := 1.0                            # the leader's health as a share
+var _ring_a := 0.0                            # the ring of health round the leader's dot: there while it is hurt
+var _ring_full := 0.0                         # seconds since it was full again
 var _struck := 0                              # which one that was
 var _hint_shown := ""
 var _hint_a := 0.0
@@ -61,6 +67,8 @@ var _lesson_t := {}                          # lesson -> seconds it has been up:
 var _lesson_back := {}                       # lesson -> when it may come back
 var _taught := {}
 var _walked := 0.0
+var _arrived := Vector2.INF                   # where the island was begun
+var _set_out := false                         # the leader has gone more than two metres from there
 var _was_at := Vector2.INF
 var _once := {}                               # first times already said
 var _last_said := {}                          # key -> clock, so some things are not repeated at once
@@ -105,6 +113,8 @@ func setup(p_sim: WildSim, p_camera: Camera3D, p_view: WildView, p_input: WildIn
 	_rising.clear()
 	_dangers.clear()
 	_was_at = Vector2.INF
+	_arrived = sim.leader.pos if sim.leader else Vector2.INF
+	_set_out = false
 	_hearts_was = int(sim.hearts)
 	if DisplayServer.get_name() != "headless" and icons.pictures.is_empty():
 		var looks := sim.kins[sim.kins.size() - 1].looks
@@ -252,9 +262,9 @@ func take(events: Array) -> void:
 					var key := "died:" + ("spikes" if how == "burrs" else how)
 					_say_key(key if WildWords.LINES.has(key) else "died:other", IMPORTANT)
 			WildSim.Ev.LEADER:
-				_say_key("leader:" + str(e[2]), IMPORTANT)
-			WildSim.Ev.GREW:
-				_say_key("grew", NORMAL, {}, 30.0)
+				# everybody started again: that is the one thing to say, and whatever was waiting is old news
+				if str(e[2]) == "again": tell(words.line("leader:paid" if sim.paid > 0.0 else "leader:again", {"n": WildWords.number(int(sim.paid))}), 4.5)
+				elif str(e[2]) != "died" or not sim.pack().is_empty(): _say_key("leader:" + str(e[2]), IMPORTANT)
 			WildSim.Ev.MISSING:
 				think(_lacks(), 7.0)
 			WildSim.Ev.FAILED:
@@ -268,14 +278,9 @@ func take(events: Array) -> void:
 					_taught["eat"] = true
 					_eaten += 1
 					_fed = 1.0
-					var kind: int = e[3]
-					_first(["first_berry", "first_berry", "first_nut", "first_meat", "first_mussel"][clampi(kind, 0, 4)])
 			WildSim.Ev.HEART:
 				var b := sim.get_beast(e[1])
 				if b: _rising.append({"at": _place(b) + Vector3.UP * 0.35, "t": 0.0})
-				_first("first_heart")
-			WildSim.Ev.JUMP:
-				if sim.leader and int(e[1]) == sim.leader.id: _first("first_jump")
 			WildSim.Ev.CALL:
 				if sim.leader and int(e[1]) == sim.leader.id: _taught["call"] = true
 			WildSim.Ev.GASP:
@@ -284,37 +289,24 @@ func take(events: Array) -> void:
 				_say_key("tired", NORMAL, {}, 12.0)
 			WildSim.Ev.NEST:
 				_taught["nest"] = true
-				_say_key("nest")
 			WildSim.Ev.EGGS:
 				_taught["breed"] = true
-				_say_key("eggs")
-			WildSim.Ev.BORN:
-				_say_key("born", NORMAL, {}, 20.0)
-			WildSim.Ev.GAP:
-				_say_key("gap", NORMAL, {}, 30.0)
-			WildSim.Ev.FIND:
-				_say_key("find")
 			WildSim.Ev.BLOCKED:
 				var why: String = e[1]
 				if why == "hearts": short_of(sim.price_brood() if sim.near_nest() >= 0 else sim.price_nest())
 				elif why in ["high", "nut", "shell"]:
 					var part: Array[int] = [Kin.ARMS if why == "high" else Kin.MOUTH]
 					if part[0] != sim.kins[sim.kins.size() - 1].null_gene: think(part, 3.0)
+				elif why == "tool" and sim.leader and sim.leader.kin.step(Kin.ARMS) >= 1: _say_key("blocked:tool_later", IMPORTANT, {}, 4.0)     # it has arms: its young will know
 				else: _say_key("blocked:" + why, IMPORTANT, {}, 4.0)
 			WildSim.Ev.NIGHT:
-				if sim.time > 2.0: _say_key("night" if e[1] else "day")
+				if sim.time > 2.0 and e[1]: _say_key("night")
 			WildSim.Ev.WARN:
 				_warned(e)
 			WildSim.Ev.BIRD:
 				_say_key("bird_dive", NORMAL, {}, 30.0)
 			WildSim.Ev.TOOK:
 				if not e[2]: _say_key("bird_kept")
-			WildSim.Ev.SNAP:
-				_first("first_snap", NORMAL)
-			WildSim.Ev.WADE:
-				_first("first_wade")
-			WildSim.Ev.SWIM:
-				_first("first_swim", NORMAL)
 			WildSim.Ev.DEEP:
 				_say_key("deep", NORMAL, {}, 25.0)
 			WildSim.Ev.ASHORE:
@@ -327,12 +319,8 @@ func take(events: Array) -> void:
 			WildSim.Ev.GROWL:
 				_say_key("growl", IMPORTANT, {}, 14.0)
 				_danger("guard", int(e[1]))
-			WildSim.Ev.RAIN:
-				if e[1]: _say_key("rain", IDLE, {}, 90.0)
 			WildSim.Ev.GONE:
 				_say_key("gone:hunter" if int(e[1]) == WildSim.Role.HUNTER else "gone:grazer", BIG)
-			WildSim.Ev.OLD:
-				_say_key("old", IMPORTANT, {}, 20.0)
 			WildSim.Ev.WIN:
 				if bool(sim.plan.get("last", false)): _say_key("win_last", BIG)
 				else:
@@ -347,7 +335,6 @@ func _warned(e: Array) -> void:
 		var h := sim.get_beast(id)
 		var prey := sim.get_beast(h.prey) if h else null
 		if prey == null or prey.role != WildSim.Role.PACK: return
-		_first("first_hunter", NORMAL)
 	elif kind == "bird":
 		_say_key("bird", NORMAL, {}, 40.0)
 	elif kind == "gust":
@@ -382,6 +369,7 @@ func step(dt: float) -> void:
 				if _clock - float(q.asked) < 9.0 or int(q.pri) >= IMPORTANT: _now = q      # old small talk is dropped
 	_step_hint(dt)
 	_hurt_step(dt)
+	_ring_step(dt)
 	_mind_t = maxf(_mind_t - dt, 0.0)
 	_mind_a = move_toward(_mind_a, 1.0 if _mind_t > 0.0 and not quiet else 0.0, dt * 5.0)
 	_me_t = maxf(_me_t - dt, 0.0)
@@ -393,9 +381,6 @@ func step(dt: float) -> void:
 	if alive: _specials = sim.powers(l.kin)
 	else: _specials.clear()
 
-	if alive and not _once.has("first_home"):
-		for h in sim.homes:
-			if int(h.id) >= 0 and l.pos.distance_to(h.p) < float(h.r) + 2.2: _first("first_home", NORMAL)
 	if not _seasoned and sim.time > 6.0:
 		_seasoned = true
 		_say_key("season:%d" % sim.season(), IDLE)
@@ -470,14 +455,41 @@ func _hurt_step(dt: float) -> void:
 	_hp_was = hp
 
 
+## The ring is hidden at full health, so the corner stays quiet. It comes with the first bite, stays while the leader is hurt and
+## goes two seconds after it is whole again.
+func _ring_step(dt: float) -> void:
+	var l := sim.leader
+	if l == null or not l.alive():
+		_ring_a = 0.0
+		_ring_full = RING_STAYS
+		return
+	if health_of(l) < 0.999: _ring_full = 0.0
+	else: _ring_full = minf(_ring_full + dt, RING_STAYS)
+	_ring_a = move_toward(_ring_a, 1.0 if _ring_full < RING_STAYS else 0.0, dt * 4.0)
+
+
+static func health_of(b: WildSim.Beast) -> float: return clampf(b.hp / maxf(b.full, 0.01), 0.0, 1.0)
+
+
+## Dark under it, and in coral what is left, from the top clockwise.
+func _paint_health(at: Vector2, k: float) -> void:
+	if _ring_a <= 0.01: return
+	var hp := health_of(sim.leader)
+	_page.draw_arc(at, RING * k, 0.0, TAU, 40, Color(INK, _ring_a), RING_WIDE * k, true)
+	if hp > 0.0: _page.draw_arc(at, RING * k, -PI * 0.5, -PI * 0.5 + TAU * hp, 40, Color(CORAL, _ring_a), RING_WIDE * k, true)
+
+
 ## A soft warm red coming in from the edges. A slow faint breath of it while health is low.
 func _paint_hurt(size: Vector2) -> void:
 	var l := sim.leader
 	var low := 0.0
 	if l and l.alive() and sim.over == "" and l.hp < 0.35 * l.full:
 		low = 0.22 if less_motion else 0.22 + 0.10 * sin(_clock * 2.6)
-	var flash := _red * (0.45 if less_motion else 0.78)
-	if flash <= 0.01 and low <= 0.0: return
+	var red_now := _red * (0.45 if less_motion else 0.78)
+	if not flash:                        # switched off: only the low health edge, and it stands still
+		red_now = 0.0
+		if low > 0.0: low = 0.22
+	if red_now <= 0.01 and low <= 0.0: return
 	var deep := minf(size.x, size.y) * 0.24
 	var outer: Array[Vector2] = []
 	var inner: Array[Vector2] = []
@@ -491,7 +503,7 @@ func _paint_hurt(size: Vector2) -> void:
 			inner.append((in_corner[side] as Vector2).lerp(in_corner[(side + 1) % 4], i / 6.0))
 			var way := ((p - size * 0.5) / (size * 0.5)).normalized()
 			var towards := 0.6 if _red_from == Vector2.ZERO else 0.3 + 0.7 * smoothstep(-0.2, 0.9, way.dot(_red_from.normalized()))
-			strong.append(minf(maxf(flash * towards, low), 0.85))
+			strong.append(minf(maxf(red_now * towards, low), 0.85))
 	var red := Color(0.86, 0.16, 0.10)
 	for i in outer.size():
 		var j := (i + 1) % outer.size()
@@ -512,6 +524,9 @@ func _step_hint(dt: float) -> void:
 	if l:
 		var offer := sim.offers()
 		if offer == "grab" and not l.kin.can_tool(): offer = ""
+		# eggs are not the first thing to be offered on an island, unless they can be paid for
+		_set_out = _set_out or (_arrived.is_finite() and l.pos.distance_to(_arrived) > 2.0)
+		if offer == "breed" and sim.hearts < sim.price_brood() and not _set_out: offer = ""
 		if allows.is_valid() and not allows.call(offer): offer = ""
 		# food in reach: the key and a berry, until that is known, and again when it runs low
 		_meal = offer == "eat" and l.do != WildSim.Do.EAT and (_eaten < 3 or l.food < 0.35)
@@ -630,6 +645,7 @@ func _paint() -> void:
 	_paint_sites(k)
 	_paint_bubbles(k)
 	_paint_offer(size, k)
+	if skip_hint: Ink.keyed(_page, _font_line, "[any key] to skip", Vector2(40.0 * k, size.y - 40.0 * k), roundi(20 * k), Ink.SOFT, 1.0, 0.0)
 	if _hint_a > 0.01:
 		Ink.keyed(_page, _font_line, Ink.caps(_hint_shown), Vector2(size.x * 0.5, size.y - 40.0 * k), roundi(HINT_SIZE * k), Ink.SOFT if _hint_dim else INK, _hint_a)
 	if not _now.is_empty():
@@ -711,7 +727,7 @@ func _paint_bubbles(k: float) -> void:
 			p.y = maxf(p.y, (roof + 80.0) * k)
 			var hop := 0.0 if less_motion else absf(sin(_clock * 4.5)) * 8.0 * k
 			var mid := Signs.bubble(_page, p - Vector2(0.0, hop), 92.0 * k, 60.0 * k, k, 1.0, false)
-			Ink.keyed(_page, _font_line, "[Tab]" if input == null or input.device == "keys" else "[Back]", mid + Vector2(0.0, 9.0 * k), roundi(26 * k), INK, 1.0, 0.5, false)
+			Ink.keyed(_page, _font_line, "[Tab]" if input == null or input.device == "keys" else "[View]", mid + Vector2(0.0, 9.0 * k), roundi(26 * k), INK, 1.0, 0.5, false)
 
 
 ## At the far nest, and not enough of them there.
@@ -854,6 +870,7 @@ func _paint_pack(k: float) -> void:
 	for b in sim.beasts:
 		if b.role == WildSim.Role.PACK and b.alive(): newest = maxi(newest, b.gen)
 	var n := 0
+	var lead_at := Vector2.INF
 	for b in sim.beasts:
 		if b.role != WildSim.Role.PACK or not b.alive() or b.do == WildSim.Do.OLD: continue
 		var at := Vector2(45.0 + 21.0 * (n % 12), 91.0 + 21.0 * (n / 12)) * k
@@ -872,6 +889,8 @@ func _paint_pack(k: float) -> void:
 		_page.draw_arc(at, r, 0.0, TAU, 20, Color(INK, 0.75 if b.hurt < 0.3 else 0.2), 1.1 * k, true)
 		if young:
 			_page.draw_arc(at, r + 3.0 * k, -PI * 0.5, -PI * 0.5 + TAU * clampf(b.age, 0.02, 1.0), 20, Color(INK, 0.7), 1.2 * k, true)
+		if b == sim.leader: lead_at = at
+	if lead_at.is_finite(): _paint_health(lead_at, k)       # last, so that no neighbour lies over it
 
 
 func _fill_dot(at: Vector2, r: float, part: float, col: Color) -> void:

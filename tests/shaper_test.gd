@@ -116,7 +116,92 @@ func _by_hand() -> void:
 	check(t.kin.design.parts.size() <= Design.MAX_PARTS and room < 40, "there is an end to the parts")
 
 
+## The first animal of somebody new: the card stands there from the start, goes with the first part, and comes back only after six bare seconds.
+func _first_card() -> void:
+	var plan := RunPlan.make("card", [], false)
+	var s := Shaper.new()
+	s.fresh = true
+	root.add_child(s)
+	s.open(plan.bare(), RunPlan.START_CLAY, -1, 0.0, null, true)
+	var from_start := s.first_card() and s.first_words() == "Drag a picture onto the body."
+	for f in Kin.COUNT:
+		if s.add_part(f) >= 0: break
+	s._count_bare(0.1)
+	var gone := not s.first_card()
+	s.undo()
+	s._count_bare(5.0)
+	var not_yet := not s.first_card()
+	s._count_bare(1.5)
+	check(from_start and gone and not_yet and s.first_card(), "the first card: there, gone with the first part, back after six bare seconds (%s %s %s)" % [from_start, gone, not_yet])
+	s.device = "pad"
+	check(s.first_words() == "Move to a picture and press [A].", "and in the words of the pad")
+	s.fresh = false
+	check(not s.first_card(), "somebody who has played gets no card")
+	s.queue_free()
+
+
+## With the pad in the hand only one thing looks chosen, whatever the mouse left behind.
+func _one_mark() -> void:
+	var s: Shaper = _make("shaper-pad", 12)[0]
+	s.over_eggs = 1
+	s.over_back = true
+	s.over_slot = 3
+	s.over_paint = {"row": 0, "i": 1}
+	var ways := [JOY_BUTTON_DPAD_RIGHT, JOY_BUTTON_DPAD_RIGHT, JOY_BUTTON_DPAD_LEFT]
+	var one := true
+	for k in 16:
+		s._pad(ways[k % 3] if k < 3 else JOY_BUTTON_DPAD_RIGHT)
+		var marks := int(s.over_eggs >= 0) + int(s.over_back) + int(s.over_slot >= 0) + int(not s.over_paint.is_empty()) + int(s.focus >= 0)
+		one = one and marks == 1 and s.device == "pad"
+	check(one, "pad: never two things marked")
+	s.queue_free()
+
+
+## On every shape of screen the row of parts ends before the eggs and no picture lies on the Back button.
+func _fits() -> void:
+	for size: Vector2i in [Vector2i(1920, 1080), Vector2i(1920, 1200), Vector2i(1920, 1440), Vector2i(2580, 1080)]:
+		var screen := SubViewport.new()
+		screen.size = size
+		root.add_child(screen)
+		var m := ShaperMarks.new()
+		screen.add_child(m)
+		await process_frame
+		var back := m.back_rect()
+		var clear := true
+		for f in Kin.COUNT: clear = clear and not m.slot_rect(f).intersects(back)
+		check(clear and m.slot_rect(12).end.x < m.eggs_rect(0).position.x - 34.0 * m.unit(), "%s: the parts end at %.0f, the eggs begin at %.0f" % [str(size), m.slot_rect(12).end.x, m.eggs_rect(0).position.x])
+		var strong := m.eggs_rect(0)
+		var weak := m.eggs_rect(1)
+		var room := 16.0 * m.unit()
+		var fits := not strong.intersects(m.slot_rect(12)) and not weak.intersects(m.slot_rect(12)) and not strong.intersects(weak)
+		for i in 2:
+			fits = fits and ShaperMarks.WORDS_AT[i] * m.unit() + m.lines.get_string_size(ShaperMarks.EGG_WORDS[i], HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(26 * m.unit())).x <= strong.size.x - room * 0.4
+		check(fits and strong.end.x <= screen.size.x and weak.end.y <= screen.size.y, "%s: the egg buttons with their words cover nothing" % str(size))
+		screen.queue_free()
+
+
+## The words on the eggs are true: two strong ones cost one heart less, in easy mode too, and can be read on the dark plate.
+func _saving() -> void:
+	for gentle: bool in [false, true]:
+		var spent: Array[float] = []
+		for how: Array in [WildSim.STRONG, WildSim.MANY]:
+			var plan := RunPlan.make("eggs")
+			var kins: Array[Kin] = [plan.you]
+			var sim := WildSim.make(plan.island(0, Tuning.new()), plan.islands[0], kins, plan.hunter, plan.grazer, 4, 10.0)
+			sim.gentle = gentle
+			sim.nests = [{"p": sim.leader.pos, "site": 0, "kind": 0}]
+			sim.breed(plan.you.copy(), 2, how)
+			spent.append(10.0 - sim.hearts)
+		check(is_equal_approx(spent[1] - spent[0], 1.0), "easy mode %s: two strong ones save one heart (%.0f against %.0f)" % ["on" if gentle else "off", spent[0], spent[1]])
+	check(Ink.contrast(ShaperMarks.SAVES, Ink.INK) >= Ink.RATIO, "and the line about it can be read: %.1f" % Ink.contrast(ShaperMarks.SAVES, Ink.INK))
+
+
 func _initialize() -> void:
+	await process_frame
+	await _fits()
+	_one_mark()
+	_first_card()
+	_saving()
 	var made := _make("shaper-a", 12)
 	var s: Shaper = made[0]
 	var parent: Kin = made[1]

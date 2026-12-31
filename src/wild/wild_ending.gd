@@ -14,10 +14,13 @@ const SHOWN := 14                       # so many walk; a longer line is thinned
 const INK := Ink.INK
 const BY := "A game by Virat Tiwari for the Winter Capstone Project"
 const WITH := "Digis and IITGN"
+const LICENCES := "Licences are in the folder beside the game."
 const THANKS := [
 	"Made with Godot and Blender",
 	"AI models: Qwen-Image 2.1 for textures, Stable Audio 3 Small for sound, ACE-Step 1.5 for music",
 	"Code written with AI",
+	"Fonts: Bagel Fat One, DM Mono (SIL Open Font License)",
+	"Godot Engine (MIT License)",
 	"Inspired by Spore",
 ]
 
@@ -73,8 +76,8 @@ func begin(kins: Array[Kin], plan: RunPlan, studio: Studio) -> void:
 func _make_thanks(ui: Node) -> void:
 	_thanks = VBoxContainer.new()
 	_thanks.anchor_right = 1.0
-	_thanks.anchor_top = 0.765
-	_thanks.anchor_bottom = 0.765
+	_thanks.anchor_top = 0.70
+	_thanks.anchor_bottom = 0.70
 	_thanks.add_theme_constant_override("separation", 2)
 	_thanks.modulate.a = 0.0
 	ui.add_child(_thanks)
@@ -209,6 +212,12 @@ func _end() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	# during the walk a key brings on the last of them
+	if _stage == 1 and _t >= 2.0 and event.is_pressed() and not event.is_echo() and (event is InputEventKey or event is InputEventMouseButton or event is InputEventJoypadButton):
+		var far := _all[_all.size() - 1].at.x - 1.0
+		if far > 0.0:
+			for b in _all: b.at.x -= far
+		return
 	if _stage != 2 or _t < 4.0 or not event.is_pressed() or event.is_echo(): return
 	if not (event is InputEventKey or event is InputEventMouseButton or event is InputEventJoypadButton): return
 	if _t < CARD: _t = CARD                                # first the name, then the way out

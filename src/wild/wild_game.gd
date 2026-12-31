@@ -33,6 +33,8 @@ var title: Title
 var ending: WildEnding
 var _clock := 0.0
 var _epoch := 0
+var _presses := 0                       # keys and buttons pressed: a wait ends on the next one
+var _fly_t := 0.0                       # seconds of the flight over a new island so far
 var _fade: ColorRect
 var _fade_tween: Tween
 var _glimpse := false
@@ -42,9 +44,12 @@ var _odd: Changed
 var _curled := false                   # the land is bent into a ball: marks tied to flat places are put away
 var _globe_of: RunPlan                 # the run the globe has been built for
 var knows := {}                        # lessons learnt and first times seen: they are not said again on the next island
+var _own_files := false                # this is the player's own game, not a test or a picture
 var lost := 0                          # how many of the pack this run has cost
 var flights := true                    # tests: false goes straight to the pack
 var _word := ""                        # the word of the run that the title is about to start
+var save_files: Array[String] = ["user://wild_run.json", WildSave.FRESH]      # the two ways to play, one file each; tests name their own
+var _started := false                  # the file has been chosen once since the game started
 var _card: Chapter
 var lesson: Lesson                     # the practice island
 var guide: Guide                       # for somebody who has never played, on every other island
@@ -62,6 +67,7 @@ func _ready() -> void:
 	var a := OS.get_cmdline_user_args()
 	var shot: String = a[a.find("--shot") + 1] if a.has("--shot") and a.find("--shot") + 1 < a.size() else ""
 	var own := autostart and shot == ""        # the player's own files
+	_own_files = own
 	settings = Settings.new("user://settings.cfg" if own else "user://settings_test.cfg")
 	settings.apply_display = own
 	add_child(settings)
@@ -89,20 +95,28 @@ func _ready() -> void:
 	_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_fade.modulate.a = 0.0
 	top.add_child(_fade)
-	settings.opened.connect(func() -> void: if title: title.input_enabled = false)          # Enter is for the page, not for the title behind it
+	settings.opened.connect(func() -> void:
+		settings.on_island = state not in [S.TITLE, S.ENDING]
+		settings.device = input.device
+		if _odd: _odd.process_mode = Node.PROCESS_MODE_DISABLED      # the choice behind the page takes no keys
+		if title: title.input_enabled = false)          # Enter is for the page, not for the title behind it
 	settings.closed.connect(func() -> void:
+		if _odd: _odd.process_mode = Node.PROCESS_MODE_INHERIT
 		_play_input(state == S.PLAY)
 		if title: title.input_enabled = true)
 	settings.changed.connect(func(k: String, v: Variant) -> void:
 		if k == "fresh":
-			settings.set_value("gentle", bool(v))
+			if bool(v): settings.set_value("gentle", true)      # switching the help off leaves easy mode as it was chosen
 			if state == S.TITLE and title: to_title()             # another save, another button
 		if k == "picture" and int(v) < 0: studio.look.quality(Look.Q.FULL)     # by itself starts at full again
 		_settings())
+	settings.quit_requested.connect(func() -> void: get_tree().quit())
 	settings.title_requested.connect(func() -> void:
 		settings.close()
 		to_title())
 	_settings()
+	studio.look.stepped.connect(func(level: int) -> void: settings.remember_level(level, false))
+	_start_level()
 	if not autostart: return
 	if shot != "":
 		_shots(shot)
@@ -119,6 +133,7 @@ func _ready() -> void:
 			add_child(q)
 			await o.over
 			settings.set_value("fresh", await q.answered)
+			settings.set_value("gentle", settings.fresh)          # the first question sets both
 			to_title()
 			return
 		to_title()
@@ -158,6 +173,22 @@ func _picture(path: String) -> void:
 
 func _exit_tree() -> void:
 	_made_ahead()
+	_keep_knows()
+	if _own_files and settings.picture < 0 and studio.look.fps > 0.0: settings.remember_level(studio.look.level, studio.look.fps > 58.0)
+
+
+## "Graphics: auto" begins where it ended last time, one level higher if that ran well.
+func _start_level() -> void:
+	if settings.picture < 0 and settings.auto_level >= 0: studio.look.quality(mini(settings.auto_level + int(settings.auto_fast), Look.Q.FULL))
+
+
+## What has been explained goes into the run, so that a continued one does not explain walking again.
+func _keep_knows() -> void:
+	if save == null or not save.has_run() or practising() or knows.is_empty(): return
+	save.knows = knows
+	if save.run.get("knows", null) == knows: return
+	save.run["knows"] = knows.duplicate(true)
+	save.write()
 
 
 ## Whoever goes to another window finds the game waiting. Not for bots: they have no input.
@@ -184,8 +215,15 @@ static func _made_ahead() -> void:
 	_made = true
 
 
+const LOOK_SPEEDS: Array[float] = [0.35, 0.5, 0.65, 0.8, 1.0, 1.25, 1.55, 1.9, 2.4, 3.0]
+
+
 func _settings() -> void:
 	Sfx.set_levels(settings.sound, settings.music)
+	if input:
+		input.look = LOOK_SPEEDS[settings.look_speed - 1]
+		input.up = -1.0 if settings.invert else 1.0
+	if hud: hud.flash = settings.flash
 	studio.look.auto = settings.picture < 0                  # only then does it step down by itself
 	if settings.picture >= 0: studio.look.quality(settings.picture)
 	if sim: sim.gentle = _gentle()
@@ -208,6 +246,7 @@ func practising() -> bool: return plan != null and plan.seed_text == RunPlan.LES
 # --------------------------------------------------------------------- title
 
 func to_title() -> void:
+	_keep_knows()
 	_leave()
 	state = S.TITLE
 	_own_save()
@@ -222,6 +261,10 @@ func to_title() -> void:
 	add_child(title)
 	_word = str(save.run.seed) if save.has_run() else RunPlan.next_word(save.past)
 	title.practice = "" if fresh() and not save.practised and not save.has_run() else "Skip tutorial" if not save.practised and not save.has_run() else "Tutorial"
+	var run := save.summary()
+	if not run.is_empty():                                   # which run Continue means, and in whose colour
+		title.where = "Island %d of %d" % [run.at, run.of]
+		title.clay = run.base
 	title.setup(studio.rig, Looks.roll(_word + ":you"), save.has_run())        # the clay on the title is the animal you are about to be
 	Sfx.level("music_table", -15.0)
 	Sfx.level("amb_table", -24.0)
@@ -240,11 +283,19 @@ func to_title() -> void:
 	_fade_to(0.0)
 
 
-## Each of the two ways to play has its own file.
+## Each of the two ways to play has its own file. A run that is under way is never swapped away: the file changes only while it
+## holds none. At the start of the game an empty file also gives way to the other one, so a run is always found again.
 func _own_save() -> void:
-	if save.path == "" or not save.path.begins_with("user://wild"): return
-	var want := WildSave.FRESH if fresh() else "user://wild_run.json"
-	if save.path != want: save = WildSave.new(want)
+	if not save.path in save_files: return
+	var first := not _started
+	_started = true
+	if not first and save.has_run(): return
+	var want: String = save_files[1 if fresh() else 0]
+	var got := save if save.path == want else WildSave.new(want)
+	if first and not got.has_run():
+		var other := WildSave.new(save_files[0 if fresh() else 1])
+		if other.has_run(): got = other
+	save = got
 
 
 ## The letters fall, the paper closes over them, and only then the heavy work begins.
@@ -326,7 +377,9 @@ func begin(word: String, from := 0) -> void:
 ## The run in the save file, from the start of its island.
 func resume() -> void:
 	var r := save.run
-	plan = RunPlan.make(r.seed, save.past, fresh())
+	# how long this run is was decided when it began, whatever the help says now
+	var islands := int(r.get("islands", 3 if save.path == save_files[1] else 5))
+	plan = RunPlan.make(r.seed, save.past, islands < 5)
 	var order := WildSave.order_of(r)
 	if not order.is_empty() and not order.has(plan.you.null_gene): plan.set_order(order)
 	line.clear()
@@ -335,6 +388,7 @@ func resume() -> void:
 	plan.hunter = Kin.from_dict(r.hunter)
 	plan.grazer = Kin.from_dict(r.grazer)
 	lost = int(r.get("lost", 0))
+	knows = WildSave.knows_of(r)
 	travel(mini(int(r.at), plan.length - 1), float(r.get("hearts", 2.0)), 4, false)
 
 
@@ -348,7 +402,8 @@ func travel(i: int, hearts: float, count := 4, ask := true) -> void:
 		_globe_of = null
 	state = S.TRAVEL
 	at = i
-	if not practising(): save.keep(plan.seed_text, at, line, plan.hunter, plan.grazer, hearts, lost, plan.order)      # whoever stops while the planet turns has won the last island all the same
+	save.knows = knows
+	if not practising(): save.keep(plan.seed_text, at, line, plan.hunter, plan.grazer, hearts, lost, plan.order, plan.length)      # whoever stops while the planet turns has won the last island all the same
 	settings.show_title = true
 	Sfx.level("music_table", -17.0)
 	Sfx.level("amb_table", -60.0)
@@ -397,10 +452,10 @@ func _planet(e: int, i: int) -> void:
 	add_child(_card)
 	var family := plan.order[i]
 	_card.show_for(i, family, words.line("ahead:" + Kin.FAMILIES[family]), plan.length)
-	await _wait(1.7)
+	await _wait_or_key(1.7)
 	if e != _epoch: return
 	globe.grow(i, 1.4)
-	await _wait(2.7)
+	await _wait_or_key(2.7)
 	if e != _epoch: return
 	_card.leave()
 	_card = null
@@ -415,7 +470,8 @@ func _build(e: int, i: int, hearts: float, count: int) -> void:
 	d["next"] = plan.order[i + 1] if i < plan.length - 1 else -1
 	sim = WildSim.make(plan.island(i, Tuning.new()), d, line, plan.hunter, plan.grazer, count, hearts)
 	sim.gentle = _gentle()
-	if not practising(): save.keep(plan.seed_text, at, line, plan.hunter, plan.grazer, hearts, lost, plan.order)
+	save.knows = knows
+	if not practising(): save.keep(plan.seed_text, at, line, plan.hunter, plan.grazer, hearts, lost, plan.order, plan.length)
 	view = WildView.new()
 	view.less_motion = settings.less_motion
 	view.visible = false
@@ -435,6 +491,7 @@ func _build(e: int, i: int, hearts: float, count: int) -> void:
 	camera.planet = planet
 	camera.helps = fresh()
 	input.fresh = fresh()
+	input.hold_pause = practising()
 	shaper.fresh = fresh()
 	shaper.practice = practising()
 	camera.setup(studio.rig.camera, view, sim, input)
@@ -442,6 +499,7 @@ func _build(e: int, i: int, hearts: float, count: int) -> void:
 	view.shook.connect(camera.shake)
 	hud = WildHud.new()
 	hud.less_motion = settings.less_motion
+	hud.flash = settings.flash
 	add_child(hud)
 	hud.setup(sim, studio.rig.camera, view, input)
 	hud.remember(knows if not practising() else {})
@@ -471,7 +529,8 @@ func _build(e: int, i: int, hearts: float, count: int) -> void:
 	if e != _epoch: return
 	if flights: _fly_in()
 	state = S.PLAY
-	_play_input(true)
+	_fly_t = 0.0
+	_play_input(not settings.is_open)
 	Sfx.level("music_table", -60.0, 2.5)
 	_fade_to(0.0)
 
@@ -547,6 +606,7 @@ func _change(e: int) -> void:
 	c.look_at(globe.global_position - c.global_basis.y * 1.05)     # the planet goes up, there is room in front of it
 	_odd = Changed.new()
 	_odd.less_motion = settings.less_motion
+	_odd.pad = input.device == "pad"
 	add_child(_odd)
 	_odd.setup(c, k, Odd.offer(plan.seed_text + str(at), k.odd, plan.islands[at], Changed.WILD))
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -614,6 +674,9 @@ func _play(dt: float) -> void:
 		camera.toward = lesson.where() if lesson and lesson.now() not in ["look", "hatch", "young"] else guide.where() if guide and guide.now != "young" else Vector2.INF
 	camera.step(dt)
 	if planet.k != studio.look.bend: studio.look.curl(planet.k)     # the sky loses its horizon with the land
+	var flying := state == S.PLAY and camera.arriving()
+	_fly_t = _fly_t + dt if flying else 0.0
+	hud.skip_hint = flying and _fly_t > 1.5 and not knows.get("skipped", false)
 	hud.take(ev)
 	hud.step(dt)
 	if lesson:
@@ -652,11 +715,18 @@ func heir() -> WildSim.Beast:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	# between the islands and after a win nothing reads the hands: Esc and Start still bring up the page
+	if state in [S.TRAVEL, S.WON] and not settings.is_open and event.is_action_pressed("wild_pause"):
+		get_viewport().set_input_as_handled()
+		settings.open()
+		return
 	if state != S.PLAY or not input.enabled: return
 	if camera and camera.arriving():
-		if event.is_pressed() and not event.is_echo() and (event is InputEventKey or event is InputEventMouseButton or event is InputEventJoypadButton): camera.hurry()
+		if event.is_pressed() and not event.is_echo() and (event is InputEventKey or event is InputEventMouseButton or event is InputEventJoypadButton):
+			camera.hurry()
+			knows["skipped"] = true                        # said once is enough
 		return
-	var pressed: bool = (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_TAB) or (event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_BACK)
+	var pressed: bool = (event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_TAB) or (event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_BACK)
 	if pressed:
 		var b := heir()
 		if b: sim.lead_young(b)
@@ -752,12 +822,14 @@ func lay(k: Kin, how: Array = WildSim.STRONG) -> void:
 	var r := Island.stream(plan.seed_text + str(k.generation), "answer")
 	var h := sim.answer(plan.hunter, true, r) if not practising() else -1
 	var g := sim.answer(plan.grazer, false, r) if not practising() else -1
-	if not practising(): save.keep(plan.seed_text, at, line, plan.hunter, plan.grazer, sim.hearts, lost, plan.order)
+	save.knows = knows
+	if not practising(): save.keep(plan.seed_text, at, line, plan.hunter, plan.grazer, sim.hearts, lost, plan.order, plan.length)
 	var hunts := h >= 0 and (g < 0 or k.generation % 2 == 0)
 	if h >= 0 or g >= 0: _show_rival(WildSim.Role.HUNTER if hunts else WildSim.Role.GRAZER, h if hunts else g, hunts)
 	for w: int in Kin.WITS if not (fresh() or practising()) else {}:
-		if w == k.generation and w > _said_wits:
-			hud.say(Kin.WITS[w], 4.0)
+		# the roar needs a mouth and heat sight needs eyes: without them there is nothing to press
+		if w == k.generation and w > _said_wits and (w != Kin.SHOUT or k.can_roar()) and (w != Kin.WARMTH or k.can_heat()):
+			hud.say(Kin.WITS[w].format({"special": "Y" if input.device == "pad" else WildInput.name_of(KEY_F)}), 4.0)
 			_said_wits = w
 
 
@@ -786,7 +858,8 @@ func _won() -> void:
 		lesson.finish()
 		for what: String in WildHud.TEACH + ["cross"]: (knows.get_or_add("taught", {}) as Dictionary)[what] = true      # no need to hear it again
 		knows.get_or_add("once", {})
-	await _wait(4.9 if not lesson else 7.0)
+	if lesson and not save.practised: await _wait(7.0)          # the first time everybody sees it all
+	else: await _wait_or_key(4.9 if not lesson else 7.0, 1.5)   # least long enough to see what came out of the egg
 	if e != _epoch: return
 	if lesson:
 		await _fade_to(1.0)
@@ -795,7 +868,7 @@ func _won() -> void:
 	if at < plan.length - 1 and not settings.less_motion:
 		camera.let_go()
 		create_tween().tween_property(camera, "zoom", 1.0, 3.2).set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_SINE)
-		await _wait(2.9)
+		await _wait_or_key(2.9, 1.5)
 	if e != _epoch: return
 	await _fade_to(1.0)
 	if e != _epoch: return
@@ -811,9 +884,9 @@ func _after_death() -> void:
 		return
 	var e := _epoch
 	state = S.WON
-	hud.say(words.line("over"), 5.0)
+	hud.tell(words.line("over"), 5.0)                 # over whatever was still being said
 	save.finish(line[line.size() - 1], false)
-	await _wait(5.0)
+	await _wait_or_key(5.0)
 	if e != _epoch: return
 	await _fade_to(1.0)
 	if e == _epoch: to_title()
@@ -861,8 +934,35 @@ func _leave() -> int:
 	return _epoch
 
 
+## Seconds of the game: the clock stands while the settings are open.
 func _wait(t: float) -> void:
-	await get_tree().create_timer(t).timeout
+	var left := t
+	while left > 0.0:
+		await get_tree().process_frame
+		if not settings.is_open: left -= get_process_delta_time()
+
+
+## The same, and a key or a button ends it early, but never before `least` seconds. It takes a fresh press: one that skipped the
+## screen before, or is still held from it, does not count.
+func _wait_or_key(seconds: float, least := 0.6) -> void:
+	var gone := 0.0
+	var seen := -1
+	while gone < seconds:
+		await get_tree().process_frame
+		if settings.is_open:
+			seen = -1
+			continue
+		gone += get_process_delta_time()
+		if gone < least: continue
+		if seen < 0: seen = _presses
+		elif _presses != seen: return
+
+
+func _input(event: InputEvent) -> void:
+	if not event.is_pressed() or event.is_echo() or settings.is_open: return
+	if event is InputEventKey and event.keycode not in [KEY_ESCAPE, KEY_F11]: _presses += 1
+	elif event is InputEventJoypadButton and event.button_index != JOY_BUTTON_START: _presses += 1
+	elif event is InputEventMouseButton and event.button_index not in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_WHEEL_LEFT, MOUSE_BUTTON_WHEEL_RIGHT]: _presses += 1
 
 
 func _fade_to(a: float, t := 0.28) -> void:

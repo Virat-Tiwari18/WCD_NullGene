@@ -6,6 +6,11 @@ extends Control
 const INK := Ink.INK
 const PAPER := Ink.PAPER
 const CORAL := Color("#c8553d")
+const EGGS_WIDE := 252.0
+const EGG_WORDS: Array[String] = ["2 strong", "5 weak"]
+const EGG_SAVES := "saves 1 heart"              # WildSim.breed takes one heart less for two strong ones, in easy mode too
+const SAVES := Color("#f0a097")                 # that line on the dark plate
+const WORDS_AT: Array[float] = [118.0, 148.0]   # where the words stand, after the eggs
 
 var shaper: Shaper
 var names: Font
@@ -24,9 +29,9 @@ func span() -> Vector2:
 	return get_viewport_rect().size
 
 
-## 1 at 1080 lines.
+## 1 at 1920 x 1080. On a narrower picture, 16:10 or 4:3, the width decides: the row of parts must not run under the eggs.
 func unit() -> float:
-	return span().y / 1080.0
+	return minf(span().x / 1920.0, span().y / 1080.0)
 
 
 ## The place of the picture of family f.
@@ -36,10 +41,12 @@ func slot_rect(f: int) -> Rect2:
 	return Rect2(span().x * 0.5 - w * Kin.COUNT * 0.5 + w * f, span().y - 184.0 * s, w, w)
 
 
-## The two nests of eggs at the right: 0 two strong ones, 1 five small ones.
+## The two nests of eggs at the right: 0 two strong ones, 1 five small ones. The first of its line has one button there, Done.
 func eggs_rect(which := 0) -> Rect2:
 	var s := unit()
-	return Rect2(span().x - 236.0 * s, span().y - (218.0 - 100.0 * which) * s, 196.0 * s, 86.0 * s)
+	if shaper and shaper.first: return Rect2(span().x - 236.0 * s, span().y - (218.0 - 100.0 * which) * s, 196.0 * s, 86.0 * s)
+	var high := 108.0 if which == 0 else 84.0
+	return Rect2(span().x - 268.0 * s, span().y - (232.0 if which == 0 else 116.0) * s, EGGS_WIDE * s, high * s)
 
 
 ## The paints: twelve for the body, the same twelve for its pattern, and the patterns themselves with the fur as the last of them.
@@ -141,8 +148,47 @@ func _draw() -> void:
 		elif not shaper.first: _arrow(Vector2(eggs_rect().get_center().x, eggs_rect().position.y - 34.0 * s), s)
 	Ink.write(self, names, "Back", Vector2(back.get_center().x, back.position.y + 36.0 * s), roundi(26 * s), Ink.WARM if shaper.over_back else INK, 1.0, 0.5, false)
 	Ink.write(self, lines, shaper.key_hint(), Vector2(back.get_center().x, back.end.y + 33.0 * s), roundi(20 * s), Ink.SOFT, 1.0, 0.5, false)
+	if shaper.first_card(): _draw_first(s)
 	_draw_how(s)
 	_draw_in_hand(s)
+
+
+## One card at the top for the first animal somebody ever makes: the button to hold, an arrow, what to do and what it costs.
+func _draw_first(s: float) -> void:
+	var pad := shaper.device == "pad"
+	var one := shaper.first_words()
+	var two := "Every part costs clay."
+	var big := roundi(26 * s)
+	var small := roundi(22 * s)
+	var words := maxf(lines.get_string_size(one, HORIZONTAL_ALIGNMENT_LEFT, -1, big).x, lines.get_string_size(two, HORIZONTAL_ALIGNMENT_LEFT, -1, small).x)
+	var sign_w := 118.0 * s                       # the picture of the hand and its arrow
+	var r := Rect2(span().x * 0.5 - (words + sign_w + 68.0 * s) * 0.5, 30.0 * s, words + sign_w + 68.0 * s, 108.0 * s)
+	Ink.plate(self, r, 1.0, PAPER, 30.0 * s)
+	var mid := Vector2(r.position.x + 50.0 * s, r.get_center().y)
+	if pad: Ink.keyed(self, lines, "[A]", mid + Vector2(0.0, 11.0 * s), roundi(30 * s), INK, 1.0, 0.5, false)
+	else: _mouse(mid, s)
+	var from := mid + Vector2(38.0, 0.0) * s
+	var to := from + Vector2(48.0, 0.0) * s
+	draw_line(from, to, INK, 4.0 * s, true)
+	draw_colored_polygon(PackedVector2Array([to + Vector2(12.0, 0.0) * s, to + Vector2(-4.0, -9.0) * s, to + Vector2(-4.0, 9.0) * s]), INK)
+	var x := r.position.x + sign_w + 36.0 * s
+	Ink.write(self, lines, one, Vector2(x, r.position.y + 47.0 * s), big, INK, 1.0, 0.0, false)
+	Ink.write(self, lines, two, Vector2(x, r.position.y + 83.0 * s), small, Ink.SOFT, 1.0, 0.0, false)
+
+
+## A mouse as the card on the island draws it, filled, with the left button in coral.
+func _mouse(mid: Vector2, s: float) -> void:
+	var box := StyleBoxFlat.new()
+	box.bg_color = INK
+	box.set_corner_radius_all(int(20.0 * s))
+	var m := Rect2(mid - Vector2(20.0, 32.0) * s, Vector2(40.0, 64.0) * s)
+	draw_style_box(box, m)
+	var left := StyleBoxFlat.new()
+	left.bg_color = CORAL
+	left.corner_radius_top_left = int(17.0 * s)
+	draw_style_box(left, Rect2(m.position + Vector2(3.0, 3.0) * s, Vector2(15.0, 22.0) * s))
+	draw_line(m.position + Vector2(2.0, 27.0) * s, m.position + Vector2(38.0, 27.0) * s, PAPER, 2.0 * s, true)
+	draw_line(m.position + Vector2(20.0, 2.0) * s, m.position + Vector2(20.0, 27.0) * s, PAPER, 2.0 * s, true)
 
 
 ## The part between its picture and the body. Taken off the body it hangs, about to go.
@@ -249,26 +295,28 @@ func _cut(at: Vector2, r: float, off: float, turn: float, colour: Color) -> void
 	draw_colored_polygon(pts, colour)
 
 
-## A dark plate with the eggs themselves on it: two big ones and the heart they leave over, or five small ones.
+## A dark plate with the eggs themselves on it, and in words what they are: two strong ones and the heart that saves, or five weak ones.
 func _draw_eggs(which: int, s: float) -> void:
 	var r := eggs_rect(which)
 	var hot := shaper.over_eggs == which or shaper.focus == Kin.COUNT + which
-	var waits := shaper.open_question()
 	Ink.plate(self, r, 1.0, Ink.WARM if hot else INK, 34.0 * s)
 	var n := 2 if which == 0 else 5
-	var high := (27.0 if which == 0 else 16.0) * s
-	var gap := (56.0 if which == 0 else 30.0) * s
-	var mid := r.get_center() - Vector2(22.0 * s if which == 0 else 0.0, 0.0)
-	if which == 0: Signs.heart(self, Vector2(r.end.x - 42.0 * s, r.get_center().y), 15.0 * s, 1.0, 0.55 if waits and not hot else 1.0)      # the heart that is left over
+	var high := (24.0 if which == 0 else 17.0) * s
+	var gap := (48.0 if which == 0 else 25.0) * s
+	var mid := Vector2(r.position.x + (38.0 if which == 0 else 25.0) * s, r.position.y + (40.0 if which == 0 else 42.0) * s)
 	for i in n:
-		var at := mid + Vector2((i - (n - 1) * 0.5) * gap, 0.0 if shaper.less_motion or not hot else sin(shaper.clock * 9.0 + i) * 2.0 * s)
+		var at := mid + Vector2(i * gap, 0.0 if shaper.less_motion or not hot else sin(shaper.clock * 9.0 + i) * 2.0 * s)
 		var pts := PackedVector2Array()
 		for k in 28:
 			var a := TAU * k / 28.0
 			pts.append(at + Vector2(cos(a) * high * (0.76 + 0.10 * sin(a)), sin(a) * high))
-		draw_colored_polygon(pts, Color(PAPER, 0.55 if waits and not hot else 1.0))
-		draw_circle(at + Vector2(-high * 0.2, high * 0.15), high * 0.16, Color(shaper.kin.looks.base, 0.9), true, -1.0, true)
-		draw_circle(at + Vector2(high * 0.25, -high * 0.3), high * 0.12, Color(shaper.kin.looks.base, 0.9), true, -1.0, true)
+		draw_colored_polygon(pts, PAPER)
+		draw_circle(at + Vector2(-high * 0.2, high * 0.15), high * 0.16, shaper.kin.looks.base, true, -1.0, true)
+		draw_circle(at + Vector2(high * 0.25, -high * 0.3), high * 0.12, shaper.kin.looks.base, true, -1.0, true)
+	var x := r.position.x + (WORDS_AT[which]) * s
+	Ink.write(self, lines, EGG_WORDS[which], Vector2(x, r.position.y + (49.0 if which == 0 else 51.0) * s), roundi(26 * s), PAPER, 1.0, 0.0, false)
+	if which == 0: Ink.write(self, lines, EGG_SAVES, Vector2(r.get_center().x, r.position.y + 92.0 * s), roundi(20 * s), PAPER if hot else SAVES, 1.0, 0.5, false)
+	if shaper.device == "pad" and hot: Ink.keyed(self, lines, "[A]", Vector2(r.position.x - 24.0 * s, r.get_center().y + 7.0 * s), roundi(20 * s), INK, 1.0, 0.5, false)
 	if shaper.device == "keys": Ink.write(self, lines, str(which + 1), Vector2(r.position.x - 20.0 * s, r.get_center().y + 7.0 * s), roundi(20 * s), Ink.SOFT, 1.0, 0.5, false)
 
 

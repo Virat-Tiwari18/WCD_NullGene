@@ -10,6 +10,7 @@ extends Node
 ## Studio makes one (studio.look), so whoever has a studio has the look.
 
 signal changed(q: int)                     # quality, by hand or by itself
+signal stepped(level: int)            # it has drawn less by itself
 
 enum Place { TABLE, LAND, GLOBE }
 enum Q { LIGHT, PLAIN, FULL }
@@ -58,6 +59,7 @@ var now := DAY.duplicate()                 # the hour as it is drawn: the sea ta
 var bend := 0.0
 var raining := 0.0
 var focus := Vector3(0, -99, 0)            # the leader: what grows between it and the camera bows. Below -50: nobody
+var fps := 0.0                        # pictures a second on an island, softly; 0 until one has been seen
 var clock := 0.0                          # seconds; the water moves by it, here and in the shaders
 
 var _sky: ShaderMaterial
@@ -235,12 +237,16 @@ func _process(dt: float) -> void:
 
 ## Three seconds of pictures that come later than 45 a second, and it draws less. A single hitch does not count.
 func _judge(dt: float) -> void:
+	if where == Place.LAND and dt > 0.0 and DisplayServer.window_is_focused():
+		fps = lerpf(fps, 1.0 / dt, minf(dt, 1.0)) if fps > 0.0 else 1.0 / dt
 	_calm -= dt
 	if _calm > 0.0 or not auto or level == Q.LIGHT or where != Place.LAND or not DisplayServer.window_is_focused():
 		_slow = 0.0
 		return
 	_slow = _slow + minf(dt, 0.1) if dt > 1.0 / 45.0 else maxf(_slow - dt * 2.0, 0.0)
-	if _slow > 3.0: quality(level - 1)
+	if _slow > 3.0:
+		quality(level - 1)
+		stepped.emit(level)
 
 
 # ------------------------------------------------------------------ inside

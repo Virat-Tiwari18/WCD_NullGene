@@ -57,6 +57,7 @@ func _ready() -> void:
 ## Where everybody is at this moment.
 func _place() -> void:
 	var all := get_viewport().get_visible_rect().size
+	if _word.size != all: _word.size = all               # the name stays in the middle of a window that changes
 	var gone := smoothstep(0.0, DOWN, _t) if _out else 0.0
 	for i in _all.size():
 		var r := _all[i]

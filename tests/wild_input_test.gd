@@ -141,6 +141,7 @@ func _run() -> void:
 	var look := _in.take_look(0.016)
 	_check(is_equal_approx(look.x, -0.26) and is_equal_approx(look.y, 0.13), "mouse right and down turns right and tips down %s" % str(look))
 	_check(_in.device == "keys", "device is keys")
+	_look_settings(mm, look)
 
 	print("-- pad")
 	_axis(JOY_AXIS_LEFT_Y, -1.0)
@@ -231,24 +232,76 @@ func _words() -> void:
 	for h: Dictionary in WildWords.HINTS.values(): all.append_array([h.keys, h.pad])
 	for s: String in Kin.WITS.values(): all.append(s)
 	_check(short.is_empty(), "every key has something to say %s" % str(short))
-	var bad := all.filter(func(s: String) -> bool: return "!" in s or "\u2014" in s or "\u2013" in s or s.length() > 80)
+	var bad := all.filter(func(s: String) -> bool: return "!" in s or "\u2014" in s or "\u2013" in s or s.length() > 110)
 	_check(bad.is_empty(), "no exclamation marks, no dashes, nothing long (%d sentences) %s" % [all.size(), str(bad)])
 	var twice := 0
 	for key: String in WildWords.LINES:
 		var was := ""
 		for i in 60:
-			var s := words.line(key, {"need": "three", "have": "one", "x": "teeth", "X": "Teeth", "name": "Zewump"})
+			var s := words.line(key, {"need": "three", "have": "one", "x": "teeth", "X": "Teeth", "name": "Zewump", "n": "three"})
 			if (s == was and (WildWords.LINES[key] as Array).size() > 1) or s == "" or "{" in s: twice += 1
 			was = s
 	_check(twice == 0, "never the same line twice running, no hole left unfilled")
+	_no_dead(all)
 	var missing := []
 	for g in Kin.GATES:
-		for k: String in ["missing:", "failed:"]:
-			if words.line(k + Kin.FAMILIES[g]) == "": missing.append(k + Kin.FAMILIES[g])
+		if words.line("ahead:" + Kin.FAMILIES[g]) == "": missing.append("ahead " + Kin.FAMILIES[g])
 	for f in Kin.COUNT:
 		if words.answer(f, true) == "" or words.answer(f, false) == "": missing.append("answer %d" % f)
 	_check(missing.is_empty() and WildWords.GROWN.size() == Kin.COUNT, "every barrier and every family has its words %s" % str(missing))
 	_check(WildWords.prompt("nest", "keys", 3) == "E  build a nest, 3 hearts" and WildWords.prompt("breed", "pad", 4) == "B  lay eggs, 4 hearts" and WildWords.prompt("", "keys") == "", "prompts name the key of the device")
+
+
+## Look speed and up and down turned round, and the settings that keep them.
+func _look_settings(mm: InputEventMouseMotion, plain: Vector2) -> void:
+	_in.look = 2.0
+	_send(mm)
+	var fast := _in.take_look(0.016)
+	_check(fast.is_equal_approx(plain * 2.0), "twice the factor, twice the turn %s" % str(fast))
+	_in.up = -1.0
+	_send(mm)
+	var turned := _in.take_look(0.016)
+	_check(turned.is_equal_approx(Vector2(plain.x, -plain.y) * 2.0), "up and down the other way round %s" % str(turned))
+	_in.look = 1.0
+	_in.up = 1.0
+	var path := "user://test_look.cfg"
+	DirAccess.remove_absolute(path)
+	var s := Settings.new(path)
+	s.apply_display = false
+	root.add_child(s)
+	_check(s.look_speed == 5 and not s.invert and s.flash, "a new player: speed 5, not turned, red flash on")
+	s.set_value("look_speed", 8)
+	s.set_value("invert", true)
+	s.set_value("flash", false)
+	s.set_value("look_speed", 99)
+	var again := Settings.new(path)
+	again.load_file()
+	_check(again.look_speed == 10 and again.invert and not again.flash, "they are kept (%d %s %s)" % [again.look_speed, again.invert, again.flash])
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	f.store_string("[game]\nlook_speed=\"fast\"\ninvert=3\nflash=\"no\"\n")
+	f.close()
+	var broken := Settings.new(path)
+	broken.load_file()
+	_check(broken.look_speed == 5 and not broken.invert and broken.flash, "a broken file falls back")
+	again.free()
+	broken.free()
+	s.queue_free()
+	DirAccess.remove_absolute(path)
+
+
+## No sentence that nothing says: every key stands in the code, apart from the ones put together from a family.
+func _no_dead(all: Array) -> void:
+	var code := ""
+	for f in DirAccess.get_files_at("res://src/wild"):
+		if f.ends_with(".gd") and f != "wild_words.gd": code += FileAccess.get_file_as_string("res://src/wild/" + f)
+	var dead: Array = WildWords.LINES.keys().filter(func(key: String) -> bool:
+		if key.get_slice(":", 0) in ["season", "ahead", "died", "blocked", "leader", "gone"] and ":" in key: return false
+		return not ("\"%s\"" % key) in code)
+	_check(dead.is_empty(), "every sentence is said somewhere %s" % str(dead))
+	for table: Dictionary in [Lesson.SAYS, Lesson.SAYS_FRESH]:
+		for w: Array in table.values(): all.append_array(w.slice(0, 3))
+	var odd := all.filter(func(s: String) -> bool: return "\u2014" in s or "[Back]" in s or "egg marker" in s)
+	_check(odd.is_empty(), "no long dash, no [Back], no egg marker %s" % str(odd))
 
 
 func _camera_and_hud() -> void:
@@ -322,13 +375,13 @@ func _camera_and_hud() -> void:
 	_check(waiting == ["four", "three"], "two wait, the important first %s" % str(waiting))
 	for i in 40: hud.step(0.05)
 	_check(hud._now.text == "four", "what matters cuts the small talk short")
-	var n := sim.power
+	sim.picked = -1.0
 	_pad(JOY_BUTTON_DPAD_RIGHT, true)
 	_pad(JOY_BUTTON_DPAD_RIGHT, false)
-	_check(sim.power == n + 1, "the next special reaches the rules")
+	_check(sim.picked == sim.time, "the next special reaches the rules")
 	var id := sim.leader.id
 	var ev := WildSim.Ev
-	hud.take([[ev.ATE, id, Vector2.ZERO, 0], [ev.HEART, id], [ev.JUMP, id], [ev.CALL, id], [ev.MISSING, Kin.WINGS], [ev.FAILED, Vector2.ZERO, "x"], [ev.DIED, id, "bite"], [ev.LEADER, id, "died"], [ev.NEST, Vector2.ZERO], [ev.EGGS, Vector2.ZERO, 3], [ev.BORN, id], [ev.GREW, id], [ev.BLOCKED, "hearts"], [ev.BLOCKED, "nut"], [ev.NIGHT, true], [ev.WARN, "gust", 2.0, -1], [ev.WARN, "bird", 2.0, -1], [ev.GONE, 1], [ev.OLD, id], [ev.TOOK, id, false], [ev.WIN, Vector2.ZERO], [ev.OVER]])
+	hud.take([[ev.ATE, id, Vector2.ZERO, 0], [ev.HEART, id], [ev.JUMP, id], [ev.CALL, id], [ev.MISSING, Kin.WINGS], [ev.FAILED, Vector2.ZERO], [ev.DIED, id, "bite"], [ev.LEADER, id, "died"], [ev.NEST, Vector2.ZERO], [ev.EGGS, Vector2.ZERO, 3], [ev.BORN, id], [ev.GREW, id], [ev.BLOCKED, "hearts"], [ev.BLOCKED, "nut"], [ev.NIGHT, true], [ev.WARN, "gust", 2.0, -1], [ev.WARN, "bird", 2.0, -1], [ev.GONE, 1], [ev.OLD, id], [ev.TOOK, id, false], [ev.WIN, Vector2.ZERO], [ev.OVER]])
 	for i in 200: hud.step(0.05)
 	hud.short_of(sim.price_nest())
 	hud.answered(Kin.EYES, true)

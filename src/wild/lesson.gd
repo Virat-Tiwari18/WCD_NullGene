@@ -16,12 +16,12 @@ const SAYS := {
 	"eat": ["Eat some berries", "Stand next to the marked bush and press [E].", "Stand next to the marked bush and press [B]."],
 	"hearts": ["Collect three hearts", "A fed pack makes hearts. The counter is at the top left.", "A fed pack makes hearts. The counter is at the top left."],
 	"nest": ["Build a nest", "Go to the marked spot and press [E]. If everyone dies, you start again here.", "Go to the marked spot and press [B]. If everyone dies, you start again here."],
-	"hunter": ["Fight off the hunter", "The red stroke points at it. Get close and [click] to pounce.", "The red stroke points at it. Get close and press [X] to pounce."],
+	"hunter": ["Fight off the hunter", "The red line at the edge points at it. Get close and [click] to pounce.", "The red line at the edge points at it. Get close and press [X] to pounce."],
 	"wall": ["Try to climb the cliff", "Walk to the marker and keep going.", "Walk to the marker and keep going."],
 	"lay": ["Lay eggs", "You can't climb, but your young can. Press [E] at a nest.", "You can't climb, but your young can. Press [B] at a nest."],
 	"hatch": ["Wait for the eggs", "They hatch and grow up quickly here.", "They hatch and grow up quickly here."],
-	"young": ["Switch to the young one", "Press [Tab]. The old ones can't climb, so they stay behind.", "Press [Back]. The old ones can't climb, so they stay behind."],
-	"climb": ["Reach the egg", "Climb the cliff with at least three of you. The egg marker shows the way.", "Climb the cliff with at least three of you. The egg marker shows the way."],
+	"young": ["Switch to the young one", "Press [Tab]. The old ones can't climb, so they stay behind.", "Press [View], the small button left of the middle. The old ones stay behind."],
+	"climb": ["Reach the egg", "Climb the cliff with at least three of you. The egg sign shows the way.", "Climb the cliff with at least three of you. The egg sign shows the way."],
 	"legs": ["Put on legs or arms", "Both get you up the cliff. Drag one of the dashed rings onto the body.", "Both get you up the cliff. Move to a dashed ring and press [A]."],
 	"eggs": ["Lay the eggs", "Two strong ones [1] or five small ones [2]. You can paint and reshape the body first.", "Two strong ones or five small ones. You can paint and reshape the body first."],
 	"again": ["They still can't climb", "Press [E] at the nest again and put on legs or arms.", "Press [B] at the nest again and put on legs or arms."],
@@ -44,7 +44,7 @@ const SAYS_FRESH := {
 	"wall": ["Try to climb the cliff", "Walk to the arrow and keep holding [W].", "Walk to the arrow and keep going.", ["W"]],
 	"lay": ["Go to a nest", "You can't climb this, but your young can.\nWalk to the arrow and press [E].", "You can't climb this, but your young can.\nWalk to the arrow and press [B].", ["W", "E"]],
 	"hatch": ["Wait for the eggs", "They hatch by themselves, and the young grow up quickly here.", "They hatch by themselves, and the young grow up quickly here."],
-	"young": ["Become the young one", "Press [Tab], at the left edge of the keyboard.\nThis one can climb.", "Press [Back].\nThis one can climb.", ["Tab"]],
+	"young": ["Become the young one", "Press [Tab], at the left edge of the keyboard.\nThis one can climb.", "Press [View], the small button left of the middle.\nThis one can climb.", ["Tab"]],
 	"climb": ["Climb up to the egg", "Walk to the arrow. The young ones follow you.\nAt least three of you have to get there.", "Walk to the arrow. The young ones follow you.\nAt least three of you have to get there.", ["W", "Mouse"]],
 	"legs": ["Put on legs or arms", "Hold the left mouse button on a picture with an arrow and pull it onto the body.", "Move to a picture with an arrow and press [A]."],
 	"eggs": ["Now lay the eggs", "Two strong ones or five small ones? Click one at the bottom right.", "Two strong ones or five small ones? Move to one and press [A]."],
@@ -369,12 +369,12 @@ func _dots() -> Vector2i: return Vector2i(at, steps.size()) if _says not in ["do
 func speaks() -> bool: return _says != "good" and super()
 
 
-func _foot() -> String: return "Hold [Enter] to skip" if not _quiet and now() != "done" and (_age < 8.0 or _says not in ["", "good"]) and input and input.device == "keys" else ""
+func _foot() -> String: return "Hold [%s] to skip" % ("Enter" if _keys() else "Start") if not _quiet and now() != "done" and (_age < 8.0 or _says not in ["", "good"]) and input else ""
 
 
 func _process(dt: float) -> void:
 	super(dt)
-	var enter := not _table and not _quiet and input != null and input.enabled and (Input.is_physical_key_pressed(KEY_ENTER) or Input.is_physical_key_pressed(KEY_KP_ENTER))
+	var enter := not _table and not _quiet and input != null and input.enabled and (Input.is_physical_key_pressed(KEY_ENTER) or Input.is_physical_key_pressed(KEY_KP_ENTER) or Input.is_joy_button_pressed(input.pad_id, JOY_BUTTON_START))
 	_held = _held + dt if enter else 0.0
 	if _held > 1.0:
 		_held = -999.0

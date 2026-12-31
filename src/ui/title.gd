@@ -42,9 +42,13 @@ var _main: Label
 var _focus: Label
 var _moved := false
 var _yes := false
+var where := ""                       # "Island 3 of 5" for a saved run, set before setup()
+var clay := Color(0, 0, 0, 0)         # the colour of the leader of that run; see-through for a ball not yet coloured
+var _where: Label
 var practice := ""                    # what the small button about the practice island says, set before setup(); "" for none
 var practice_chosen := false          # it was pressed
 var _confirm: Control
+var _version: Label
 var _lean := Vector2.ZERO
 
 
@@ -76,6 +80,17 @@ func _build() -> void:
 	_buttons.append(_button("Settings", Control.PRESET_BOTTOM_LEFT, 48.0, func() -> void: settings_requested.emit()))
 	_buttons.append(_button("Quit", Control.PRESET_BOTTOM_RIGHT, -48.0, func() -> void: quit_requested.emit()))
 	_main = _make_main()
+	# which game this is, above Quit: whoever reports a fault is asked for it
+	var v := Ink.dress(Label.new(), 20, Ink.LINE, "paper", Ink.SOFT)
+	v.text = version()
+	v.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	v.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	v.offset_left = -48.0
+	v.offset_right = -48.0
+	v.offset_top = -122.0
+	v.offset_bottom = -88.0
+	_layer.add_child(v)
+	_version = v
 	# the small ones under it, side by side
 	if practice != "": _small.append(_button(practice, Control.PRESET_CENTER_BOTTOM, 0.0, _to_practice))
 	if has_save: _small.append(_button("Start over", Control.PRESET_CENTER_BOTTOM, 0.0, _ask))
@@ -97,6 +112,17 @@ func _build() -> void:
 	_ball = TableView.make_view(e)
 	add_child(_ball)
 	TableView.paint_bare(_ball)
+	if clay.a > 0.0: _colour(FleshBody.vivid(clay))
+
+
+func _colour(c: Color) -> void:
+	for m: ShaderMaterial in _ball.kit.mats.values():
+		if m == _ball.kit.mats["eye"]: continue
+		m.set_shader_parameter("base_colour", c)
+		m.set_shader_parameter("second_colour", c)
+
+
+static func version() -> String: return "Version %s" % ProjectSettings.get_setting("application/config/version", "")
 
 
 ## The one thing to press: a dark button under the clay.
@@ -121,7 +147,24 @@ func _make_main() -> Label:
 		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT: start())
 	l.mouse_entered.connect(func() -> void: _to(l))
 	_layer.add_child(l)
+	if has_save and where != "":                     # which run that is, inside the button, under the word
+		l.offset_top = -204.0
+		l.pivot_offset = Vector2(150.0, 53.0)
+		_room(l)
+		_where = Ink.dress(Label.new(), 22, Ink.LINE, "", Ink.PAPER)
+		_where.text = where
+		_where.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_where.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_where.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+		_where.offset_top = -40.0
+		_where.offset_bottom = -10.0
+		l.add_child(_where)
 	return l
+
+
+## The word moves up, to leave the line under it its place.
+func _room(l: Label) -> void:
+	(l.get_theme_stylebox("normal") as StyleBoxFlat).content_margin_bottom = 30.0
 
 
 func _button(text: String, preset: int, x: float, on_click: Callable) -> Label:
@@ -161,6 +204,7 @@ func _to(l: Label) -> void:
 		if b == _main: Ink.dress(b, 46, Ink.NAME, "ink", Ink.WARM if b == l and _moved else Ink.INK)
 		else: Ink.dress(b, 24, Ink.LINE, "ink" if b == l else "paper")
 	(_main.get_theme_stylebox("normal") as StyleBoxFlat).set_corner_radius_all(42)
+	if _where: _room(_main)
 	_moved = true
 
 
@@ -233,6 +277,13 @@ func _answer(yes: bool) -> void:
 	for b in _small: b.modulate.a = 1.0
 	if yes:
 		_main.text = "Start"
+		if _where:                                   # the run is gone, and with it what was said about it
+			_where.queue_free()
+			_where = null
+			_main.offset_top = -182.0
+			_main.pivot_offset = Vector2(150.0, 42.0)
+			(_main.get_theme_stylebox("normal") as StyleBoxFlat).content_margin_bottom = -1.0
+		TableView.paint_bare(_ball)
 		start_over.emit()
 	_to(_main)
 
@@ -274,7 +325,7 @@ func start() -> void:
 		_word.fall(less_motion))
 	tw.tween_interval(0.5 if less_motion else 1.5)
 	tw.tween_callback(func() -> void: finished.emit())
-	for b in _buttons + [_main]:
+	for b in _buttons + [_main, _version]:
 		create_tween().tween_property(b, "modulate:a", 0.0, 0.3)
 	if _confirm:
 		_confirm.queue_free()
@@ -352,19 +403,27 @@ class _Word extends Control:
 
 	func prepare(f: Font) -> void:
 		font = f
+		for k in WORD.length(): fall_t.append(-1.0)
+		_place()
+		resized.connect(_place)
+		contours = _clean(_outline_of("e"))
+
+	## Where every letter stands, in this window as it is now. What is falling goes on falling.
+	func _place() -> void:
 		var vp := size
 		if vp.x < 100.0:
-			vp = title.get_viewport().get_visible_rect().size
+			vp = get_viewport().get_visible_rect().size
 		var total := font.get_string_size(WORD, HORIZONTAL_ALIGNMENT_LEFT, -1, SIZE).x
 		origin_x = (vp.x - total) * 0.5
 		_ascent = font.get_ascent(SIZE)
 		var h := font.get_height(SIZE)
 		baseline = CENTRE_Y - h * 0.5 + _ascent
+		xs.clear()
+		widths.clear()
 		for k in WORD.length():
 			xs.append(origin_x + font.get_string_size(WORD.substr(0, k), HORIZONTAL_ALIGNMENT_LEFT, -1, SIZE).x)
 			widths.append(font.get_string_size(WORD[k], HORIZONTAL_ALIGNMENT_LEFT, -1, SIZE).x)
-			fall_t.append(-1.0)
-		contours = _clean(_outline_of("e"))
+		queue_redraw()
 
 	## Only the outer contour of the letter; an inner counter only if it is big enough to stay clean as dashes.
 	func _clean(all: Array[PackedVector2Array]) -> Array[PackedVector2Array]:

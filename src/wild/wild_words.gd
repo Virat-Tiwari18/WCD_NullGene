@@ -5,63 +5,35 @@ extends RefCounted
 
 ## by key; a key with a family in it is "<key>:<family name>"
 const LINES := {
-	# ---- what the island asks for
-	"missing:eyes": ["You need Eyes to see the holes in the mist. Grow them at a nest."],
-	"missing:mouth": ["You need Jaws to chew through the hedge. Grow them at a nest."],
-	"missing:legs": ["You need Legs to climb this. Grow them at a nest."],
-	"missing:arms": ["You need Arms to drag the stones away. Grow them at a nest."],
-	"missing:tail": ["You need a Tail to keep your balance here. Grow one at a nest."],
-	"missing:shell": ["You need a Shell against that stare. Grow one at a nest."],
-	"missing:fins": ["You need Fins to swim across. Grow them at a nest."],
-	"missing:wings": ["You need Wings to glide across. Grow them at a nest."],
-	"missing:spikes": ["You need Spikes to hold on in this storm. Grow them at a nest."],
-	"missing:feelers": ["You need Feelers to notice the snappers. Grow them at a nest."],
-	# ---- the barrier, failed
-	"failed:eyes": ["You fell into a hole you couldn't see."],
-	"failed:mouth": ["You can't get through the thorns yet."],
-	"failed:legs": ["Too steep. You slid back down."],
-	"failed:arms": ["The stones are too heavy to push."],
-	"failed:tail": ["You slipped on the wet slope."],
-	"failed:shell": ["The stare is burning you. Get out of its sight."],
-	"failed:fins": ["The water is too deep for you."],
-	"failed:wings": ["The canyon is too wide to jump."],
-	"failed:spikes": ["The wind blew you back."],
-	"failed:feelers": ["A snapper bit you."],
 	# ---- the dead, by cause
-	"died:bite": ["A hunter got one of you.", "You lost one to a hunter."],
-	"died:hunger": ["One of you starved. Eat before the dots run empty."],
-	"died:thorns": ["The thorns killed one of you."],
-	"died:snapper": ["A snapper swallowed one of you."],
-	"died:stare": ["The stare melted one of you."],
-	"died:sunk": ["One of you drowned."],
-	"died:fell": ["One of you fell to its death."],
-	"died:bird": ["The bird took one of you."],
-	"died:spikes": ["One of you bit something with spikes and died."],
-	"died:shock": ["A jolt killed one of you."],
-	"died:poison": ["One of you died of poison."],
-	"died:fish": ["The big fish swallowed one of you."],
-	"died:other": ["You lost one of the pack."],
+	"died:bite": ["A hunter killed one of your pack."],
+	"died:hunger": ["One of your pack starved. Eat before the dots at the top left run empty."],
+	"died:thorns": ["The thorns killed one of your pack."],
+	"died:snapper": ["A snapper swallowed one of your pack."],
+	"died:stare": ["The stare melted one of your pack."],
+	"died:sunk": ["One of your pack drowned."],
+	"died:fell": ["One of your pack fell to its death."],
+	"died:bird": ["The bird took one of your pack."],
+	"died:spikes": ["One of your pack bit something with spikes and died."],
+	"died:shock": ["A jolt killed one of your pack."],
+	"died:poison": ["One of your pack died of poison."],
+	"died:fish": ["The big fish swallowed one of your pack."],
+	"died:other": ["You lost one of your pack."],
 	# ---- who leads
 	"leader:died": ["You died. You carry on as the next one in the pack."],
-	"leader:grew": ["You're the young one now."],
-	"leader:born": ["You hatched just in time. You lead the pack now."],
+	"leader:born": ["The old ones are dead. You carry on as a young one."],
 	"leader:again": ["Everyone died. You start again from your last nest."],
-	"old": ["The old ones can't get across. They stay on this side."],
+	"leader:paid": ["Everyone died. You paid {n} hearts to start again from your last nest."],
 	# ---- the nest and the young
-	"nest": ["New nest. If everyone dies, you start again here."],
-	"eggs": ["The eggs hatch in a few seconds."],
-	"born": ["They hatched. Protect them until they're grown."],
-	"grew": ["One of the young is fully grown."],
 	"short_hearts": ["You need {need} hearts. You have {have}."],
 	# ---- the land
-	"gap": ["There's a gap in the hedge now."],
-	"find": ["You dug up a heart."],
 	"stuck": ["You need {x} to get past this. Your young can have that. Lay eggs at a nest."],
 	"blocked:high": ["Those berries are too high to reach. Arms would help."],
 	"blocked:nut": ["You can't crack nuts yet. Jaws would help."],
-	"blocked:tool": ["Your species doesn't know how to use that yet."],
-	"tired": ["You're out of breath. Wait a moment."],
-	"gasp": ["You're out of breath. Walk for a bit."],
+	"blocked:tool": ["You need arms to throw stones."],
+	"blocked:tool_later": ["Your young will know how to use that."],
+	"tired": ["You're out of breath. Walk for a moment."],
+	"gasp": ["You're out of breath. Walk for a moment."],
 	# ---- the sea
 	"deep": ["You can't swim any further out. Fins would help."],
 	"ashore": ["You ran out of breath and washed ashore."],
@@ -71,7 +43,6 @@ const LINES := {
 	# ---- somebody's home
 	"growl": ["You're in a hunter's home. Leave before it attacks."],
 	# ---- rain and the time of the year
-	"rain": ["It's raining. Slopes get slippery."],
 	"season:0": ["Spring. Bushes grow back quickly."],
 	"season:1": ["High summer. The days are long and dry."],
 	"season:2": ["Late summer. Strong winds come more often."],
@@ -79,7 +50,6 @@ const LINES := {
 	"season:4": ["First frost. Bushes grow slowly, and animals without fur get hungry faster."],
 	# ---- night, sky and others
 	"night": ["It's getting dark. Hunters are bolder at night."],
-	"day": ["Morning. The hunters calm down."],
 	"bird": ["A big bird is circling above you. Keep the pack close."],
 	"bird_dive": ["The bird is diving."],
 	"bird_kept": ["The bird let go."],
@@ -89,11 +59,8 @@ const LINES := {
 	"win": ["You found the missing {x}."],
 	"win_last": ["The last nest is empty. It's yours."],
 	"at_nest": ["At least three of you have to be at the nest."],
-	"over": ["Your species has died out."],
-	# ---- the flight over a new island: the egg, what lies before it, and you
-	"arrive:egg": ["The part you're missing is in that egg."],
-	"arrive:barrier": ["This is what stands in the way."],
-	"arrive:you": ["You're the {name} in the middle. Feed your pack, lay eggs and grow Jaws."],
+	"over": ["Everyone died, and there were too few hearts to start again. Your species has died out."],
+	# ---- the flight over a new island
 	"arrive:last": ["This is the last nest, and it's empty."],
 	"ahead:eyes": ["There are holes in the mist, and you can't see them."],
 	"ahead:mouth": ["Thorns from shore to shore, too thick to walk through."],
@@ -105,16 +72,6 @@ const LINES := {
 	"ahead:wings": ["It's too wide to jump."],
 	"ahead:spikes": ["The wind throws back whoever walks into it."],
 	"ahead:feelers": ["There are mouths hidden under the grass."],
-	# ---- first times
-	"first_berry": ["The dots at the top left show how full each of you is."],
-	"first_nut": ["Nuts fill you up more than berries."],
-	"first_meat": ["You can eat what you catch."],
-	"first_hunter": ["A hunter is after your pack."],
-	"first_heart": ["A fed pack makes hearts. They pay for nests and eggs."],
-	"first_swim": ["You can swim. Keep an eye on your breath."],
-	"first_mussel": ["Mussels only grow along the shore."],
-	"first_home": ["Those stacked stones mark a hunter's home."],
-	"first_snap": ["There are snappers under this meadow."],
 }
 
 ## what the rivals grew, per family, as the object of "have grown"
@@ -158,7 +115,8 @@ const PAIR_HINTS: Array = [
 ]
 
 const POWERS := {
-	"heat": "heat sight", "roar": "roar", "lash": "lash", "charge": "charge", "dome": "huddle", "dash": "dash", "lure": "lure", "echo": "shriek", "blow": "blow", "stink": "stink", "shock": "jolt",
+	"heat": "heat sight", "roar": "roar", "lash": "tail lash", "charge": "charge", "dome": "group shield", "dash": "dash", "lure": "lure grazers", "echo": "shriek", "blow": "blow away", "stink": "stink cloud",
+	"shock": "electric jolt",
 }
 
 ## the first things to learn, one at a time, by device
@@ -168,7 +126,8 @@ const HINTS := {
 	"call": {"keys": "Q  to call your pack.", "pad": "LB  to call your pack."},
 	"nest": {"keys": "E  on a dashed ring to build a nest.", "pad": "B  on a dashed ring to build a nest."},
 	"breed": {"keys": "E  at a nest to lay eggs.", "pad": "B  at a nest to lay eggs."},
-	"cross": {"keys": "Follow the egg marker. At least three of you have to get there.", "pad": "Follow the egg marker. At least three of you have to get there."},
+	"cross": {"keys": "Go to the egg. The sign at the edge of the screen shows the way. At least three of you have to get there.",
+		"pad": "Go to the egg. The sign at the edge of the screen shows the way. At least three of you have to get there."},
 	"gather": {"keys": "Q  to call the others to the nest.", "pad": "LB  to call the others to the nest."},
 }
 
