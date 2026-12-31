@@ -129,3 +129,21 @@ Shown first as pictures and a clip from a look study made of the real game (`tes
 | How are mutations chosen? | Three living animals stand on small pieces of land and show what the change does to them. The sentence appears when one is chosen. |
 | Dashed lines were too strong | All of them are thinner and more transparent, on the animals, the ground, the egg, the planet and the table. The outline on the body is clear for six seconds after a failure and at a nest, then faint. |
 | Running through the lake in easy mode | Not possible any more. The lake needs fins, long legs or hollow bones. |
+
+### Hands on: after the owner played it (31 December, 20:00 to 22:00)
+
+| Question | Decision |
+|---|---|
+| The cliff could be climbed slantwise | Nobody gets up without the right part, from any angle, running or jumping. They slide back down (`WildSim._wall`, checked by `tests/cliff_probe.gd`). |
+| How is an animal made? | It starts with a bare body and no parts, also no legs, eyes or mouth. Parts are dragged from the tray to where they should be, moved by dragging, and pulled off by dragging them away. |
+| How many legs? | As many as you like, each where you put it. A foot can be dragged to where it should stand. Legs that stand close together get thinner and step one after another. |
+| Colours and patterns | Twelve body colours, twelve pattern colours, nine patterns and fur, chosen at the table. |
+| When does the tutorial speak? | Only when somebody is stuck. Every step has its own patience, and progress takes the hint away again. |
+| Eating and attacking on one button | Two buttons. E eats, the left mouse button attacks. On a gamepad B eats and X attacks. |
+| Hurt, eating and attacking were hard to feel | A bite is drawn as a sweep in front of the mouth, the game stops for a moment on a hit, whoever is hit flashes red and flinches, the edge of the screen turns red, eating has crumbs, chewing and a sound. |
+| Bushes on the second island fell without a reason anyone could see | They lean away and shake when somebody without the part comes close, and a bubble shows the parts that help, with a tick for the one you have. They break into pieces only for somebody who can do it. |
+| Clouds moved with the camera | They belong to the planet and turn with it. |
+| Dashed lines | Thinner and fainter again, everywhere. |
+| How many broods for the part an island asks for? | One. Before, the first brood only had the small version of the part, which did not help yet. |
+| What goes into the zip? | The game and the licences of the fonts and the engine. The documentation is handled separately. |
+| Later, after the deadline | A mode where players make their own worlds. |
