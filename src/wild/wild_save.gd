@@ -1,18 +1,18 @@
 class_name WildSave
 extends RefCounted
-## user://wild.json: the run that is being played (from the last nest) and the species of earlier runs. Whatever is in the file, only usable things come out.
+## user://wild_run.json: the run that is being played (from the last nest) and the species of earlier runs. Whatever is in the file, only usable things come out.
 
 const PAST_MAX := 24
 const LINE_MAX := 40
-const FRESH := "user://wild_first.json"      # the run of somebody who plays with every step explained: nobody loses theirs by lending the game
+const FRESH := "user://wild_run_first.json"      # the run of somebody who plays with every step explained: nobody loses theirs by lending the game
 
-var path := "user://wild.json"
+var path := "user://wild_run.json"
 var run := {}                          # {seed, at, kins, hunter, grazer, hearts}; empty when no run is open
 var practised := false                 # has been on the practice island, or has said no to it
 var past: Array = []                   # species that got through or died out, newest last: Kin.to_dict() with "won"
 
 
-func _init(p_path := "user://wild.json") -> void:
+func _init(p_path := "user://wild_run.json") -> void:
 	path = p_path
 	_read()
 

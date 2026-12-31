@@ -71,6 +71,7 @@ class Beast:
 	var leash := false                 # a hunter that only clears its home
 	var brisk := false                 # it wants to swim fast
 	var den := -1                      # the home a hunter has settled, an index in homes
+	var came := -1                     # the side of the barrier it is allowed on: 1 once it has got through
 	var moved := Vector2.ZERO          # how fast it really gets on, softly: walls and shoves included. The feet walk to this
 	var was := Vector2.ZERO            # where it stood when this tick began
 	var rests := false                 # a follower that has found its place while the leader stands
@@ -250,6 +251,7 @@ func _add(role: int, kin: Kin, at: Vector2) -> Beast:
 	b.pos = at
 	b.home = at
 	b.landed = at
+	if isl.barrier >= 0 and isl.side_of(at) == 1: b.came = 1
 	b.seed = _r.randf() * 100.0
 	b.full = most_hp(b)
 	b.hp = b.full
@@ -714,12 +716,12 @@ func _larder() -> void:
 		_grazer_food = 0.0
 		var b := _new_grazer()
 		if b: b.age = 0.0
-	if h >= 1 and h < mini(int(plan.get("hunters", 1)) + 1, 3) and _hunter_food > 3.0:
+	if h >= 1 and h < mini(int(plan.get("hunters", 1)) + int(gentle), 4) and _hunter_food > 3.0:
 		_hunter_food = 0.0
 		_new_hunter()
 	# a kind that is gone walks in again from the other side of the island, much later
 	_rare = _rare + 0.5 if h == 0 else 0.0
-	if _rare > (200.0 if gentle else 130.0) and int(plan.get("hunters", 1)) > 0:
+	if _rare > (110.0 if gentle else 120.0) and int(plan.get("hunters", 1)) > 0:
 		_rare = 0.0
 		_new_hunter()
 
@@ -1097,7 +1099,7 @@ func _pounce(b: Beast) -> void:
 
 
 func _bite(b: Beast, q: Beast) -> void:
-	var dmg := b.kin.bite * (0.5 + 0.5 * b.age) * ((0.9 if gentle else 1.35) if b.role == Role.HUNTER else 1.0)
+	var dmg := b.kin.bite * (0.5 + 0.5 * b.age) * ((1.45 if gentle else 1.3) if b.role == Role.HUNTER else 1.0)
 	if b.role == Role.PACK: dmg *= 1.35 if b.big > 1.0 else 1.0
 	var behind := Vector2(-sin(q.yaw), -cos(q.yaw)).dot(b.aim) > 0.35
 	if behind and not q.kin.has(Kin.EYES, false): dmg *= 1.7
@@ -1134,14 +1136,14 @@ func _bite(b: Beast, q: Beast) -> void:
 func _harm(q: Beast, x: float, by: Beast, how: String) -> void:
 	if not q.alive() or x <= 0.0: return
 	if q.hidden > 0.0 and how in ["bite", "bird"]: return
-	x *= q.kin.tough * (0.65 if gentle and q.role == Role.PACK else 1.0)
+	x *= q.kin.tough * (0.75 if gentle and q.role == Role.PACK else 1.0)
 	if q.young(): x *= 1.3
 	q.hp -= x
 	q.hurt = 1.0
 	if by and by.role != Role.PACK and q.role == Role.PACK:
 		for m in _pack: if m != leader and m.alive() and m.young() and m.pos.distance_to(q.pos) < 3.0: m.fear = 1.0
 	if q.hp <= 0.0: _die(q, how, by)
-	elif q.role == Role.GRAZER or (q.role == Role.HUNTER and (q.hp < HUNTER_NERVE * q.full or q.hp < 0.65 * q.full and _r.randf() < 0.28)):
+	elif q.role == Role.GRAZER or (q.role == Role.HUNTER and (q.hp < HUNTER_NERVE * q.full or q.hp < 0.55 * q.full and _r.randf() < 0.22)):
 		q.mind = Mind.FLEE
 		q.mind_t = 5.0
 		if by: q.goal = _safe(q.pos + (q.pos - by.pos).normalized() * 8.0)
@@ -1158,6 +1160,42 @@ func _harm(q: Beast, x: float, by: Beast, how: String) -> void:
 ## The cliff is under it, and it is too steep for this one.
 func _wall(b: Beast, g: Vector2) -> bool:
 	return isl.barrier == Kin.LEGS and b.out <= 0.3 and g.length() > b.kin.climb and isl.band(b.pos.x, b.pos.y) > 0.2
+
+
+const KEPT := {Kin.EYES: ["There was a hole.", "fell"], Kin.MOUTH: ["Thorns, all of it.", ""], Kin.LEGS: ["Too steep.", ""], Kin.ARMS: ["They will not budge.", ""], Kin.TAIL: ["It is glazed.", ""],
+	Kin.SHELL: ["It does not like being looked at.", "stare"], Kin.FINS: ["It is deeper than it looks.", "sunk"], Kin.WINGS: ["Further than it looks.", "fell"],
+	Kin.SPIKES: ["The wind has other plans.", ""], Kin.FEELERS: ["The ground bit it.", "snapper"]}
+
+## Whichever way somebody tries it, by running, by jumping or along the beach: without what the barrier asks for nobody gets much past its middle.
+func _kept_out(b: Beast) -> void:
+	if isl.barrier < 0 or b.role != Role.PACK or not b.alive() or b.do == Do.OLD: return
+	var edge := Island.BAND_HALF[isl.barrier] * 0.35
+	if b.pos.x - isl.band_x(b.pos.y) <= edge:
+		b.came = -1
+		return
+	if b.came == 1: return
+	if can_pass(b.kin) or (_finned(b.kin) and at_sea(b.pos)) or (isl.barrier == Kin.FINS and Odd.has(b.kin.odd, Odd.HOLLOW)):
+		b.came = 1
+		return
+	if b.do == Do.HELD or (b.do == Do.TUMBLE and b.vel.x < -0.5): return
+	if b != leader:
+		b.pos.x = isl.band_x(b.pos.y) + edge
+		b.vel.x = minf(b.vel.x, 0.0)
+		return
+	var how: Array = KEPT[isl.barrier]
+	if isl.barrier == Kin.EYES:
+		events.append([Ev.FELL, b.id, b.pos])
+		b.pos = Vector2(isl.band_x(b.pos.y) - 4.8, b.pos.y)
+		b.vel = Vector2.ZERO
+		b.up = false
+		b.air = 0.0
+	else: _throw_back(b, Vector2(-4.4, 0.0), 2.4)
+	b.hurt = 1.0
+	b.hp -= 0.22 if gentle else 0.32
+	_fail(b, how[0])
+	if b.hp <= 0.0:
+		if how[1] == "": b.hp = 0.08
+		else: _die(b, how[1])
 
 
 func _throw_back(q: Beast, v: Vector2, high: float) -> void:
@@ -1568,7 +1606,7 @@ func _hunt(b: Beast) -> void:
 			if not _eat(b):
 				b.do = Do.GO
 				b.mind = Mind.REST
-				b.mind_t = 16.0 if not gentle else 32.0
+				b.mind_t = 22.0
 				b.want = Vector2.ZERO
 			return
 	if (_tick + b.id) % 6 == 0: _hunt_think(b)
@@ -1577,7 +1615,7 @@ func _hunt(b: Beast) -> void:
 		var q := get_beast(b.prey)
 		if q and q.alive() and b.pos.distance_to(q.pos) < 1.15:
 			_start_pounce(b, q)
-			b.cool = 1.25 if not gentle else 2.3
+			b.cool = 1.5 if not gentle else 1.7
 			return
 	_steer(b, b.want)
 
@@ -1643,7 +1681,7 @@ func _hunt_think(b: Beast) -> void:
 				b.mind_t = 7.0
 				b.goal = _wander(b, 6.0)
 			b.want = (b.goal - b.pos).normalized() * b.kin.speed * 0.7
-			if b.food < 0.35 + 0.35 * dark + 0.3 * float(b.id % 3 == 0) + (0.25 if _grazers.is_empty() else 0.0) and time > (50.0 if gentle else 35.0):
+			if b.food < (0.5 if gentle else 0.4) + 0.35 * dark + 0.3 * float(b.id % 3 == 0) + (0.25 if _grazers.is_empty() else 0.0) and time > (26.0 if gentle else 38.0):
 				var q := _pick_prey(b)
 				if q and (q.role != Role.PACK or _chasing() < (2 if int(plan.get("index", 0)) < 3 else 3)):
 					b.prey = q.id
@@ -1659,15 +1697,15 @@ func _hunt_think(b: Beast) -> void:
 			var dd := b.pos.distance_to(q.pos)
 			# slowly, and from behind
 			var back := q.pos + Vector2(sin(q.yaw), cos(q.yaw)) * 1.6
-			b.want = ((back if dd > 2.4 else q.pos) - b.pos).normalized() * b.kin.speed * 0.72
+			b.want = ((back if dd > 2.4 else q.pos) - b.pos).normalized() * b.kin.speed * 0.85
 			if dd < 3.0 or (q.vel.length() > 1.8 and dd < 4.5):
 				b.mind = Mind.RUSH
-				b.mind_t = 4.0 + dark * 2.0
+				b.mind_t = 5.0 + dark * 2.0
 		Mind.RUSH:
 			var q := get_beast(b.prey)
 			if q == null or not q.alive() or q.do == Do.OLD or b.mind_t <= 0.0 or (q.swims and q.out > 1.6) or (q.role == Role.PACK and sheltered(q.pos)):
 				b.mind = Mind.REST
-				b.mind_t = 10.0 if not gentle else 20.0
+				b.mind_t = 13.0
 				b.want = Vector2.ZERO
 				return
 			# it only clears its home
@@ -2038,6 +2076,8 @@ func _body(b: Beast) -> void:
 		b.air = was - now
 		b.vy = 0.0
 	b.pos = to
+	_kept_out(b)
+	if not b.alive(): return
 	_hazards(b, n)
 	if b.alive() and isl.barrier == Kin.WINGS and not b.up and now < -0.45 and b.out < -0.2:
 		events.append([Ev.FELL, b.id, b.pos])
@@ -2408,7 +2448,7 @@ func _stare() -> void:
 			if b == leader and fmod(time, 0.5) < DT: events.append([Ev.BURN, b.id])
 			if b.role == Role.PACK and missing != Kin.SHELL and b.kin.passes(Kin.SHELL) == 0 and b.hp < 0.55 * b.full: _fail(b, "It does not like being looked at.")
 			if b.hp <= 0.0:
-				if leader.kin.passes(Kin.SHELL) == 0: _fail(b, "It does not like being looked at.")
+				if leader and leader.kin.passes(Kin.SHELL) == 0: _fail(b, "It does not like being looked at.")
 				_die(b, "stare")
 
 

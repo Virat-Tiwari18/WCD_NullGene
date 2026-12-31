@@ -65,7 +65,7 @@ func _ready() -> void:
 	settings = Settings.new("user://settings.cfg" if own else "user://settings_test.cfg")
 	settings.apply_display = own
 	add_child(settings)
-	save = WildSave.new("user://wild.json" if own else "")
+	save = WildSave.new("user://wild_run.json" if own else "")
 	planet = Planet.new()
 	add_child(planet)
 	globe = PlanetModel.new()
@@ -243,7 +243,7 @@ func to_title() -> void:
 ## Each of the two ways to play has its own file.
 func _own_save() -> void:
 	if save.path == "" or not save.path.begins_with("user://wild"): return
-	var want := WildSave.FRESH if fresh() else "user://wild.json"
+	var want := WildSave.FRESH if fresh() else "user://wild_run.json"
 	if save.path != want: save = WildSave.new(want)
 
 
