@@ -45,6 +45,7 @@ var _yes := false
 var practice := ""                    # what the small button about the practice island says, set before setup(); "" for none
 var practice_chosen := false          # it was pressed
 var _confirm: Control
+var _version: Label
 var _lean := Vector2.ZERO
 
 
@@ -76,6 +77,17 @@ func _build() -> void:
 	_buttons.append(_button("Settings", Control.PRESET_BOTTOM_LEFT, 48.0, func() -> void: settings_requested.emit()))
 	_buttons.append(_button("Quit", Control.PRESET_BOTTOM_RIGHT, -48.0, func() -> void: quit_requested.emit()))
 	_main = _make_main()
+	# which game this is, above Quit: whoever reports a fault is asked for it
+	var v := Ink.dress(Label.new(), 20, Ink.LINE, "paper", Ink.SOFT)
+	v.text = version()
+	v.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	v.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	v.offset_left = -48.0
+	v.offset_right = -48.0
+	v.offset_top = -122.0
+	v.offset_bottom = -88.0
+	_layer.add_child(v)
+	_version = v
 	# the small ones under it, side by side
 	if practice != "": _small.append(_button(practice, Control.PRESET_CENTER_BOTTOM, 0.0, _to_practice))
 	if has_save: _small.append(_button("Start over", Control.PRESET_CENTER_BOTTOM, 0.0, _ask))
@@ -97,6 +109,9 @@ func _build() -> void:
 	_ball = TableView.make_view(e)
 	add_child(_ball)
 	TableView.paint_bare(_ball)
+
+
+static func version() -> String: return "Version %s" % ProjectSettings.get_setting("application/config/version", "")
 
 
 ## The one thing to press: a dark button under the clay.
@@ -274,7 +289,7 @@ func start() -> void:
 		_word.fall(less_motion))
 	tw.tween_interval(0.5 if less_motion else 1.5)
 	tw.tween_callback(func() -> void: finished.emit())
-	for b in _buttons + [_main]:
+	for b in _buttons + [_main, _version]:
 		create_tween().tween_property(b, "modulate:a", 0.0, 0.3)
 	if _confirm:
 		_confirm.queue_free()

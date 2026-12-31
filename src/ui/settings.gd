@@ -54,7 +54,8 @@ const DIM := Ink.SOFT
 ## one line under the column for the rows whose name does not say what they change
 const ABOUT := {"less_motion": "Less shaking, flashing and camera flight.", "gentle": "You take less damage, stay fed longer and pay less for eggs.",
 	"fresh": "Shows every key and every next step."}
-const ROWS := ["back", "controls", "sound", "music", "look_speed", "invert", "fullscreen", "picture", "less_motion", "flash", "fresh", "gentle", "table", "title", "quit"]
+const ROWS := ["back", "controls", "sound", "music", "look_speed", "invert", "fullscreen", "picture", "less_motion", "flash", "fresh", "gentle", "credits", "table", "title", "quit"]
+const ITCH_URL := ""                    # the page of the game, once the owner gives it: then the credits offer a button to it
 const ASK := {"title": "Main menu? You continue from the start of this island.", "quit": "Quit? You continue from the start of this island."}
 
 var path := "user://settings.cfg"
@@ -73,6 +74,8 @@ var is_open := false
 var apply_display := true               # false in tests
 var show_table := false                 # the owner shows "Back to the table" while there is a table to go back to
 var help_open := false                  # the list of controls is shown instead of the column
+var credits_open := false               # who made it, and where to say that something is broken
+var _credits: Control
 var show_title := true                  # the owner may hide the "Title" line on the title screen
 var on_island := false                  # a run is under way: leaving it is asked about first
 var asking := ""                        # "title" or "quit" while that question stands
@@ -130,6 +133,7 @@ func _ready() -> void:
 	_about.custom_minimum_size.y = 34.0              # the column does not jump when the line comes and goes
 	_col.add_child(_about)
 	_make_help()
+	_make_credits()
 	_make_ask()
 	_bg.visible = false
 	_refresh()
@@ -173,6 +177,53 @@ func _make_help() -> void:
 	_bg.add_child(centre)
 	_help = centre
 	_help.visible = false
+
+
+## Who made it and with what, the licences, and where to say that something is broken. Any click, Enter or Esc turns it back.
+func _make_credits() -> void:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	var rows: Array = [[WildEnding.BY, 34, Ink.NAME], [WildEnding.WITH, 26, Ink.LINE], ["", 26, Ink.LINE]]
+	for t: String in WildEnding.THANKS: rows.append([t, 22, Ink.LINE])
+	rows.append_array([[WildEnding.LICENCES, 22, Ink.LINE], ["", 26, Ink.LINE], ["Found something broken? Write it in the comments on the itch.io page.", 24, Ink.LINE], [Title.version(), 20, Ink.LINE]])
+	for r: Array in rows:
+		var l := Ink.dress(Label.new(), r[1], r[2])
+		l.text = r[0]
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.add_child(l)
+	if ITCH_URL != "":
+		var page := Ink.dress(Label.new(), 26, Ink.LINE, "paper")
+		page.text = "Open the itch.io page"
+		page.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		page.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		page.mouse_filter = Control.MOUSE_FILTER_STOP
+		page.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		page.gui_input.connect(func(ev: InputEvent) -> void:
+			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT: OS.shell_open(ITCH_URL))
+		box.add_child(page)
+	var back := Ink.dress(Label.new(), 34)
+	back.text = "> Back <"
+	back.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	back.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(back)
+	var centre := CenterContainer.new()
+	centre.set_anchors_preset(Control.PRESET_FULL_RECT)
+	centre.mouse_filter = Control.MOUSE_FILTER_STOP
+	centre.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	centre.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT: show_credits(false))
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	centre.add_child(box)
+	_bg.add_child(centre)
+	_credits = centre
+	_credits.visible = false
+
+
+func show_credits(on: bool) -> void:
+	credits_open = on
+	_credits.visible = on
+	_col.visible = not on
 
 
 func show_help(on: bool) -> void:
@@ -358,6 +409,7 @@ func text_of(row: String) -> String:
 		"invert": return "Invert up and down: %s" % ("on" if invert else "off")
 		"flash": return "Red flash when bitten: %s" % ("on" if flash else "off")
 		"quit": return "Quit"
+		"credits": return "Credits"
 		"music": return "-  Music: %d  +" % music
 		"fullscreen": return "Fullscreen: %s" % ("on" if fullscreen else "off")
 		"picture": return "Graphics: %s" % PICTURE_SAYS[picture]
@@ -379,6 +431,7 @@ func open() -> void:
 	asking = ""
 	_ask.visible = false
 	_stick = [0, 0]
+	show_credits(false)
 	show_help(false)
 	_bg.visible = true
 	_refresh()
@@ -444,6 +497,7 @@ func _confirm(row: String) -> void:
 	match row:
 		"back": close()
 		"controls": show_help(true)
+		"credits": show_credits(true)
 		"table":
 			close()
 			table_requested.emit()
@@ -482,8 +536,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		if not is_open:
 			return
-		if help_open:
+		if help_open or credits_open:
 			if k.keycode in [KEY_ESCAPE, KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]:
+				show_credits(false)
 				show_help(false)
 			get_viewport().set_input_as_handled()
 			return
@@ -529,8 +584,10 @@ func _stick_moved(e: InputEventJoypadMotion) -> void:
 
 ## The same with a pad: the cross chooses and changes, A confirms, B or Start goes back.
 func _pad(b: JoyButton) -> void:
-	if help_open:
-		if b in [JOY_BUTTON_A, JOY_BUTTON_B, JOY_BUTTON_START]: show_help(false)
+	if help_open or credits_open:
+		if b in [JOY_BUTTON_A, JOY_BUTTON_B, JOY_BUTTON_START]:
+			show_credits(false)
+			show_help(false)
 		return
 	if asking != "":
 		match b:

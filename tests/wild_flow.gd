@@ -18,7 +18,7 @@ func _initialize() -> void:
 func _run() -> void:
 	await process_frame
 	var only := OS.get_cmdline_user_args()
-	for part: String in ["restart", "window", "skips"]:
+	for part: String in ["restart", "window", "skips", "version"]:
 		if only.is_empty() or part in only: await call("_" + part)
 	print("%d fails" % _bad)
 	quit(_bad)
@@ -150,6 +150,14 @@ func _skips() -> void:
 	ok(done[2] > 2.8, "the key held down does not end the next one (%.1f s)" % done[2])
 	g.queue_free()
 	await process_frame
+
+
+## The number on the title is the one the project has, and the one written into the program file.
+func _version() -> void:
+	var own := str(ProjectSettings.get_setting("application/config/version", ""))
+	var exe := FileAccess.get_file_as_string("res://export_presets.cfg")
+	ok(own != "" and Title.version() == "Version " + own, "the title says %s" % Title.version())
+	ok(('application/file_version="%s.0"' % own) in exe and ('application/product_version="%s.0"' % own) in exe, "the program file says %s.0" % own)
 
 
 ## The name on the title follows the window.

@@ -14,6 +14,7 @@ const SHOWN := 14                       # so many walk; a longer line is thinned
 const INK := Ink.INK
 const BY := "A game by Virat Tiwari for the Winter Capstone Project"
 const WITH := "Digis and IITGN"
+const LICENCES := "Licences are in the folder beside the game."
 const THANKS := [
 	"Made with Godot and Blender",
 	"AI models: Qwen-Image 2.1 for textures, Stable Audio 3 Small for sound, ACE-Step 1.5 for music",
@@ -75,8 +76,8 @@ func begin(kins: Array[Kin], plan: RunPlan, studio: Studio) -> void:
 func _make_thanks(ui: Node) -> void:
 	_thanks = VBoxContainer.new()
 	_thanks.anchor_right = 1.0
-	_thanks.anchor_top = 0.765
-	_thanks.anchor_bottom = 0.765
+	_thanks.anchor_top = 0.70
+	_thanks.anchor_bottom = 0.70
 	_thanks.add_theme_constant_override("separation", 2)
 	_thanks.modulate.a = 0.0
 	ui.add_child(_thanks)
