@@ -21,7 +21,7 @@ const NORMAL := 1
 const IDLE := 0
 
 ## What the world shows by itself, or a picture says: no sentence for it.
-const SILENT := ["nest", "eggs", "born", "grew", "gap", "find", "first_berry", "first_nut", "first_meat", "first_mussel", "first_heart", "first_hunter", "first_swim", "first_home", "first_snap", "first_jump",
+const SILENT := ["leader:grew", "nest", "eggs", "born", "grew", "gap", "find", "first_berry", "first_nut", "first_meat", "first_mussel", "first_heart", "first_hunter", "first_swim", "first_home", "first_snap", "first_jump",
 	"first_wade", "old", "at_nest", "day", "rain"]
 ## The key that takes you across once you have the part, [by barrier] for the part of that name and for the other one. "" is just walking.
 const ACROSS := {"keys": [["", "[Click]", "", "[E]", "", "", "", "[Space]", "", ""], ["[Q]", "", "", "[Click]", "", "[F]", "", "[Space]", "[C]", "[F]"]],

@@ -121,7 +121,7 @@ enum Site { HOME = -1, BERRIES, SHELTER, WARM }
 const SHELTER_R := 3.6
 var site_kind := PackedInt32Array()
 ## Two ways to lay: [eggs, size, health, how fast they grow up]
-const STRONG: Array = [2, 1.14, 1.5, 1.6]
+const STRONG: Array = [2, 1.16, 1.9, 2.0]     # they also bite harder, and one heart is left over
 const MANY: Array = [5, 0.86, 0.65, 0.85]
 var eggs: Array[Dictionary] = []     # {p, t, kin}
 var finds: Array[Dictionary] = []    # {p, taken, kind}
@@ -1075,6 +1075,7 @@ func _pounce(b: Beast) -> void:
 
 func _bite(b: Beast, q: Beast) -> void:
 	var dmg := b.kin.bite * (0.5 + 0.5 * b.age) * ((0.9 if gentle else 1.35) if b.role == Role.HUNTER else 1.0)
+	if b.role == Role.PACK: dmg *= 1.35 if b.big > 1.0 else 1.0
 	var behind := Vector2(-sin(q.yaw), -cos(q.yaw)).dot(b.aim) > 0.35
 	if behind and not q.kin.has(Kin.EYES, false): dmg *= 1.7
 	if b.up or b.air > 0.3:
@@ -2456,7 +2457,7 @@ func _love() -> void:
 ## The next generation: eggs of a new kin at this nest. The old ones stay as they are.
 ## `how`: STRONG or MANY, or [] for young like everybody.
 func breed(k: Kin, count: int, how: Array = []) -> void:
-	hearts -= price_brood()
+	hearts -= price_brood() - (1.0 if how == STRONG else 0.0)
 	kins.append(k)
 	var i := maxi(near_nest(), 0)
 	home_nest = i

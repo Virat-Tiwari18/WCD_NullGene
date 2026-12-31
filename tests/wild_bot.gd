@@ -104,6 +104,8 @@ class Bot:
 	var was := Vector2.ZERO
 	var broods := 0
 	var other := false                 # grows the second answer to the barrier, not the first
+	var how: Array = []                # WildSim.STRONG or MANY; empty is three ordinary eggs
+	var site := -2                     # builds a nest on this kind of place first (WildSim.Site), -2 never
 	var cross_only := false            # for tests: nothing but the barrier
 	var sense := 0.0                   # seconds until it notices a hunter
 	var sea := false                   # no other way through: round the reef
@@ -317,10 +319,21 @@ class Bot:
 			_cross(w, l, bar)
 			return w
 		var want_egg := s.eggs.is_empty() and young == 0 and (not ready or broods == 0 or (broods < 2 and all.size() < 5))
+		if want_egg and site > -1 and side < 0:
+			var to := Vector2.INF
+			for i in s.isl.sites.size():
+				if s.site_kind[i] == site and s.isl.side_of(s.isl.sites[i]) < 0: to = s.isl.sites[i]
+			for n in s.nests: if int(n.kind) == site: to = Vector2.INF
+			if to.is_finite():
+				if s.hearts >= s.price_nest():
+					w.move = go(to)
+					if l.pos.distance_to(to) < 1.2: w.grab = s._tick % 30 == 0
+				else: _forage(w, l, false, mid)
+				return w
 		if want_egg and s.hearts >= s.price_brood() and (food > 0.45 or s.hearts > s.price_brood() + 2.0):
 			why = "to nest"
 			var at: Vector2 = s.nests[0].p
-			for n in s.nests: if l.pos.distance_to(n.p) < l.pos.distance_to(at) and s.isl.side_of(n.p) < 0: at = n.p
+			for n in s.nests: if (l.pos.distance_to(n.p) < l.pos.distance_to(at) and site < -1 or int(n.kind) == site) and s.isl.side_of(n.p) < 0: at = n.p
 			w.move = go(at)
 			if l.pos.distance_to(at) < 1.3: _breed(pick(bar, l.kin) if not ready else _extra(l.kin, bar))
 			return w
@@ -392,7 +405,8 @@ class Bot:
 			if worst < 0: break
 			k.set_step(worst, k.step(worst) - 1)
 		k.grow()
-		s.breed(k, 3)
+		if how.is_empty(): s.breed(k, 3)
+		else: s.breed(k, int(how[0]), how)
 		var r := RandomNumberGenerator.new()
 		r.seed = int(s.time)
 		s.answer(s.hunter, true, r)

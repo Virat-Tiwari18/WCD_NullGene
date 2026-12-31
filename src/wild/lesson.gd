@@ -316,7 +316,10 @@ func _words(key: String) -> Array:
 	var w: Array = SAYS_FRESH[key] if fresh else SAYS.get(key, SAYS_FRESH[key])
 	var show: Array = SHOWS[key]
 	if key == "jump" and not fresh: return [w[0], w[1], w[2], ["Shift", "Space"], []]
-	return [w[0], w[1], w[2], show[0], show[1]]
+	return [w[0], w[1], w[2], _reach(show[0]) if key in ["eat", "nest", "hunter", "lay", "again"] else show[0], show[1]]
+
+
+func sim_leader() -> WildSim.Beast: return sim.leader if sim else null
 
 
 func _dots() -> Vector2i: return Vector2i(at, steps.size()) if _says not in ["done", "good"] else Vector2i.ZERO

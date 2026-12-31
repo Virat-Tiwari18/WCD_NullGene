@@ -694,7 +694,7 @@ func lay(k: Kin, how: Array = WildSim.STRONG) -> void:
 	if not practising(): save.keep(plan.seed_text, at, line, plan.hunter, plan.grazer, sim.hearts, lost)
 	var hunts := h >= 0 and (g < 0 or k.generation % 2 == 0)
 	if h >= 0 or g >= 0: _show_rival(WildSim.Role.HUNTER if hunts else WildSim.Role.GRAZER, h if hunts else g, hunts)
-	for w: int in Kin.WITS:
+	for w: int in Kin.WITS if not (fresh() or practising()) else {}:
 		if w == k.generation and w > _said_wits:
 			hud.say(Kin.WITS[w], 4.0)
 			_said_wits = w

@@ -1,9 +1,9 @@
 extends Node
 ## Somebody who has never played, for real: this presses the keys the card names and moves nothing else. W is held and the camera has to find the
-## way. Pictures of every card in .local/shots/newcomer/, never the player's files.
+## way. Pictures of every card in .local/shots/newcomer3/, never the player's files.
 ##   python tools/gpu_run.py --timeout 560 -- res://tests/look_newcomer.tscn [-- journey]
 
-const OUT := "res://.local/shots/newcomer/"
+const OUT := "res://.local/shots/newcomer3/"
 var g: WildGame
 var _down := {}
 var _seen := {}
@@ -12,6 +12,7 @@ var _click := 0.0
 var _log := ""
 var _was := ""
 var _since := 0.0
+var _odd_t := 0.0
 
 
 func _ready() -> void:
@@ -38,7 +39,7 @@ func _ready() -> void:
 
 
 func _key(code: Key, on: bool) -> void:
-	if bool(_down.get(code, false)) == on: return
+	if bool(_down.get(code, false)) == on and (not on or Input.is_physical_key_pressed(code)): return      # another window on top lets go of the keys
 	_down[code] = on
 	var e := InputEventKey.new()
 	e.physical_keycode = code
@@ -69,6 +70,13 @@ func _process(dt: float) -> void:
 		await _snap("90_end")
 		get_tree().quit()
 		return
+	if g._odd:                                                 # three living mutations: it takes the second one
+		_all_up()
+		_odd_t += dt
+		if _odd_t > 5.0: _picture("%d_mutation" % g.at)
+		if _odd_t > 6.0: g._odd.choose(1)
+		return
+	_odd_t = 0.0
 	var card: TaskCard = g.lesson if g.lesson else g.guide
 	if card == null: return
 	if g.state == WildGame.S.TABLE:
@@ -76,7 +84,7 @@ func _process(dt: float) -> void:
 		if fmod(_t, 2.0) < dt and card._says != "":
 			_picture("%d_table_%s" % [g.at, card._says])
 			var m := g.shaper._marks
-			var where: Vector2 = m.eggs_rect().get_center() if card._says == "eggs" else m.slot_rect(g.sim.isl.barrier).get_center()
+			var where: Vector2 = m.eggs_rect(0).get_center() if card._says == "eggs" else m.slot_rect(g.sim.isl.barrier).get_center()
 			var e := InputEventMouseMotion.new()
 			e.position = where
 			Input.parse_input_event(e)
@@ -107,7 +115,7 @@ func _process(dt: float) -> void:
 	_key(KEY_W, keys.has("W") and (far > 0.8 or now in ["wall", "find", "cross", "climb", "home", "fwd", "run"]) and now != "hunter" or now == "hunter" and far > 1.0)
 	_key(KEY_SHIFT, now in ["run", "home"])
 	_mouse(keys.has("Click") and fmod(_t, 0.8) < 0.12 and (far < 1.5 or now == "cross"))
-	if now in ["nest", "lay"] and far < 1.2: _tap(KEY_E)
+	if keys.has("E"): _tap(KEY_E)
 	else: _key(KEY_E, false)
 	if keys.has("Q"): _tap(KEY_Q)
 	if keys.has("Tab"): _tap(KEY_TAB)

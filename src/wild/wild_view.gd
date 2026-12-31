@@ -1136,10 +1136,13 @@ func _embers(p: Vector2) -> void:
 		var q := p + Vector2.from_angle(a) * out
 		var at := Vector3(q.x - p.x, land.real_ground(q) - y0, q.y - p.y)
 		var big := 0.15 + 0.045 * ((i * 2) % 3)
-		for k in 5:                                            # a little chimney: lumps round a glowing middle
-			var b := TAU * k / 5.0 + a
-			crust.ball(at + Vector3(cos(b) * big * 0.75, big * 0.18, sin(b) * big * 0.75), big * 0.52, Color(0.25 * (k % 3), 0, 0), Vector2.ZERO, 2)
-		fire.ball(at + Vector3(0, big * 0.22, 0), big * 0.50, Color(0, 0, 0), Vector2.ZERO, 2)
+		var high := big * (0.75 + 0.35 * (i % 2))                # a little chimney with a fire in it
+		var lean := Vector3(cos(a * 3.0), 0, sin(a * 3.0)) * big * 0.18
+		crust.sausage([at - Vector3(0, 0.05, 0), at + Vector3(0, high * 0.45, 0) + lean * 0.5, at + Vector3(0, high, 0) + lean], [big * 0.95, big * 0.62, big * 0.40], Vector2.ONE, Color(0, 0, 0), Color(0.6, 0, 0))
+		for k in 6:
+			var b := TAU * k / 6.0 + a
+			crust.ball(at + lean + Vector3(cos(b) * big * 0.36, high + big * 0.10, sin(b) * big * 0.36), big * 0.21, Color(0.8, 0, 0), Vector2.ZERO, 2)
+		fire.ball(at + lean + Vector3(0, high + big * 0.16, 0), big * 0.32, Color(0, 0, 0), Vector2.ZERO, 2)
 		var way := Vector2.from_angle(a + 0.22)
 		var crack: Array = []
 		for u: float in [0.70, 0.86, 1.02, 1.30, 1.55]:
@@ -1169,7 +1172,7 @@ func _embers(p: Vector2) -> void:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.visibility_range_end = 24.0
 		var q := p + Vector2.from_angle(TAU * i / 9.0) * (1.12 + 0.16 * (i % 3))
-		_steam.append({"node": mi, "mat": m, "foot": Vector3(q.x - p.x, land.real_ground(q) - y0 + 0.1, q.y - p.y), "turn": fposmod(i * 0.37, 1.0)})
+		_steam.append({"node": mi, "mat": m, "foot": Vector3(q.x - p.x, land.real_ground(q) - y0 + 0.2, q.y - p.y), "turn": fposmod(i * 0.37, 1.0)})
 
 
 func _steams() -> void:

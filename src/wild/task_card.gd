@@ -24,6 +24,7 @@ var _big: Font = load("res://assets/fonts/%s.ttf" % Ink.NAME)
 var _small: Font = load("res://assets/fonts/%s.ttf" % Ink.LINE)
 var _says := ""                       # what stands there now
 var _shown: Array = []                # its words: [title, line with keys, line with a pad, the keys of the drawing, the pictures beside it]
+var _there := false                           # the leader has reached the place the arrow shows
 var _stood := 0.0                     # how long it has stood there
 var _talk := 0.0                      # how far the words are out, 0..1
 var _patience := PATIENCE
@@ -73,6 +74,20 @@ func _process(dt: float) -> void:
 ## Whether the words are out: somebody is stuck, or there is no picture for it.
 func speaks() -> bool:
 	return _stood > _patience or (_shown.size() < 4 or (_shown[3] as Array).is_empty() and (_shown.size() < 5 or (_shown[4] as Array).is_empty())) and not _table
+
+
+## One key at a time: W while the place is still away, and the other one when it can be reached.
+func _reach(keys: Array) -> Array:
+	var to := where()
+	if sim_leader() == null or not to.is_finite(): return keys
+	var last: Array = keys.filter(func(k: String) -> bool: return k != "W")
+	if last.is_empty(): return keys
+	var edge := 1.35 if last.has("E") else 1.0                # a nest can be used from 1.5 metres
+	_there = sim_leader().pos.distance_to(to) < (edge + 0.12 if _there else edge)
+	return last if _there else ["W"]
+
+
+func sim_leader() -> WildSim.Beast: return null
 
 
 func _keys() -> bool: return input == null or input.device == "keys"

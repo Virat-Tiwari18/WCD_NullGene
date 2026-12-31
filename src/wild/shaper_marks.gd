@@ -109,7 +109,7 @@ func _draw() -> void:
 	Ink.write(self, lines, shaper.key_hint(), Vector2(back.get_center().x, back.end.y + 33.0 * s), roundi(20 * s), Ink.SOFT, 1.0, 0.5, false)
 
 
-## A dark plate with the eggs themselves on it: two big ones, or five small ones.
+## A dark plate with the eggs themselves on it: two big ones and the heart they leave over, or five small ones.
 func _draw_eggs(which: int, s: float) -> void:
 	var r := eggs_rect(which)
 	var hot := shaper.over_eggs == which or shaper.focus == Kin.COUNT + which
@@ -118,7 +118,8 @@ func _draw_eggs(which: int, s: float) -> void:
 	var n := 2 if which == 0 else 5
 	var high := (27.0 if which == 0 else 16.0) * s
 	var gap := (56.0 if which == 0 else 30.0) * s
-	var mid := r.get_center() + Vector2(10.0 * s, 0.0)
+	var mid := r.get_center() - Vector2(22.0 * s if which == 0 else 0.0, 0.0)
+	if which == 0: Signs.heart(self, Vector2(r.end.x - 42.0 * s, r.get_center().y), 15.0 * s, 1.0, 0.55 if waits and not hot else 1.0)      # the heart that is left over
 	for i in n:
 		var at := mid + Vector2((i - (n - 1) * 0.5) * gap, 0.0 if shaper.less_motion or not hot else sin(shaper.clock * 9.0 + i) * 2.0 * s)
 		var pts := PackedVector2Array()

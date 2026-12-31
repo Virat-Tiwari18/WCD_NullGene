@@ -3,7 +3,7 @@ extends Node
 ## answers and two nests of eggs, and the three living mutations. Pictures in .local/shots/choices/, never the player's files.
 ##   python tools/gpu_run.py --timeout 400 -- res://tests/look_choices.tscn [-- sites body table odd] [fresh]
 
-const OUT := "res://.local/shots/choices3/"
+const OUT := "res://.local/shots/choices4/"
 var g: WildGame
 var _n := 0
 

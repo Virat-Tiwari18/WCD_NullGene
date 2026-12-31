@@ -135,7 +135,7 @@ const WAYS: Array = [
 	["Walks straight through the storm.", "Crouch under your shell, and the storm goes over you."],
 	["You notice the snappers and walk around them.", "A stink cloud keeps the snappers shut for a few seconds."],
 ]
-const BROODS: Array[String] = ["Two strong ones. They grow up fast.", "Five small ones. More lives, but weaker, and more mouths to feed."]
+const BROODS: Array[String] = ["Two strong ones. They grow up fast, bite harder and cost one heart less.", "Five small ones. More lives, but weaker, and more mouths to feed."]
 
 ## the parts, as the object of "you need"
 const NEED: Array[String] = ["eyes", "jaws", "longer legs", "arms", "a tail", "a shell", "fins", "wings", "spikes", "feelers", "ears", "a nose", "stink glands"]

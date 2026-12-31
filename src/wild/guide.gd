@@ -202,10 +202,13 @@ func _parts_shown() -> Array:
 	return sim.kins[sim.kins.size() - 1].answers(sim.isl.barrier).map(func(g: int) -> String: return "part:%d" % g)
 
 
+func sim_leader() -> WildSim.Beast: return sim.leader if sim else null
+
+
 ## [title, line with keys, line with a pad, the keys, the pictures]
 func _words(key: String) -> Array:
 	match key:
-		"hungry": return ["Eat something", "Walk to the bush with the arrow.\nThen press the [left mouse button].", "Walk to the bush with the arrow.\nThen press [X].", ["W", "Click"], ["berries"]]
+		"hungry": return ["Eat something", "Walk to the bush with the arrow.\nThen press the [left mouse button].", "Walk to the bush with the arrow.\nThen press [X].", _reach(["W", "Click"]), ["berries"]]
 		"hunter": return ["A hunter is coming", "Walk up to it and press the [left mouse button],\nor run away with [Shift] and [W].", "Walk up to it and press [X],\nor run away.", ["Click", "Shift", "W"], ["hunter"]]
 		"home": return ["Get away from here", "This is a hunter's home. Turn around and run.", "This is a hunter's home. Turn around and run.", ["Shift", "W", "Mouse"], ["hunter"]]
 		"find": return ["See what is in the way", "Walk to the arrow and try to get past.", "Walk to the arrow and try to get past.", ["W"], []]
@@ -213,9 +216,9 @@ func _words(key: String) -> Array:
 			var n := int(sim.price_brood())
 			var hearts: Array = ["berries"]
 			for i in n: hearts.append("heart:%d" % (i + 1))
-			return ["Collect %s hearts" % WildWords.number(n), "Your pack makes them when it has eaten.\nEat berries with the [left mouse button].", "Your pack makes them when it has eaten.\nEat berries with [X].", ["W", "Click"], hearts]
-		"lay": return ["Go to the nest", "Your young need %s.\nWalk to the arrow and press [E]." % _parts(), "Your young need %s.\nWalk to the arrow and press [B]." % _parts(), ["W", "E"], ["nest", "eggs"]]
-		"grow": return ["Wait for the young ones", "They have to grow up first.\nEat berries while you wait.", "They have to grow up first.\nEat berries while you wait.", ["W", "Click"], ["berries", "young"]]
+			return ["Collect %s hearts" % WildWords.number(n), "Your pack makes them when it has eaten.\nEat berries with the [left mouse button].", "Your pack makes them when it has eaten.\nEat berries with [X].", _reach(["W", "Click"]), hearts]
+		"lay": return ["Go to the nest", "Your young need %s.\nWalk to the arrow and press [E]." % _parts(), "Your young need %s.\nWalk to the arrow and press [B]." % _parts(), _reach(["W", "E"]), ["nest", "eggs"]]
+		"grow": return ["Wait for the young ones", "They have to grow up first.\nEat berries while you wait.", "They have to grow up first.\nEat berries while you wait.", _reach(["W", "Click"]), ["berries", "young"]]
 		"young": return ["Become the young one", "It can get across. Press [Tab],\nat the left edge of the keyboard.", "It can get across. Press [Back].", ["Tab"], ["young"]]
 		"cross":
 			var c: Array = CROSS_OTHER[sim.isl.barrier] if sim.leader and sim.leader.kin.passes(sim.isl.barrier) == 2 else CROSS[sim.isl.barrier]
