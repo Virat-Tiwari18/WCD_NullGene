@@ -5,8 +5,8 @@ extends CanvasLayer
 ## Up and Down choose, Left and Right change, Enter confirms; the mouse does the same (click a line; click left or right half of a
 ## number to lower or raise it). Kept in user://settings.cfg (path set in the constructor, so tests use their own).
 ##
-## Signals: changed(key, value) for "less_motion" (bool), "sound" (0..10), "music" (0..10), "fullscreen" (bool),
-## "picture" (-1 by itself, 0 light, 1 plain, 2 full);
+## Signals: changed(key, value) for "less_motion", "invert", "flash" (bool), "sound" (0..10), "music" (0..10), "look_speed" (1..10),
+## "fullscreen" (bool), "picture" (-1 by itself, 0 light, 1 plain, 2 full); quit_requested (the line "Quit", asked about first on an island);
 ## opened, closed (Back or Esc), title_requested (the line "Back to title").
 ## The owner pauses playback on opened and resumes on closed. Esc anywhere is the owner's call: it calls toggle().
 ## F11 is handled here whether or not the column is open.
@@ -16,6 +16,7 @@ signal opened
 signal closed
 signal title_requested
 signal table_requested
+signal quit_requested
 
 const PAPER := Ink.PAPER
 const TEXT := Ink.INK
@@ -53,7 +54,8 @@ const DIM := Ink.SOFT
 ## one line under the column for the rows whose name does not say what they change
 const ABOUT := {"less_motion": "Less shaking, flashing and camera flight.", "gentle": "You take less damage, stay fed longer and pay less for eggs.",
 	"fresh": "Shows every key and every next step."}
-const ROWS := ["back", "less_motion", "sound", "music", "fullscreen", "picture", "fresh", "gentle", "controls", "table", "title"]
+const ROWS := ["back", "controls", "sound", "music", "look_speed", "invert", "fullscreen", "picture", "less_motion", "flash", "fresh", "gentle", "table", "title", "quit"]
+const ASK := {"title": "Main menu? You continue from the start of this island.", "quit": "Quit? You continue from the start of this island."}
 
 var path := "user://settings.cfg"
 var less_motion := false
@@ -63,12 +65,20 @@ var asked := false                      # they have been asked about it
 var sound := 8
 var music := 6
 var fullscreen := true
+var look_speed := 5                     # 1..10, how fast the picture turns
+var invert := false                     # up and down the other way round
+var flash := true                       # the red at the edges when bitten
 var picture := -1                       # Look.Q, or -1: full, and it steps down by itself when the machine cannot follow
 var is_open := false
 var apply_display := true               # false in tests
 var show_table := false                 # the owner shows "Back to the table" while there is a table to go back to
 var help_open := false                  # the list of controls is shown instead of the column
 var show_title := true                  # the owner may hide the "Title" line on the title screen
+var on_island := false                  # a run is under way: leaving it is asked about first
+var asking := ""                        # "title" or "quit" while that question stands
+var _yes := false
+var _ask: VBoxContainer
+var _stick := [0, 0]                    # where the left stick is pushed, across and up
 
 var _help: Control
 var _sel := 0
@@ -120,6 +130,7 @@ func _ready() -> void:
 	_about.custom_minimum_size.y = 34.0              # the column does not jump when the line comes and goes
 	_col.add_child(_about)
 	_make_help()
+	_make_ask()
 	_bg.visible = false
 	_refresh()
 	apply_all()
@@ -170,6 +181,66 @@ func show_help(on: bool) -> void:
 	_col.visible = not on
 
 
+## "Quit? You continue from the start of this island." with Cancel and the word itself under it.
+func _make_ask() -> void:
+	_ask = VBoxContainer.new()
+	_ask.add_theme_constant_override("separation", 40)
+	var q := Ink.dress(Label.new(), 30)
+	q.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_ask.add_child(q)
+	var two := HBoxContainer.new()
+	two.alignment = BoxContainer.ALIGNMENT_CENTER
+	two.add_theme_constant_override("separation", 30)
+	for yes: bool in [false, true]:
+		var b := Label.new()
+		b.mouse_filter = Control.MOUSE_FILTER_STOP
+		b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		b.gui_input.connect(func(ev: InputEvent) -> void:
+			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT: _answer(yes))
+		b.mouse_entered.connect(func() -> void:
+			_yes = yes
+			_show_ask())
+		two.add_child(b)
+	_ask.add_child(two)
+	var centre := CenterContainer.new()
+	centre.set_anchors_preset(Control.PRESET_FULL_RECT)
+	centre.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	centre.add_child(_ask)
+	_bg.add_child(centre)
+	_ask.visible = false
+
+
+func _show_ask() -> void:
+	(_ask.get_child(0) as Label).text = ASK[asking]
+	var two := _ask.get_child(1)
+	(two.get_child(0) as Label).text = "Cancel"
+	(two.get_child(1) as Label).text = "Quit" if asking == "quit" else "Main menu"
+	for k in 2: Ink.dress(two.get_child(k), 30, Ink.LINE, "ink" if _yes == (k == 1) else "paper")
+
+
+func ask(what: String) -> void:
+	asking = what
+	_yes = false
+	_col.visible = false
+	_ask.visible = true
+	_show_ask()
+
+
+func _answer(yes: bool) -> void:
+	var what := asking
+	asking = ""
+	_ask.visible = false
+	_col.visible = true
+	if yes: _leave_by(what)
+
+
+func _leave_by(what: String) -> void:
+	if what == "quit": quit_requested.emit()
+	else:
+		close()
+		title_requested.emit()
+
+
 # ---------------------------------------------------------------------------------- values
 
 func load_file() -> void:
@@ -181,6 +252,9 @@ func load_file() -> void:
 	asked = c.has_section_key("game", "fresh") and c.get_value("game", "fresh") is bool
 	fresh = asked and bool(c.get_value("game", "fresh", false))
 	sound = clampi(int(c.get_value("game", "sound", sound)), 0, 10)
+	look_speed = clampi(int(c.get_value("game", "look_speed", look_speed)), 1, 10) if c.get_value("game", "look_speed", 5) is int else 5
+	invert = bool(c.get_value("game", "invert", invert)) if c.get_value("game", "invert", false) is bool else false
+	flash = bool(c.get_value("game", "flash", flash)) if c.get_value("game", "flash", true) is bool else true
 	music = clampi(int(c.get_value("game", "music", music)), 0, 10)
 	fullscreen = bool(c.get_value("game", "fullscreen", fullscreen)) if c.get_value("game", "fullscreen", true) is bool else true
 	picture = clampi(int(c.get_value("game", "picture", picture)), -1, 2)
@@ -192,6 +266,9 @@ func save_file() -> bool:
 	c.set_value("game", "gentle", gentle)
 	if asked: c.set_value("game", "fresh", fresh)
 	c.set_value("game", "sound", sound)
+	c.set_value("game", "look_speed", look_speed)
+	c.set_value("game", "invert", invert)
+	c.set_value("game", "flash", flash)
 	c.set_value("game", "music", music)
 	c.set_value("game", "fullscreen", fullscreen)
 	c.set_value("game", "picture", picture)
@@ -231,6 +308,19 @@ func set_value(key: String, value: Variant) -> void:
 				return
 			fresh = bool(value)
 			asked = true
+		"invert":
+			if invert == bool(value):
+				return
+			invert = bool(value)
+		"flash":
+			if flash == bool(value):
+				return
+			flash = bool(value)
+		"look_speed":
+			var v := clampi(int(value), 1, 10)
+			if v == look_speed:
+				return
+			look_speed = v
 		"sound":
 			var v := clampi(int(value), 0, 10)
 			if v == sound:
@@ -264,6 +354,10 @@ func text_of(row: String) -> String:
 		"back": return "Continue playing" if show_title else "Back"
 		"less_motion": return "Reduce motion: %s" % ("on" if less_motion else "off")
 		"sound": return "-  Sound: %d  +" % sound
+		"look_speed": return "-  Look speed: %d  +" % look_speed
+		"invert": return "Invert up and down: %s" % ("on" if invert else "off")
+		"flash": return "Red flash when bitten: %s" % ("on" if flash else "off")
+		"quit": return "Quit"
 		"music": return "-  Music: %d  +" % music
 		"fullscreen": return "Fullscreen: %s" % ("on" if fullscreen else "off")
 		"picture": return "Graphics: %s" % PICTURE_SAYS[picture]
@@ -282,6 +376,9 @@ func open() -> void:
 		return
 	is_open = true
 	_sel = 0
+	asking = ""
+	_ask.visible = false
+	_stick = [0, 0]
 	show_help(false)
 	_bg.visible = true
 	_refresh()
@@ -292,6 +389,7 @@ func close() -> void:
 	if not is_open:
 		return
 	is_open = false
+	asking = ""
 	_bg.visible = false
 	closed.emit()
 
@@ -330,7 +428,13 @@ func _change(row: String, dir: int) -> void:
 		"less_motion": set_value("less_motion", not less_motion)
 		"gentle": set_value("gentle", not gentle)
 		"fresh": set_value("fresh", not fresh)
-		"sound": set_value("sound", sound + dir)
+		"sound":
+			var was := sound
+			set_value("sound", sound + dir)
+			if sound != was: Sfx.play("sfx_press")          # so that the new level is heard
+		"look_speed": set_value("look_speed", look_speed + dir)
+		"invert": set_value("invert", not invert)
+		"flash": set_value("flash", not flash)
 		"music": set_value("music", music + dir)
 		"fullscreen": set_value("fullscreen", not fullscreen)
 		"picture": set_value("picture", PICTURES[posmod(PICTURES.find(picture) + dir, PICTURES.size())])
@@ -343,9 +447,9 @@ func _confirm(row: String) -> void:
 		"table":
 			close()
 			table_requested.emit()
-		"title":
-			close()
-			title_requested.emit()
+		"title", "quit":
+			if on_island: ask(row)
+			else: _leave_by(row)
 		_: _change(row, 1)
 
 
@@ -353,7 +457,7 @@ func _row_input(event: InputEvent, k: int) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		_sel = k
 		var row: String = ROWS[k]
-		if row == "sound" or row == "music":
+		if row in ["sound", "music", "look_speed"]:
 			var l := _rows[k]
 			var right: bool = (event as InputEventMouseButton).position.x > l.size.x * 0.5
 			_change(row, 1 if right else -1)
@@ -362,6 +466,10 @@ func _row_input(event: InputEvent, k: int) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if is_open and event is InputEventJoypadMotion and (event as InputEventJoypadMotion).axis in [JOY_AXIS_LEFT_X, JOY_AXIS_LEFT_Y]:
+		_stick_moved(event as InputEventJoypadMotion)
+		get_viewport().set_input_as_handled()
+		return
 	if is_open and event is InputEventJoypadButton and event.pressed:
 		_pad((event as InputEventJoypadButton).button_index)
 		get_viewport().set_input_as_handled()
@@ -377,6 +485,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		if help_open:
 			if k.keycode in [KEY_ESCAPE, KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]:
 				show_help(false)
+			get_viewport().set_input_as_handled()
+			return
+		if asking != "":
+			match k.keycode:
+				KEY_ESCAPE: _answer(false)
+				KEY_ENTER, KEY_KP_ENTER, KEY_SPACE: _answer(_yes)
+				KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN:
+					_yes = not _yes
+					_show_ask()
 			get_viewport().set_input_as_handled()
 			return
 		var vis := _visible_rows()
@@ -397,10 +514,31 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
+## The left stick as the cross: one step for every push.
+func _stick_moved(e: InputEventJoypadMotion) -> void:
+	var up := 0 if e.axis == JOY_AXIS_LEFT_X else 1
+	var now: int = _stick[up]
+	if absf(e.axis_value) < 0.3: now = 0
+	elif absf(e.axis_value) > 0.5: now = 1 if e.axis_value > 0.0 else -1
+	if now == _stick[up]: return
+	_stick[up] = now
+	if now == 0: return
+	if up == 1: _pad(JOY_BUTTON_DPAD_DOWN if now > 0 else JOY_BUTTON_DPAD_UP)
+	else: _pad(JOY_BUTTON_DPAD_RIGHT if now > 0 else JOY_BUTTON_DPAD_LEFT)
+
+
 ## The same with a pad: the cross chooses and changes, A confirms, B or Start goes back.
 func _pad(b: JoyButton) -> void:
 	if help_open:
 		if b in [JOY_BUTTON_A, JOY_BUTTON_B, JOY_BUTTON_START]: show_help(false)
+		return
+	if asking != "":
+		match b:
+			JOY_BUTTON_B, JOY_BUTTON_START: _answer(false)
+			JOY_BUTTON_A: _answer(_yes)
+			JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_DPAD_RIGHT, JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_DOWN:
+				_yes = not _yes
+				_show_ask()
 		return
 	match b:
 		JOY_BUTTON_B, JOY_BUTTON_START: close()

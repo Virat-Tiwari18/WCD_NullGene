@@ -91,7 +91,9 @@ func _ready() -> void:
 	_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_fade.modulate.a = 0.0
 	top.add_child(_fade)
-	settings.opened.connect(func() -> void: if title: title.input_enabled = false)          # Enter is for the page, not for the title behind it
+	settings.opened.connect(func() -> void:
+		settings.on_island = state not in [S.TITLE, S.ENDING]
+		if title: title.input_enabled = false)          # Enter is for the page, not for the title behind it
 	settings.closed.connect(func() -> void:
 		_play_input(state == S.PLAY)
 		if title: title.input_enabled = true)
@@ -101,6 +103,7 @@ func _ready() -> void:
 			if state == S.TITLE and title: to_title()             # another save, another button
 		if k == "picture" and int(v) < 0: studio.look.quality(Look.Q.FULL)     # by itself starts at full again
 		_settings())
+	settings.quit_requested.connect(func() -> void: get_tree().quit())
 	settings.title_requested.connect(func() -> void:
 		settings.close()
 		to_title())
@@ -187,8 +190,15 @@ static func _made_ahead() -> void:
 	_made = true
 
 
+const LOOK_SPEEDS: Array[float] = [0.35, 0.5, 0.65, 0.8, 1.0, 1.25, 1.55, 1.9, 2.4, 3.0]
+
+
 func _settings() -> void:
 	Sfx.set_levels(settings.sound, settings.music)
+	if input:
+		input.look = LOOK_SPEEDS[settings.look_speed - 1]
+		input.up = -1.0 if settings.invert else 1.0
+	if hud: hud.flash = settings.flash
 	studio.look.auto = settings.picture < 0                  # only then does it step down by itself
 	if settings.picture >= 0: studio.look.quality(settings.picture)
 	if sim: sim.gentle = _gentle()
@@ -449,6 +459,7 @@ func _build(e: int, i: int, hearts: float, count: int) -> void:
 	view.shook.connect(camera.shake)
 	hud = WildHud.new()
 	hud.less_motion = settings.less_motion
+	hud.flash = settings.flash
 	add_child(hud)
 	hud.setup(sim, studio.rig.camera, view, input)
 	hud.remember(knows if not practising() else {})

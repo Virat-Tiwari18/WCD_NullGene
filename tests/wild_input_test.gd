@@ -141,6 +141,7 @@ func _run() -> void:
 	var look := _in.take_look(0.016)
 	_check(is_equal_approx(look.x, -0.26) and is_equal_approx(look.y, 0.13), "mouse right and down turns right and tips down %s" % str(look))
 	_check(_in.device == "keys", "device is keys")
+	_look_settings(mm, look)
 
 	print("-- pad")
 	_axis(JOY_AXIS_LEFT_Y, -1.0)
@@ -249,6 +250,43 @@ func _words() -> void:
 		if words.answer(f, true) == "" or words.answer(f, false) == "": missing.append("answer %d" % f)
 	_check(missing.is_empty() and WildWords.GROWN.size() == Kin.COUNT, "every barrier and every family has its words %s" % str(missing))
 	_check(WildWords.prompt("nest", "keys", 3) == "E  build a nest, 3 hearts" and WildWords.prompt("breed", "pad", 4) == "B  lay eggs, 4 hearts" and WildWords.prompt("", "keys") == "", "prompts name the key of the device")
+
+
+## Look speed and up and down turned round, and the settings that keep them.
+func _look_settings(mm: InputEventMouseMotion, plain: Vector2) -> void:
+	_in.look = 2.0
+	_send(mm)
+	var fast := _in.take_look(0.016)
+	_check(fast.is_equal_approx(plain * 2.0), "twice the factor, twice the turn %s" % str(fast))
+	_in.up = -1.0
+	_send(mm)
+	var turned := _in.take_look(0.016)
+	_check(turned.is_equal_approx(Vector2(plain.x, -plain.y) * 2.0), "up and down the other way round %s" % str(turned))
+	_in.look = 1.0
+	_in.up = 1.0
+	var path := "user://test_look.cfg"
+	DirAccess.remove_absolute(path)
+	var s := Settings.new(path)
+	s.apply_display = false
+	root.add_child(s)
+	_check(s.look_speed == 5 and not s.invert and s.flash, "a new player: speed 5, not turned, red flash on")
+	s.set_value("look_speed", 8)
+	s.set_value("invert", true)
+	s.set_value("flash", false)
+	s.set_value("look_speed", 99)
+	var again := Settings.new(path)
+	again.load_file()
+	_check(again.look_speed == 10 and again.invert and not again.flash, "they are kept (%d %s %s)" % [again.look_speed, again.invert, again.flash])
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	f.store_string("[game]\nlook_speed=\"fast\"\ninvert=3\nflash=\"no\"\n")
+	f.close()
+	var broken := Settings.new(path)
+	broken.load_file()
+	_check(broken.look_speed == 5 and not broken.invert and broken.flash, "a broken file falls back")
+	again.free()
+	broken.free()
+	s.queue_free()
+	DirAccess.remove_absolute(path)
 
 
 ## No sentence that nothing says: every key stands in the code, apart from the ones put together from a family.

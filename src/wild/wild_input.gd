@@ -43,6 +43,8 @@ var enabled := true:                          # false while a menu is up: nothin
 		enabled = v
 		if not v: _forget()
 var mouse_sense := 0.0026
+var look := 1.0                               # the look speed of the settings, for mouse and stick
+var up := 1.0                                 # -1: up and down the other way round
 var pad_id := 0
 
 var _act := false
@@ -108,7 +110,7 @@ func _input(event: InputEvent) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not enabled: return
 	if event is InputEventMouseMotion:
-		_look += Vector2(-event.screen_relative.x, event.screen_relative.y) * mouse_sense * (CALM if fresh else 1.0)      # screen pixels: the same turn at any window size
+		_look += Vector2(-event.screen_relative.x, event.screen_relative.y * up) * mouse_sense * (CALM if fresh else 1.0) * look      # screen pixels: the same turn at any window size
 		return
 	if event.is_action_pressed("wild_pause"):
 		get_viewport().set_input_as_handled()      # the settings page hears it next and would shut again at once
@@ -170,7 +172,7 @@ func take_look(dt: float) -> Vector2:
 	if not enabled: return Vector2.ZERO
 	var s := Input.get_vector("wild_look_left", "wild_look_right", "wild_look_down", "wild_look_up", DEADZONE)
 	s *= s.length()                                # fine near the middle, fast at the edge
-	return out + Vector2(-s.x * STICK_YAW, -s.y * STICK_PITCH) * dt
+	return out + Vector2(-s.x * STICK_YAW, -s.y * STICK_PITCH * up) * dt * look
 
 
 ## Change of zoom since the last call: above zero pulls the camera out.

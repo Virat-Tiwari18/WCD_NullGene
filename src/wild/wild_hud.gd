@@ -27,6 +27,7 @@ const ACROSS := {"keys": [["", "[Click]", "", "[E]", "", "", "", "[Space]", "", 
 	"pad": [["", "[X]", "", "[B]", "", "", "", "[A]", "", ""], ["[LB]", "", "", "[X]", "", "[Y]", "", "[A]", "[RB]", "[Y]"]]}
 
 var less_motion := false
+var flash := true                             # the red at the edges when bitten
 var icons := ShaperIcons.new()                # the little pictures of the parts, for thoughts
 var heir: WildSim.Beast                       # a grown young one that you could become
 var sim: WildSim
@@ -428,8 +429,11 @@ func _paint_hurt(size: Vector2) -> void:
 	var low := 0.0
 	if l and l.alive() and sim.over == "" and l.hp < 0.35 * l.full:
 		low = 0.22 if less_motion else 0.22 + 0.10 * sin(_clock * 2.6)
-	var flash := _red * (0.45 if less_motion else 0.78)
-	if flash <= 0.01 and low <= 0.0: return
+	var red_now := _red * (0.45 if less_motion else 0.78)
+	if not flash:                        # switched off: only the low health edge, and it stands still
+		red_now = 0.0
+		if low > 0.0: low = 0.22
+	if red_now <= 0.01 and low <= 0.0: return
 	var deep := minf(size.x, size.y) * 0.24
 	var outer: Array[Vector2] = []
 	var inner: Array[Vector2] = []
@@ -443,7 +447,7 @@ func _paint_hurt(size: Vector2) -> void:
 			inner.append((in_corner[side] as Vector2).lerp(in_corner[(side + 1) % 4], i / 6.0))
 			var way := ((p - size * 0.5) / (size * 0.5)).normalized()
 			var towards := 0.6 if _red_from == Vector2.ZERO else 0.3 + 0.7 * smoothstep(-0.2, 0.9, way.dot(_red_from.normalized()))
-			strong.append(minf(maxf(flash * towards, low), 0.85))
+			strong.append(minf(maxf(red_now * towards, low), 0.85))
 	var red := Color(0.86, 0.16, 0.10)
 	for i in outer.size():
 		var j := (i + 1) % outer.size()
