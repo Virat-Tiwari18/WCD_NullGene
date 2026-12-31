@@ -1,18 +1,18 @@
 class_name WildHud
 extends CanvasLayer
 ## Everything written or drawn over the island: hearts, the pack, breath, one spoken line, one hint, specials, where danger comes from.
-## No boxes. setup() once; each frame take() the events of the ticks, then step(). It changes one thing in the rules: the chosen special.
+## Every word stands on its own piece of paper (see Ink). setup() once; each frame take() the events of the ticks, then step(). It changes one thing in the rules: the chosen special.
 
-const INK := Color("#2b2622")
-const PAPER := Color("#E7E3DB")
+const INK := Ink.INK
+const PAPER := Ink.PAPER
 const CORAL := Color("#e9756b")
 const GREY := Color("#6f6873")
 const AIR := Color("#7f95a8")
-const DOT := 4.5                              # radius of a grown animal's dot at 1080p
-const LINE_SIZE := 19
-const HINT_SIZE := 17
-const NAME_SIZE := 17
-const COUNT_SIZE := 20
+const DOT := 6.0                              # radius of a grown animal's dot at 1080p
+const LINE_SIZE := 24
+const HINT_SIZE := 23
+const NAME_SIZE := 22
+const COUNT_SIZE := 28
 const TEACH := ["walk", "eat", "call", "nest", "breed", "cross"]
 const UNTIL := {"walk": 120.0, "eat": 120.0, "call": 120.0, "nest": 260.0, "breed": 320.0, "cross": 600.0}   # island seconds; after that it is not said
 const BIG := 3                                # priorities of a spoken line
@@ -56,6 +56,12 @@ var _dangers: Array[Dictionary] = []          # {kind, id, a}
 var _breath_a := 0.0
 var _specials: Array[String] = []
 var _egg_a := 0.0                            # the dashed egg that says where the far nest is
+var lesson := false                          # the practice island speaks for itself: only deaths and prices are said here
+var allows := Callable()                     # func(offer) -> bool: what the hand may do now, for the prompts
+var target := Vector3.INF                    # a place to go to: a mark over it, or at the edge of the screen
+var show_egg := true
+var _target_a := 0.0
+var _target_at := Vector3.INF
 var _seasoned := false                       # the time of the year has been mentioned
 
 
@@ -138,6 +144,7 @@ func answered(family: int, hunts: bool) -> void:
 
 func _say_key(key: String, priority := NORMAL, vars := {}, gap := 0.0) -> void:
 	if gap > 0.0 and _clock - float(_last_said.get(key, -1e9)) < gap: return
+	if lesson and not (key.begins_with("died:") or key.begins_with("leader:") or key.begins_with("blocked:") or key in ["short_hearts", "at_nest"]): return
 	_last_said[key] = _clock
 	say(words.line(key, vars), 3.5 if priority < BIG else 4.5, priority)
 
@@ -362,6 +369,7 @@ func _step_hint(dt: float) -> void:
 	if l:
 		var offer := sim.offers()
 		if offer == "grab" and not l.kin.can_tool(): offer = ""
+		if allows.is_valid() and not allows.call(offer): offer = ""
 		if offer != "":
 			var price := 0.0
 			if offer == "nest": price = sim.price_nest()
@@ -381,12 +389,12 @@ func _step_hint(dt: float) -> void:
 	if _forced != "" and (_hint == "" or _hint_dim):
 		_hint = _forced
 		_hint_dim = false
-	elif not quiet and (_hint == "" or _hint_dim):
-		var lesson := _lesson()
-		if lesson != "":
-			_lesson_t[lesson] = float(_lesson_t.get(lesson, 0.0)) + dt
-			if float(_lesson_t[lesson]) >= 8.0 and not _lesson_back.has(lesson): _lesson_back[lesson] = sim.time + 60.0
-			_hint = WildWords.HINTS[lesson][device]
+	elif not quiet and not lesson and (_hint == "" or _hint_dim):
+		var what := _lesson()
+		if what != "":
+			_lesson_t[what] = float(_lesson_t.get(what, 0.0)) + dt
+			if float(_lesson_t[what]) >= 8.0 and not _lesson_back.has(what): _lesson_back[what] = sim.time + 60.0
+			_hint = WildWords.HINTS[what][device]
 			_hint_dim = false
 	if quiet: _hint = ""
 	if _hint != "": _hint_shown = _hint
@@ -413,6 +421,7 @@ func _paint() -> void:
 	var size := _page.size
 	var k := minf(size.x / 1920.0, size.y / 1080.0)
 	_paint_egg(size, k)
+	_paint_target(size, k)
 	_paint_dangers(size, k)
 	_paint_rising(k)
 	_paint_breath(k)
@@ -420,33 +429,25 @@ func _paint() -> void:
 	_paint_pack(k)
 	_paint_specials(size, k)
 	if _hint_a > 0.01:
-		_text(_font_line, _hint_shown, Vector2(size.x * 0.5, size.y - 42.0 * k), HINT_SIZE * k, Color(INK, _hint_a * (0.55 if _hint_dim else 0.92)), 0.5)
+		Ink.keyed(_page, _font_line, Ink.caps(_hint_shown), Vector2(size.x * 0.5, size.y - 40.0 * k), roundi(HINT_SIZE * k), Ink.SOFT if _hint_dim else INK, _hint_a)
 	if not _now.is_empty():
 		var a := clampf(minf(float(_now.t) / 0.25, (float(_now.len) - float(_now.t)) / 0.4), 0.0, 1.0)
 		var lift := 0.0 if less_motion else (1.0 - minf(float(_now.t) / 0.25, 1.0)) * 5.0 * k
 		var big: bool = _now.has("big")
-		_text(_font_line, str(_now.text), Vector2(size.x * 0.5, size.y - (118.0 if big else 76.0) * k + lift), (28 if big else LINE_SIZE) * k, Color(INK, a), 0.5)
+		Ink.write(_page, _font_line, str(_now.text), Vector2(size.x * 0.5, size.y - (118.0 if big else 94.0) * k + lift), roundi((32 if big else LINE_SIZE) * k), INK, a, 0.5)
 
 
 ## Where the far nest is: a small dashed egg over it, or at the edge of the screen when it is out of the picture. The only dashed thing besides the drawing on the egg itself.
 func _paint_egg(size: Vector2, k: float) -> void:
 	if camera == null or sim.leader == null: return
 	var far := sim.leader.pos.distance_to(sim.isl.goal)
-	var want := 0.0 if quiet or sim.over != "" or not sim.leader.alive() else smoothstep(5.0, 8.0, far)
+	var want := 0.0 if quiet or not show_egg or sim.over != "" or not sim.leader.alive() else smoothstep(5.0, 8.0, far)
 	_egg_a = move_toward(_egg_a, want, 0.03)
 	if _egg_a <= 0.01: return
-	var top := Vector3(sim.isl.goal.x, view.ground_at(sim.isl.goal) + 2.3, sim.isl.goal.y)
-	var edge := 46.0 * k
-	var room := Rect2(Vector2(edge, 34.0 * k), size - Vector2(edge * 2.0, 34.0 * k + 170.0 * k))
-	var at := camera.unproject_position(top)
-	if camera.is_position_behind(top) or not room.has_point(at):
-		var basis := camera.global_transform.basis
-		var to := sim.isl.goal - sim.leader.pos
-		var angle := atan2(to.dot(Vector2(basis.x.x, basis.x.z).normalized()), to.dot(Vector2(-basis.z.x, -basis.z.z).normalized()))
-		at = room.get_center() + Vector2(sin(angle) * room.size.x, -cos(angle) * room.size.y) * 0.75
-		at = at.clamp(room.position, room.end)
-	var r := 13.0 * k
-	for ring: Array in [[4.2 * k, Color(PAPER, 0.85 * _egg_a)], [1.9 * k, Color(INK, 0.8 * _egg_a)]]:
+	var at: Vector2 = _spot(Vector3(sim.isl.goal.x, view.ground_at(sim.isl.goal) + 2.3, sim.isl.goal.y), size, k)[0]
+	var r := 14.0 * k
+	_page.draw_circle(at, r + 9.0 * k, Color(PAPER, Ink.PLATE * _egg_a), true, -1.0, true)
+	for ring: Array in [[2.4 * k, Color(INK, _egg_a)]]:
 		for i in 9:
 			var pts := PackedVector2Array()
 			for j in 5:
@@ -455,15 +456,36 @@ func _paint_egg(size: Vector2, k: float) -> void:
 			_page.draw_polyline(pts, ring[1], ring[0], true)
 
 
-## Letters with a soft edge of paper behind them. `align` 0 starts at `at`, 0.5 centres on it, 1 ends there.
-func _text(font: Font, s: String, at: Vector2, size: float, col: Color, align := 0.0) -> void:
-	var px := maxi(roundi(size), 1)
-	var p := at - Vector2(font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x * align, 0.0)
-	var halo := minf(col.a * 2.0, 1.0)            # faint words keep their paper, or the land swallows them
-	var thick := 0.6 if font == _font_name else 1.0              # the round face fills in with a wide edge
-	_page.draw_string_outline(font, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, px, maxi(roundi(px * 0.75 * thick), 4), Color(PAPER, halo * 0.30))
-	_page.draw_string_outline(font, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, px, maxi(roundi(px * 0.42 * thick), 3), Color(PAPER, halo * 0.85))
-	_page.draw_string(font, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, px, col)
+## Where a place in the world is on the screen: [the point, whether it is out of the picture, the way to it (0 is up)]. Out of the picture it is at the edge.
+func _spot(top: Vector3, size: Vector2, k: float) -> Array:
+	var edge := 46.0 * k
+	var roof := (232.0 if lesson else 40.0) * k                  # under the task of the practice island
+	var room := Rect2(Vector2(edge, roof), size - Vector2(edge * 2.0, roof + 170.0 * k))
+	var at := camera.unproject_position(top)
+	if not camera.is_position_behind(top) and room.has_point(at): return [at, false, PI]
+	var basis := camera.global_transform.basis
+	var to := Vector2(top.x, top.z) - sim.leader.pos
+	var angle := atan2(to.dot(Vector2(basis.x.x, basis.x.z).normalized()), to.dot(Vector2(-basis.z.x, -basis.z.z).normalized()))
+	at = room.get_center() + Vector2(sin(angle) * room.size.x, -cos(angle) * room.size.y) * 0.75
+	return [at.clamp(room.position, room.end), true, angle]
+
+
+## The place the practice island sends you to: a dark drop with an arrow, over it or at the edge of the screen on its side.
+func _paint_target(size: Vector2, k: float) -> void:
+	if camera == null or sim.leader == null: return
+	var on := target.is_finite() and not quiet and sim.over == ""
+	if on: _target_at = target
+	_target_a = move_toward(_target_a, 1.0 if on else 0.0, 0.06)
+	if _target_a <= 0.01 or not _target_at.is_finite(): return
+	var s := _spot(_target_at, size, k)
+	var way := Vector2(sin(s[2]), -cos(s[2]))
+	var at: Vector2 = s[0]
+	if not less_motion: at += way * (5.0 * sin(_clock * 4.5) - 5.0) * k
+	var r := 23.0 * k
+	_page.draw_circle(at, r + 4.0 * k, Color(PAPER, _target_a), true, -1.0, true)
+	_page.draw_circle(at, r, Color(INK, _target_a), true, -1.0, true)
+	var side := way.orthogonal()
+	_page.draw_polyline(PackedVector2Array([at - way * 5.0 * k + side * 10.0 * k, at + way * 7.0 * k, at - way * 5.0 * k - side * 10.0 * k]), Color(PAPER, _target_a), 5.0 * k, true)
 
 
 func _shape(at: Vector2, r: float, col: Color) -> void:
@@ -477,8 +499,12 @@ func _shape(at: Vector2, r: float, col: Color) -> void:
 ## A small clay heart that fills like a cup towards the next one, and how many whole ones there are.
 func _paint_heart(k: float) -> void:
 	var r := 19.0 * k * (1.0 + 0.18 * sin(_bump * PI))
-	var at := Vector2(46.0, 46.0) * k
-	_shape(at, r + 3.5 * k, Color(PAPER, 0.75))
+	var at := Vector2(54.0, 52.0) * k
+	# one piece of paper for the hearts and the pack
+	var many := 0
+	for b in sim.beasts: if b.role == WildSim.Role.PACK and b.alive() and b.do != WildSim.Do.OLD: many += 1
+	var count := _font_name.get_string_size(str(int(sim.hearts)), HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(COUNT_SIZE * k)).x
+	Ink.plate(_page, Rect2(Vector2(20.0, 20.0) * k, Vector2(maxf(66.0 * k + count + 16.0 * k, (30.0 + 21.0 * mini(many, 12)) * k), (90.0 + 21.0 * (maxi(many - 1, 0) / 12)) * k)), 1.0, PAPER, 26.0 * k)
 	_shape(at + Vector2(1.5, 2.5) * k, r, Color(INK, 0.16))
 	_shape(at, r, CORAL.lerp(PAPER, 0.66))
 	var part := fposmod(sim.hearts, 1.0)
@@ -491,7 +517,7 @@ func _paint_heart(k: float) -> void:
 		for piece in Geometry2D.intersect_polygons(pts, cup):
 			_page.draw_colored_polygon(piece, CORAL)
 	_page.draw_circle(at + Vector2(-0.45, -0.38) * r, r * 0.17, Color(1, 1, 1, 0.45), true, -1.0, true)
-	_text(_font_name, str(int(sim.hearts)), at + Vector2(r + 11.0 * k, 7.0 * k), COUNT_SIZE * k, INK)
+	Ink.write(_page, _font_name, str(int(sim.hearts)), at + Vector2(r + 11.0 * k, 10.0 * k), roundi(COUNT_SIZE * k), INK, 1.0, 0.0, false)
 
 
 ## One dot an animal, filled from below by its food. The young are small, with a ring that closes as they grow.
@@ -503,7 +529,7 @@ func _paint_pack(k: float) -> void:
 	var n := 0
 	for b in sim.beasts:
 		if b.role != WildSim.Role.PACK or not b.alive() or b.do == WildSim.Do.OLD: continue
-		var at := Vector2(34.0 + 17.0 * (n % 12), 86.0 + 19.0 * (n / 12)) * k
+		var at := Vector2(45.0 + 21.0 * (n % 12), 91.0 + 21.0 * (n / 12)) * k
 		n += 1
 		var young := not b.grown
 		var r := DOT * k * (0.66 if young else 1.0)
@@ -561,12 +587,10 @@ func _paint_specials(size: Vector2, k: float) -> void:
 	var chosen := sim.power % _specials.size()
 	var key: String = WildWords.KEYS[input.device if input else "keys"].special
 	for i in _specials.size():
-		var at := Vector2(size.x - 38.0 * k, size.y - 40.0 * k - 24.0 * k * (_specials.size() - 1 - i))
+		var at := Vector2(size.x - 44.0 * k, size.y - 40.0 * k - 46.0 * k * (_specials.size() - 1 - i))
 		var name: String = WildWords.POWERS[_specials[i]]
-		_text(_font_name, name, at, NAME_SIZE * k, INK if i == chosen else Color(INK, 0.35), 1.0)
-		if i == chosen:
-			var wide := _font_name.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, maxi(roundi(NAME_SIZE * k), 1)).x
-			_text(_font_name, key, at - Vector2(wide + 12.0 * k, 0), NAME_SIZE * k, INK, 1.0)
+		if i == chosen: Ink.keyed(_page, _font_line, "[%s] %s" % [key, name], at, roundi(NAME_SIZE * k), INK, 1.0, 1.0)
+		else: Ink.write(_page, _font_line, name, at, roundi(NAME_SIZE * k), Ink.SOFT, 1.0, 1.0)
 
 
 ## A soft curved stroke at the edge of the screen, towards where it comes from. Thicker when nearer.

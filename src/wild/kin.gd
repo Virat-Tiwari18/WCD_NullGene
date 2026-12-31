@@ -220,8 +220,8 @@ const WARMTH := 6
 const HOLES := 7
 const ASK := 8
 const WITS := {
-	DUCK: "They duck by themselves when the wind comes.", TOOLS: "They have noticed that stones can be thrown.", SHOUT: "They have learnt to shout.",
-	FLANK: "They hunt from two sides now.", WARMTH: "They see warmth in the dark.", HOLES: "They step round holes that others fell into.", ASK: "They have started asking what is missing.",
+	DUCK: "Your pack now crouches by itself in strong wind.", TOOLS: "Your species can throw stones now, if it has arms.", SHOUT: "Your species can roar now.",
+	FLANK: "Your pack now attacks from two sides.", WARMTH: "Your species can see body heat now.", HOLES: "Your pack now walks around holes.",
 }
 
 

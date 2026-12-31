@@ -11,8 +11,15 @@ const NEST_X := -6.6
 const PACE := 1.15
 const CARD := 9.5                        # seconds in the nest before the name of the game comes
 const SHOWN := 14                       # so many walk; a longer line is thinned out evenly
-const INK := Color("#2b2622")
-const THANKS := "A game by Virat Tiwari for the Digis brief, The Missing Piece.   Made with Godot and Blender.   After Spore, with respect.\nClay textures Qwen-Image 2.1.   Sounds Stable Audio 3 Small.   Music ACE-Step 1.5.   Code written with AI help."
+const INK := Ink.INK
+const BY := "A game by Virat Tiwari for the Winter Capstone Project"
+const WITH := "Digis and IITGN"
+const THANKS := [
+	"Made with Godot and Blender",
+	"AI models: Qwen-Image 2.1 for textures, Stable Audio 3 Small for sound, ACE-Step 1.5 for music",
+	"Code written with AI",
+	"Inspired by Spore",
+]
 
 var less_motion := false
 var _studio: Studio
@@ -28,15 +35,12 @@ var _flesh: Array = []
 var _kins: Array[Kin] = []
 var _cam_x := 0.0
 var _named := -1
-var _lost := 0
 var _word: Word
-var _cost: Label
-var _thanks: Label
+var _thanks: VBoxContainer
 
 
-func begin(kins: Array[Kin], plan: RunPlan, studio: Studio, lost := 0) -> void:
+func begin(kins: Array[Kin], plan: RunPlan, studio: Studio) -> void:
 	_studio = studio
-	_lost = lost
 	studio.close_up()
 	position.y = Studio.TABLE_Y
 	var n := mini(kins.size(), SHOWN)
@@ -53,11 +57,8 @@ func begin(kins: Array[Kin], plan: RunPlan, studio: Studio, lost := 0) -> void:
 	var ui := CanvasLayer.new()
 	add_child(ui)
 	_big = _label(ui, "BagelFatOne-Regular", 54, 0.76)
-	_small = _label(ui, "DMMono-Medium", 22, 0.835)
-	_cost = _label(ui, "DMMono-Medium", 24, 0.77)
-	_cost.text = "Five islands.  %d generations.  %s" % [kins.size(), "Nobody was lost, which is rare." if lost == 0 else "One of you is clay again." if lost == 1 else "%d of you are clay again." % lost]
-	_thanks = _label(ui, "DMMono-Medium", 16, 0.88)
-	_thanks.text = THANKS
+	_small = _label(ui, "DMMono-Medium", 26, 0.835)
+	_make_thanks(ui)
 	_word = Word.new()
 	_word.clay = FleshBody.vivid(plan.you.looks.base)
 	_word.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -68,18 +69,40 @@ func begin(kins: Array[Kin], plan: RunPlan, studio: Studio, lost := 0) -> void:
 	c.near = 0.05
 
 
+## Who made it, for what, and with what: one block under the nest.
+func _make_thanks(ui: Node) -> void:
+	_thanks = VBoxContainer.new()
+	_thanks.anchor_right = 1.0
+	_thanks.anchor_top = 0.765
+	_thanks.anchor_bottom = 0.765
+	_thanks.add_theme_constant_override("separation", 2)
+	_thanks.modulate.a = 0.0
+	ui.add_child(_thanks)
+	for row: Array in [[BY, 34, Ink.NAME], [WITH, 26, Ink.LINE]]:
+		var l := Ink.dress(Label.new(), row[1], row[2])
+		l.text = row[0]
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_thanks.add_child(l)
+	var gap := Control.new()
+	gap.custom_minimum_size.y = 14.0
+	_thanks.add_child(gap)
+	for t: String in THANKS:
+		var l := Ink.dress(Label.new(), 22)
+		l.text = t
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_thanks.add_child(l)
+
+
 static func _brought(k: Kin, was: Kin) -> String:
-	if was == null: return "Generation 1. Two eyes and no plan."
+	if was == null: return "Generation 1"
 	for g in Kin.COUNT:
-		if k.step(g) > was.step(g): return "Generation %d. %s." % [k.generation, Kin.step_name(g, k.step(g), k.hunter_branch(g))]
-	return "Generation %d. Changed nothing, and was happy." % k.generation
+		if k.step(g) > was.step(g): return "Generation %d: %s" % [k.generation, Kin.step_name(g, k.step(g), k.hunter_branch(g))]
+	return "Generation %d" % k.generation
 
 
 func _label(ui: Node, font: String, px: int, y: float) -> Label:
 	var l := Label.new()
-	l.add_theme_font_override("font", load("res://assets/fonts/%s.ttf" % font))
-	l.add_theme_font_size_override("font_size", px)
-	l.add_theme_color_override("font_color", INK)
+	Ink.dress(l, px, font)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.anchor_right = 1.0
 	l.anchor_top = y
@@ -157,14 +180,13 @@ func _sit(dt: float) -> void:
 	_big.modulate.a = move_toward(_big.modulate.a, 1.0 if _t > 3.6 else 0.0, dt * 2.0)
 	_small.modulate.a = move_toward(_small.modulate.a, 1.0 if _t > 5.4 else 0.0, dt * 2.0)
 	if _t > 3.2:
-		_big.text = "Nothing was missing from the nest."
-		_small.text = "It was waiting for %s." % _kins[_kins.size() - 1].name
+		_big.text = "You were the missing piece"
+		_small.text = "The last nest was waiting for the %s." % _kins[_kins.size() - 1].name
 	var over_it := smoothstep(0.0, 0.8, _t - CARD)
 	_big.modulate.a *= 1.0 - over_it
 	_small.modulate.a *= 1.0 - over_it
 	_word.come(_t - CARD - 0.6, less_motion)
-	_cost.modulate.a = smoothstep(2.4, 3.2, _t - CARD)
-	_thanks.modulate.a = smoothstep(3.4, 4.2, _t - CARD) * 0.8
+	_thanks.modulate.a = smoothstep(2.0, 2.9, _t - CARD)
 	if _t > CARD + 45.0: _end()
 
 
@@ -175,7 +197,7 @@ func _camera(dt: float) -> void:
 	var c := _studio.rig.camera
 	var back := smoothstep(-0.6, 1.4, _t - CARD)          # a step back and a look up, so the name has the sky and nobody's face
 	c.global_position = Vector3(_cam_x - 0.8, Studio.TABLE_Y + 2.3 + 0.2 * back, 9.6 + 2.6 * back)
-	c.look_at(Vector3(_cam_x, Studio.TABLE_Y + 0.35 + 0.75 * back, 0))
+	c.look_at(Vector3(_cam_x, Studio.TABLE_Y + 0.35 + 0.4 * back, 0))
 
 
 func _end() -> void:
@@ -214,5 +236,5 @@ class Word extends Control:
 		var y := size.y * 0.21
 		for k in TEXT.length():
 			var at := Vector2(x + font.get_string_size(TEXT.substr(0, k), HORIZONTAL_ALIGNMENT_LEFT, -1, px).x, y)
-			if k == MISSING: draw_string(font, at + Vector2((1.0 - _in) * size.x * 0.6, 0), TEXT[k], HORIZONTAL_ALIGNMENT_LEFT, -1, px, Color(clay, _a))
-			else: draw_string(font, at, TEXT[k], HORIZONTAL_ALIGNMENT_LEFT, -1, px, Color(INK, _a))
+			if k == MISSING: Ink.letter(self, font, at + Vector2((1.0 - _in) * size.x * 0.6, 0), TEXT[k], px, clay, _a)
+			else: Ink.write(self, font, TEXT[k], at, px, INK, _a, 0.0, false)

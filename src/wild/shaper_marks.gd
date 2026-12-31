@@ -1,10 +1,10 @@
 class_name ShaperMarks
 extends Control
-## Everything flat over the shaping table: the thirteen pictures and their dots, the rings, the words. No boxes: small
-## ink words with a soft paper halo, directly on the picture. It only draws and says where things lie.
+## Everything flat over the shaping table: the thirteen pictures and their dots, the rings, the words (see Ink).
+## It only draws and says where things lie.
 
-const INK := Color("#2b2622")
-const PAPER := Color("#e7e3db")
+const INK := Ink.INK
+const PAPER := Ink.PAPER
 const CORAL := Color("#c8553d")
 
 var shaper: Shaper
@@ -38,40 +38,29 @@ func slot_rect(f: int) -> Rect2:
 
 func eggs_rect() -> Rect2:
 	var s := unit()
-	var w := names.get_string_size("Lay the eggs", HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(26 * s)).x
-	return Rect2(span().x - 44.0 * s - w, span().y - 62.0 * s, w, 36.0 * s)
+	var w := names.get_string_size("Lay eggs", HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(30 * s)).x + 52.0 * s
+	return Rect2(span().x - 40.0 * s - w, span().y - 112.0 * s, w, 62.0 * s)
 
 
 func back_rect() -> Rect2:
 	var s := unit()
-	var w := names.get_string_size("Not now", HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(22 * s)).x
-	return Rect2(44.0 * s, span().y - 60.0 * s, w, 32.0 * s)
+	var w := names.get_string_size("Back", HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(26 * s)).x + 44.0 * s
+	return Rect2(40.0 * s, span().y - 106.0 * s, w, 54.0 * s)
 
 
 ## The two names over a picture whose third step is being chosen: [hunter's, grazer's].
 func branch_rects(f: int) -> Array[Rect2]:
 	var s := unit()
-	var fs := roundi(17 * s)
+	var fs := roundi(21 * s)
 	var a: String = Kin.STEPS[f][2]
 	var b: String = Kin.STEPS[f][3]
 	var wa := lines.get_string_size(a, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	var wb := lines.get_string_size(b, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-	var gap := 22.0 * s
+	var gap := 34.0 * s
 	var slot := slot_rect(f)
-	var x := clampf(slot.get_center().x - (wa + gap + wb) * 0.5, 8.0, span().x - wa - gap - wb - 8.0)
-	var y := slot.position.y - 30.0 * s
-	return [Rect2(x, y, wa, 24.0 * s), Rect2(x + wa + gap, y, wb, 24.0 * s)]
-
-
-## A word with its halo; at is the left end of its baseline.
-func _word(font: Font, at: Vector2, text: String, px: int, colour: Color) -> void:
-	draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, maxi(roundi(px * 0.32), 3), Color(PAPER, 0.85 * colour.a))
-	draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, colour)
-
-
-func _centred(font: Font, x: float, y: float, text: String, px: int, colour: Color) -> void:
-	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
-	_word(font, Vector2(x - w * 0.5, y), text, px, colour)
+	var x := clampf(slot.get_center().x - (wa + gap + wb) * 0.5, 20.0, span().x - wa - gap - wb - 20.0)
+	var y := slot.position.y - 40.0 * s
+	return [Rect2(x, y, wa, 28.0 * s), Rect2(x + wa + gap, y, wb, 28.0 * s)]
 
 
 func _dashed_loop(loop: PackedVector2Array, width: float, dash: float, colour: Color) -> void:
@@ -107,15 +96,17 @@ func _draw() -> void:
 	_draw_mark(s)
 	_draw_trades(s)
 	var centre := span().x * 0.5
-	if shaper.line != "": _centred(lines, centre, span().y - 26.0 * s, shaper.line, roundi(18 * s), INK)
-	if shaper.sub_line != "": _centred(lines, centre, span().y - 52.0 * s, shaper.sub_line, roundi(15 * s), Color(INK, 0.55))
+	if shaper.line != "": Ink.write(self, lines, shaper.line, Vector2(centre, span().y - 52.0 * s), roundi(24 * s), INK, 1.0, 0.5)
+	if shaper.sub_line != "": Ink.write(self, lines, shaper.sub_line, Vector2(centre, span().y - 17.0 * s), roundi(20 * s), Ink.SOFT, 1.0, 0.5, false)
 	var eggs := eggs_rect()
 	var hot := shaper.over_eggs or shaper.focus == Kin.COUNT
-	_word(names, eggs.position + Vector2(0, 27.0 * s), "Lay the eggs", roundi(26 * s), CORAL if hot else INK)
-	_word(lines, eggs.position + Vector2(0, 46.0 * s), shaper.key_hint(true), roundi(13 * s), Color(INK, 0.45))
+	Ink.plate(self, eggs, 1.0, Ink.WARM if hot else INK, 31.0 * s)
+	Ink.write(self, names, "Lay eggs", Vector2(eggs.get_center().x, eggs.position.y + 41.0 * s), roundi(30 * s), PAPER, 1.0, 0.5, false)
+	Ink.write(self, lines, shaper.key_hint(true), Vector2(eggs.get_center().x, eggs.end.y + 31.0 * s), roundi(20 * s), Ink.SOFT, 1.0, 0.5, false)
 	var back := back_rect()
-	_word(names, back.position + Vector2(0, 24.0 * s), "Not now", roundi(22 * s), CORAL if shaper.over_back else Color(INK, 0.75))
-	_word(lines, back.position + Vector2(0, 44.0 * s), shaper.key_hint(false), roundi(13 * s), Color(INK, 0.45))
+	Ink.plate(self, back, 1.0, PAPER, 27.0 * s)
+	Ink.write(self, names, "Back", Vector2(back.get_center().x, back.position.y + 36.0 * s), roundi(26 * s), Ink.WARM if shaper.over_back else INK, 1.0, 0.5, false)
+	Ink.write(self, lines, shaper.key_hint(false), Vector2(back.get_center().x, back.end.y + 33.0 * s), roundi(20 * s), Ink.SOFT, 1.0, 0.5, false)
 
 
 func _draw_slots(s: float) -> void:
@@ -166,8 +157,8 @@ func _draw_slots(s: float) -> void:
 		var hunter := shaper.kin.hunter_branch(c)
 		for k in 2:
 			var on := hunter == (k == 0)
-			_word(lines, r[k].position + Vector2(0, 17.0 * s), Kin.STEPS[c][2 + k], roundi(17 * s), INK if on else Color(INK, 0.38))
-			if on: draw_line(r[k].position + Vector2(0, 23.0 * s), r[k].position + Vector2(r[k].size.x, 23.0 * s), CORAL, 2.0 * s, true)
+			Ink.write(self, lines, Kin.STEPS[c][2 + k], r[k].position + Vector2(0, 21.0 * s), roundi(21 * s), INK if on else Ink.SOFT)
+			if on: draw_line(r[k].position + Vector2(0, 27.0 * s), r[k].position + Vector2(r[k].size.x, 27.0 * s), CORAL, 3.0 * s, true)
 
 
 func _draw_mark(s: float) -> void:
@@ -189,11 +180,12 @@ func _draw_trades(s: float) -> void:
 		var a := clampf(age * 5.0, 0.0, 1.0) * clampf((2.8 - age) * 2.0, 0.0, 1.0) * shaper.trade_fade
 		var rise := 0.0 if shaper.less_motion else minf(age, 2.8) * 9.0
 		if a <= 0.01: continue
-		var p := at + Vector2(22.0, i * 34.0 - rise) * s
+		var p := at + Vector2(22.0, i * 42.0 - rise) * s
 		var up: bool = w.up
 		var d := -1.0 if up else 1.0
+		Ink.plate(self, Rect2(p + Vector2(-14.0, -26.0) * s, Vector2(lines.get_string_size(w.text, HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(22 * s)).x + 44.0 * s, 37.0 * s)), a)
 		var tip := p + Vector2(0, -7.0 + d * 8.0) * s
 		draw_line(p + Vector2(0, -7.0 - d * 7.0) * s, tip, Color(INK, a), 2.4 * s, true)
 		draw_line(tip, tip + Vector2(-5.0, -d * 6.0) * s, Color(INK, a), 2.4 * s, true)
 		draw_line(tip, tip + Vector2(5.0, -d * 6.0) * s, Color(INK, a), 2.4 * s, true)
-		_word(lines, p + Vector2(14.0, 0) * s, w.text, roundi(18 * s), Color(INK, a))
+		Ink.write(self, lines, w.text, p + Vector2(14.0, 0) * s, roundi(22 * s), INK, a, 0.0, false)

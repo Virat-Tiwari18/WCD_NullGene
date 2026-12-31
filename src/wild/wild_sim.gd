@@ -104,6 +104,7 @@ var hearts := 0.0
 var events: Array = []
 var over := ""                       # "", "won", "gone"
 var gentle := false
+var hour := -1.0                     # the practice island: it is always this second of the day, and it never rains. Below 0 time passes
 
 var food_left := PackedInt32Array()
 var food_grow := PackedFloat32Array()
@@ -579,7 +580,7 @@ func tick(w: Wish) -> void:
 
 
 func _day() -> void:
-	var cyc := fposmod(time + 10.0, 190.0)
+	var cyc := fposmod((time if hour < 0.0 else hour) + 10.0, 190.0)
 	var was := dark
 	var dusk := DUSK[season()]
 	dark = smoothstep(dusk, dusk + 16.0, cyc) * (1.0 - smoothstep(172.0, 188.0, cyc))
@@ -600,12 +601,13 @@ func season() -> int:
 ## Where the sun stands: 0 it rises, 1 it sets, from 1 to 2 it is night.
 func sun() -> float:
 	var day := DUSK[season()] + 18.0                              # from the middle of dawn to the middle of dusk
-	var d := fposmod(time + 10.0 - 180.0, 190.0)
+	var d := fposmod((time if hour < 0.0 else hour) + 10.0 - 180.0, 190.0)
 	return d / day if d < day else 1.0 + (d - day) / (190.0 - day)
 
 
 ## Spells of rain. The clay gets wet fast and dries slowly.
 func _rain() -> void:
+	if hour >= 0.0: return
 	_rain_t -= DT
 	if _rain_t <= 0.0:
 		_raining = not _raining

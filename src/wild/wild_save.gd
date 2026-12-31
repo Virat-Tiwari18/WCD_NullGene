@@ -7,6 +7,7 @@ const LINE_MAX := 40
 
 var path := "user://wild.json"
 var run := {}                          # {seed, at, kins, hunter, grazer, hearts}; empty when no run is open
+var practised := false                 # has been on the practice island, or has said no to it
 var past: Array = []                   # species that got through or died out, newest last: Kin.to_dict() with "won"
 
 
@@ -42,7 +43,7 @@ func write() -> bool:
 	var tmp := path + ".tmp"
 	var f := FileAccess.open(tmp, FileAccess.WRITE)
 	if f == null: return false
-	f.store_string(JSON.stringify({"v": 1, "run": run, "past": past}))
+	f.store_string(JSON.stringify({"v": 1, "run": run, "past": past, "practised": practised}))
 	f.close()
 	if FileAccess.file_exists(path): DirAccess.remove_absolute(path)
 	return DirAccess.rename_absolute(tmp, path) == OK
@@ -59,6 +60,7 @@ func _read() -> void:
 	if p is Array:
 		for q: Variant in p:
 			if q is Dictionary and (q as Dictionary).get("seed", null) is String: past.append(q)
+	practised = d.get("practised", false) == true or not past.is_empty()
 	var r: Variant = d.get("run", {})
 	if r is Dictionary and _usable(r): run = r
 

@@ -1,7 +1,7 @@
 class_name Title
 extends Node3D
 ## The title: "Null Gene" with the first "e" of Gene missing, drawn as a dashed outline (the only dashed thing on screen).
-## Click the gap, press Enter or Space: the letter comes in as clay, the word jumps, the other letters fall away.
+## Press the dark button, the gap, Enter or Space: the letter comes in as clay, the word jumps, the other letters fall away.
 ##
 ## Use:  var t := Title.new(); parent.add_child(t); t.setup(studio.rig, looks, has_save); t.begin()
 ## Signals: started (the letter sat; the word is about to fall: pull the camera back now, the owner moves it),
@@ -14,7 +14,7 @@ signal settings_requested
 signal quit_requested
 signal start_over
 
-const TEXT := Color("#2B2B2E")
+const TEXT := Ink.INK
 const WORD := "Null Gene"
 const MISSING := 6               # index of the first "e" of Gene
 const SIZE := 200
@@ -31,12 +31,19 @@ var input_enabled := true
 var _layer: CanvasLayer
 var _word: _Word
 var _font: Font
-var _font_regular: Font
 var _ball: CreatureView
 var _time := 0.0
 var _went := false
 var _hover_gap := false
 var _buttons: Array[Label] = []
+var _small: Array[Label] = []         # the ones under the big button
+var _round: Array[Label] = []         # everything the arrows go through
+var _main: Label
+var _focus: Label
+var _moved := false
+var _yes := false
+var practice := ""                    # what the small button about the practice island says, set before setup(); "" for none
+var practice_chosen := false          # it was pressed
 var _confirm: Control
 var _lean := Vector2.ZERO
 
@@ -57,7 +64,6 @@ func _ready() -> void:
 func _build() -> void:
 	position.y = Studio.TABLE_Y
 	_font = load("res://assets/fonts/BagelFatOne-Regular.ttf")
-	_font_regular = load("res://assets/fonts/DMMono-Regular.ttf")
 	_layer = CanvasLayer.new()
 	_layer.layer = 4
 	add_child(_layer)
@@ -69,8 +75,23 @@ func _build() -> void:
 	_word.prepare(_font)
 	_buttons.append(_button("Settings", Control.PRESET_BOTTOM_LEFT, 48.0, func() -> void: settings_requested.emit()))
 	_buttons.append(_button("Quit", Control.PRESET_BOTTOM_RIGHT, -48.0, func() -> void: quit_requested.emit()))
-	if has_save:
-		_buttons.append(_button("Start over", Control.PRESET_CENTER_BOTTOM, 0.0, _ask))
+	_main = _make_main()
+	# the small ones under it, side by side
+	if practice != "": _small.append(_button(practice, Control.PRESET_CENTER_BOTTOM, 0.0, _to_practice))
+	if has_save: _small.append(_button("Start over", Control.PRESET_CENTER_BOTTOM, 0.0, _ask))
+	var wide := 0.0
+	for b in _small: wide += b.get_minimum_size().x + 26.0
+	var x := -(wide - 26.0) * 0.5
+	for b in _small:
+		var w := b.get_minimum_size().x
+		b.offset_left = x
+		b.offset_right = x + w
+		x += w + 26.0
+	_buttons.append_array(_small)
+	_round.append(_main)
+	_round.append_array(_small)
+	_round.append(_buttons[0])
+	_round.append(_buttons[1])
 	# the bare ball of the current species, pale, small, under the word
 	var e := {"seed": looks.seed_text, "key": "0 000000 0,0,0", "balls": TableView.BALL_FORM}
 	_ball = TableView.make_view(e)
@@ -78,85 +99,142 @@ func _build() -> void:
 	TableView.paint_bare(_ball)
 
 
-func _button(text: String, preset: int, x: float, on_click: Callable) -> Label:
-	var l := Label.new()
-	l.text = text
-	l.add_theme_font_override("font", _font_regular)
-	l.add_theme_font_size_override("font_size", 20)
-	l.add_theme_color_override("font_color", TEXT)
+## The one thing to press: a dark button under the clay.
+func _make_main() -> Label:
+	var l := Ink.dress(Label.new(), 46, Ink.NAME, "ink")
+	l.text = "Continue" if has_save else "Start"
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	l.mouse_filter = Control.MOUSE_FILTER_STOP
 	l.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	l.anchor_left = 0.5
+	l.anchor_right = 0.5
+	l.anchor_top = 1.0
+	l.anchor_bottom = 1.0
+	l.offset_left = -150.0
+	l.offset_right = 150.0
+	l.offset_top = -182.0
+	l.offset_bottom = -98.0
+	l.pivot_offset = Vector2(150.0, 42.0)
+	(l.get_theme_stylebox("normal") as StyleBoxFlat).set_corner_radius_all(42)
+	l.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT: start())
+	l.mouse_entered.connect(func() -> void: _to(l))
+	_layer.add_child(l)
+	return l
+
+
+func _button(text: String, preset: int, x: float, on_click: Callable) -> Label:
+	var l := Ink.dress(Label.new(), 24, Ink.LINE, "paper")
+	l.text = text
+	l.mouse_filter = Control.MOUSE_FILTER_STOP
+	l.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.set_anchors_preset(preset)
-	var w := 160.0
+	var w := l.get_minimum_size().x
 	match preset:
 		Control.PRESET_BOTTOM_LEFT:
 			l.offset_left = x
 			l.offset_right = x + w
-			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		Control.PRESET_BOTTOM_RIGHT:
 			l.offset_left = x - w
 			l.offset_right = x
-			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			l.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 		_:
 			l.offset_left = x - w * 0.5
 			l.offset_right = x + w * 0.5
-			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	l.offset_top = -64.0
-	l.offset_bottom = -30.0
+	l.offset_top = -74.0
+	l.offset_bottom = -32.0
+	l.set_meta("do", on_click)
 	l.gui_input.connect(func(ev: InputEvent) -> void:
 		if input_enabled and not _went and ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
 			on_click.call())
-	l.mouse_entered.connect(func() -> void: l.add_theme_color_override("font_color", Color(0.05, 0.05, 0.06)))
-	l.mouse_exited.connect(func() -> void: l.add_theme_color_override("font_color", TEXT))
+	l.mouse_entered.connect(func() -> void: _to(l))
 	_layer.add_child(l)
 	return l
+
+
+## The one Enter means now: under the mouse, or chosen with the arrows or the cross.
+func _to(l: Label) -> void:
+	_focus = l
+	for b in _round:
+		if b == _main: Ink.dress(b, 46, Ink.NAME, "ink", Ink.WARM if b == l and _moved else Ink.INK)
+		else: Ink.dress(b, 24, Ink.LINE, "ink" if b == l else "paper")
+	(_main.get_theme_stylebox("normal") as StyleBoxFlat).set_corner_radius_all(42)
+	_moved = true
+
+
+func _step(way: int) -> void:
+	if _confirm:
+		_yes = not _yes
+		_show_answer()
+		return
+	var on: Array[Label] = _round
+	_to(on[posmod(maxi(on.find(_focus), 0) + way, on.size())])
+
+
+func _press() -> void:
+	if _confirm: _answer(_yes)
+	elif _focus == null or _focus == _main: start()
+	else: (_focus.get_meta("do") as Callable).call()
+
+
+## The practice island instead of the journey, or the journey without it: the owner looks at `practise` when the title is over.
+func _to_practice() -> void:
+	if _went: return
+	practice_chosen = true
+	start()
 
 
 func _ask() -> void:
 	if _confirm:
 		return
+	_yes = false
 	_confirm = HBoxContainer.new()
 	_confirm.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_confirm.offset_left = -460.0
-	_confirm.offset_right = 460.0
-	_confirm.offset_top = -150.0
-	_confirm.offset_bottom = -100.0
+	_confirm.offset_left = -560.0
+	_confirm.offset_right = 560.0
+	_confirm.offset_top = -164.0
+	_confirm.offset_bottom = -112.0
 	(_confirm as HBoxContainer).alignment = BoxContainer.ALIGNMENT_CENTER
-	(_confirm as HBoxContainer).add_theme_constant_override("separation", 40)
-	var q := Label.new()
-	q.text = "Erase your progress?"
-	q.add_theme_font_override("font", _font_regular)
-	q.add_theme_font_size_override("font_size", 26)
-	q.add_theme_color_override("font_color", TEXT)
+	(_confirm as HBoxContainer).add_theme_constant_override("separation", 30)
+	var q := Ink.dress(Label.new(), 28)
+	q.text = "Start over and lose your current run?"
 	_confirm.add_child(q)
-	for pair in [["Keep playing", false], ["Start over", true]]:
-		var b := Label.new()
+	for pair in [["Cancel", false], ["Start over", true]]:
+		var b := Ink.dress(Label.new(), 28, Ink.LINE, "paper")
 		b.text = pair[0]
-		b.add_theme_font_override("font", _font_regular)
-		b.add_theme_font_size_override("font_size", 26)
-		b.add_theme_color_override("font_color", TEXT)
 		b.mouse_filter = Control.MOUSE_FILTER_STOP
 		b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		var yes: bool = pair[1]
 		b.gui_input.connect(func(ev: InputEvent) -> void:
 			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
 				_answer(yes))
-		b.mouse_entered.connect(func() -> void: b.add_theme_color_override("font_color", Color(0.05, 0.05, 0.06)))
-		b.mouse_exited.connect(func() -> void: b.add_theme_color_override("font_color", TEXT))
+		b.mouse_entered.connect(func() -> void:
+			_yes = yes
+			_show_answer())
 		_confirm.add_child(b)
 	_layer.add_child(_confirm)
-	for b in _buttons:
-		b.modulate.a = 0.0 if b.text == "Start over" else 1.0
+	_show_answer()
+	_main.visible = false
+	for b in _small: b.modulate.a = 0.0
+
+
+func _show_answer() -> void:
+	Ink.dress(_confirm.get_child(1), 28, Ink.LINE, "paper" if _yes else "ink")
+	Ink.dress(_confirm.get_child(2), 28, Ink.LINE, "ink" if _yes else "paper")
 
 
 func _answer(yes: bool) -> void:
 	if _confirm:
 		_confirm.queue_free()
 		_confirm = null
-	for b in _buttons:
-		b.modulate.a = 1.0
+	_main.visible = true
+	for b in _small: b.modulate.a = 1.0
 	if yes:
+		_main.text = "Start"
 		start_over.emit()
+	_to(_main)
 
 
 ## True while "Erase your progress?" is asked.
@@ -196,7 +274,7 @@ func start() -> void:
 		_word.fall(less_motion))
 	tw.tween_interval(0.5 if less_motion else 1.5)
 	tw.tween_callback(func() -> void: finished.emit())
-	for b in _buttons:
+	for b in _buttons + [_main]:
 		create_tween().tween_property(b, "modulate:a", 0.0, 0.3)
 	if _confirm:
 		_confirm.queue_free()
@@ -215,14 +293,19 @@ func _unhandled_input(event: InputEvent) -> void:
 			start()
 	elif event is InputEventJoypadButton:
 		var b := event as InputEventJoypadButton
-		if b.pressed and _confirm != null: _answer(b.button_index == JOY_BUTTON_A)
-		elif b.pressed and b.button_index in [JOY_BUTTON_A, JOY_BUTTON_START]: start()
-		elif b.pressed and b.button_index == JOY_BUTTON_B: _to_settings()
+		if not b.pressed: return
+		if b.button_index in [JOY_BUTTON_DPAD_DOWN, JOY_BUTTON_DPAD_RIGHT]: _step(1)
+		elif b.button_index in [JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_LEFT]: _step(-1)
+		elif b.button_index == JOY_BUTTON_A: _press()
+		elif _confirm != null: _answer(false)
+		elif b.button_index == JOY_BUTTON_START: start()
+		elif b.button_index == JOY_BUTTON_B: _to_settings()
 	elif event is InputEventKey:
 		var k := event as InputEventKey
 		if k.pressed and not k.echo and k.keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]:
-			if _confirm == null:
-				start()
+			_press()
+		elif k.pressed and k.keycode in [KEY_DOWN, KEY_RIGHT, KEY_TAB]: _step(1)
+		elif k.pressed and k.keycode in [KEY_UP, KEY_LEFT]: _step(-1)
 		elif k.pressed and not k.echo and k.keycode == KEY_ESCAPE:
 			if _confirm: _answer(false)
 			else: _to_settings()
@@ -245,6 +328,8 @@ func _process(delta: float) -> void:
 	_ball.rotation = Vector3(_lean.y * 0.05, 0.0, -_lean.x * 0.07)
 	_ball.pose({"dt": delta, "time": _time, "state": RunRecord.State.WAIT})
 	_word.queue_redraw()
+	# it breathes, so that the eye goes there
+	if not _went: _main.scale = Vector2.ONE * (1.0 if less_motion else (1.05 if _focus == _main and _moved else 1.0) + 0.018 * sin(_time * 2.6))
 
 
 # ----------------------------------------------------------------------------------------------- the word
@@ -415,7 +500,7 @@ class _Word extends Control:
 				continue
 			var c := TEXT
 			c.a = a
-			draw_string(font, Vector2(xs[k], baseline + jump + float(drop.call(k))), WORD[k], HORIZONTAL_ALIGNMENT_LEFT, -1, SIZE, c)
+			Ink.write(self, font, WORD[k], Vector2(xs[k], baseline + jump + float(drop.call(k))), SIZE, Color(c, 1.0), a, 0.0, false)
 		# the missing letter
 		if coming < 0.0:
 			_draw_dashed(Vector2(xs[MISSING], baseline))
@@ -424,9 +509,8 @@ class _Word extends Control:
 			var a: float = fall_alpha.call(k)
 			var x := xs[k] + (1.0 - coming) * 900.0
 			var clay := title.looks.base
-			clay.a = a
 			var p := Vector2(x, baseline + jump + float(drop.call(k)))
-			draw_string(font, p, "e", HORIZONTAL_ALIGNMENT_LEFT, -1, SIZE, clay)
+			Ink.letter(self, font, p, "e", SIZE, clay, a)
 
 	func _draw_dashed(at: Vector2) -> void:
 		var ink := Color(0.17, 0.17, 0.18)

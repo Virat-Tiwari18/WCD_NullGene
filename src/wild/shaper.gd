@@ -18,7 +18,7 @@ const PULL := 0.57                 # an end pulled further than this grows a new
 const UNDO_STEPS := 30
 const COPIES_NOT: Array[int] = [Kin.MOUTH, Kin.NOSE, Kin.SHELL]      # the body draws only one of these, down the middle
 const REACH: Array[float] = [0.14, 0.15, 0.16, 0.13, 0.13, 0.14, 0.12, 0.16, 0.10, 0.09, 0.12, 0.12, 0.10]
-const NO_CLAY := "No clay left. Something has to go."
+const NO_CLAY := "Not enough clay. Take something off first."
 const LAP_AFTER := 0.25            # seconds between the choice and the lap, at the earliest
 const LAP_ACT_AT := 0.55           # how far round the act comes, when it can be done running
 const LAP_LONGEST := 3.6           # seconds of running: a slow animal is hurried to fit
@@ -50,6 +50,7 @@ var clay := 0
 var missing := -1                   # the family the island asks for
 var meat := 0.0
 var studio: Studio
+const NEVER := "Your species can never grow this part."
 var chosen := -1                    # the family that takes this generation's genetic step
 var less_motion := false
 var device := "keys"
@@ -230,10 +231,10 @@ func used_clay() -> int:
 func choose(f: int) -> bool:
 	if not _open: return false
 	if f == kin.null_gene:
-		say("Never.")
+		say(NEVER)
 		return false
 	if chosen != f and _base[f] >= 3:
-		say("There is no further step.")
+		say("This part is fully grown.")
 		return false
 	_push()
 	var was := used_clay()
@@ -242,7 +243,7 @@ func choose(f: int) -> bool:
 	if chosen == f:
 		if kin.design.of_family(f).is_empty():
 			_restore(_undo.pop_back())
-			say("No room left on it.")
+			say("There's no room for more parts.")
 			return false
 		if used_clay() > clay and used_clay() > was:
 			_restore(_undo.pop_back())
@@ -264,7 +265,7 @@ func _wobble(v: float) -> void:
 func shed(f: int) -> void:
 	if not _open: return
 	if f == kin.null_gene:
-		say("Never.")
+		say(NEVER)
 		return
 	if chosen != f and _base[f] == 0: return
 	_push()
@@ -524,10 +525,10 @@ func copy_part(i: int) -> int:
 	if p.is_empty(): return -1
 	var f := int(p.f)
 	if f in COPIES_NOT:
-		say("There is only room for one of those.")
+		say("You can only have one of these.")
 		return -1
 	if kin.design.parts.size() >= Design.MAX_PARTS:
-		say("No room left on it.")
+		say("There's no room for more parts.")
 		return -1
 	if used_clay() + 1 > clay:
 		_shake(f)
@@ -1248,21 +1249,21 @@ func _lines() -> void:
 	line = ""
 	sub_line = ""
 	if slot >= 0:
-		if slot == kin.null_gene: line = "Never."
+		if slot == kin.null_gene: line = NEVER
 		else:
 			var s := kin.step(slot)
 			var hunter := kin.hunter_branch(slot) if s == 3 else meat >= 0.5
 			line = "%s. %s" % [Kin.step_name(slot, maxi(s, 1), hunter), Kin.does(slot, maxi(s, 1), hunter)]
-			sub_line = "A grows it   X sheds" if pad else "click grows it   right click sheds"
+			sub_line = "A to grow it.   X to take it off." if pad else "Click to grow it.   Right-click to take it off."
 	elif _over_part() >= 0:
 		var p := kin.design.parts[_over_part()]
 		var f := int(p.f)
 		var s := maxi(kin.step(f), 1)
 		line = "%s. %s" % [Kin.step_name(f, s, kin.hunter_branch(f)), Kin.does(f, s, kin.hunter_branch(f))]
-		sub_line = "stick slides   triggers thicker   d-pad longer   X takes it off" if pad else "drag   alt copies   wheel longer   shift thicker   ctrl bends   M one or two   V shape   X off"
+		sub_line = "Stick: move.   Triggers: thickness.   D-pad: length.   X: remove." if pad else "Drag: move.   Scroll: length.   Shift+scroll: thickness.   Ctrl+scroll: bend.   M: mirror.   V: shape.   X: remove."
 	elif _over.get("kind", "") == "ball":
-		line = "Its shape."
-		sub_line = "stick moves   triggers thicker" if pad else "drag moves   wheel thicker   shift wider   alt pulls a new end"
+		line = "Body"
+		sub_line = "Stick: move.   Triggers: thickness." if pad else "Drag: move.   Scroll: thickness.   Shift+scroll: width.   Alt+drag: pull out a new lump."
 	if _said_t > 0.0: line = _said
 
 

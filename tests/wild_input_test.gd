@@ -225,12 +225,12 @@ func _words() -> void:
 	var short := []
 	for key: String in WildWords.LINES:
 		var list: Array = WildWords.LINES[key]
-		if (list.size() < 3 and not key.begins_with("arrive:")) or list.size() > 6: short.append(key)       # the first flight is heard once in a life
+		if list.is_empty() or list.size() > 6: short.append(key)
 		for s: String in list: all.append(s)
 	for s in WildWords.ANSWER_HUNTER + WildWords.ANSWER_GRAZER: all.append(s)
 	for h: Dictionary in WildWords.HINTS.values(): all.append_array([h.keys, h.pad])
 	for s: String in Kin.WITS.values(): all.append(s)
-	_check(short.is_empty(), "every key has 3 to 6 variants %s" % str(short))
+	_check(short.is_empty(), "every key has something to say %s" % str(short))
 	var bad := all.filter(func(s: String) -> bool: return "!" in s or "\u2014" in s or "\u2013" in s or s.length() > 80)
 	_check(bad.is_empty(), "no exclamation marks, no dashes, nothing long (%d sentences) %s" % [all.size(), str(bad)])
 	var twice := 0

@@ -17,36 +17,36 @@ signal closed
 signal title_requested
 signal table_requested
 
-const PAPER := Color("#E7E3DB")
-const TEXT := Color("#2B2B2E")
+const PAPER := Ink.PAPER
+const TEXT := Ink.INK
 const HELP := [
-	["Out there", ""],
-	["WASD, mouse", "Walk, look"],
-	["Shift", "Run, while there is breath"],
+	["On the island", ""],
+	["WASD, mouse", "Walk and look around"],
+	["Shift", "Run"],
 	["Space", "Jump. With wings, hold it to glide"],
-	["Click", "Eat, bite"],
-	["E", "Nest, eggs, stones, things in the ground"],
-	["F, or right-click", "Special part"],
-	["R, or middle click", "The next special part"],
-	["Q", "Call the others"],
-	["C, or Ctrl", "Crouch"],
-	["Tab", "Lead as the young one that has grown up"],
-	["Scroll", "Closer, further"],
-	["The table", ""],
-	["Click a picture", "One genetic step. Right-click takes it off"],
-	["Drag the body", "Mould it. With Alt, pull out a new ball"],
-	["Drag a part", "Move it. With Alt, make another"],
-	["Scroll over it", "Bigger, longer. Shift: wider. Ctrl: bend"],
-	["M,  V,  X", "One or two of it, another form, take it off"],
+	["Click", "Eat, bite or pounce"],
+	["E", "Build a nest, lay eggs, dig, pick things up"],
+	["F or right-click", "Use your special part"],
+	["R or middle-click", "Switch to the next special part"],
+	["Q", "Call your pack"],
+	["C or Ctrl", "Crouch"],
+	["Tab", "Switch to the young one that has grown up"],
+	["Scroll", "Zoom"],
+	["At the studio table", ""],
+	["Click a picture", "Grow that part. Right-click takes it off"],
+	["Drag the body", "Reshape it. Hold Alt to pull out a new lump"],
+	["Drag a part", "Move it. Hold Alt to copy it"],
+	["Scroll on a part", "Length. With Shift thickness, with Ctrl bend"],
+	["M, V, X", "Mirror, change shape, remove"],
 	["Z", "Undo"],
-	["Enter", "Lay the eggs"],
+	["Enter", "Lay eggs"],
 	["Anywhere", ""],
-	["Esc", "Pause, settings"],
-	["F11", "Full screen"],
+	["Esc", "Pause and settings"],
+	["F11", "Fullscreen"],
 ]
 const PICTURES: Array[int] = [-1, 2, 1, 0]          # by itself, full, plain, light: the order Left and Right go through
-const PICTURE_SAYS := {-1: "by itself", 2: "full", 1: "plain", 0: "light"}
-const DIM := Color(0.17, 0.17, 0.18, 0.8)
+const PICTURE_SAYS := {-1: "auto", 2: "high", 1: "medium", 0: "low"}
+const DIM := Ink.SOFT
 const ROWS := ["back", "less_motion", "sound", "music", "fullscreen", "picture", "gentle", "controls", "table", "title"]
 
 var path := "user://settings.cfg"
@@ -95,9 +95,7 @@ func _ready() -> void:
 	centre.add_child(_col)
 	for k in ROWS.size():
 		var l := Label.new()
-		l.add_theme_font_override("font", _font)
-		l.add_theme_font_size_override("font_size", 34)
-		l.add_theme_color_override("font_color", TEXT)
+		Ink.dress(l, 34)
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		l.mouse_filter = Control.MOUSE_FILTER_STOP
 		l.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -126,9 +124,7 @@ func _make_help() -> void:
 		for k in 2:
 			var l := Label.new()
 			l.text = r[k]
-			l.add_theme_font_override("font", _font_medium if head else _font)
-			l.add_theme_font_size_override("font_size", 22)
-			l.add_theme_color_override("font_color", TEXT)
+			Ink.dress(l, 28 if head else 23, Ink.NAME if head else Ink.LINE)
 			if head:
 				l.custom_minimum_size.y = 46.0
 				l.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
@@ -136,9 +132,7 @@ func _make_help() -> void:
 	box.add_child(grid)
 	var back := Label.new()
 	back.text = "> Back <"
-	back.add_theme_font_override("font", _font_medium)
-	back.add_theme_font_size_override("font_size", 34)
-	back.add_theme_color_override("font_color", TEXT)
+	Ink.dress(back, 34)
 	back.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(back)
 	var centre := CenterContainer.new()
@@ -246,15 +240,15 @@ func set_value(key: String, value: Variant) -> void:
 func text_of(row: String) -> String:
 	match row:
 		"back": return "Back"
-		"less_motion": return "Less motion: %s" % ("on" if less_motion else "off")
+		"less_motion": return "Reduce motion: %s" % ("on" if less_motion else "off")
 		"sound": return "-  Sound: %d  +" % sound
 		"music": return "-  Music: %d  +" % music
-		"fullscreen": return "Full screen: %s" % ("on" if fullscreen else "off")
-		"picture": return "Picture: %s" % PICTURE_SAYS[picture]
-		"gentle": return "Gentle islands: %s" % ("on" if gentle else "off")
+		"fullscreen": return "Fullscreen: %s" % ("on" if fullscreen else "off")
+		"picture": return "Graphics: %s" % PICTURE_SAYS[picture]
+		"gentle": return "Easy mode: %s" % ("on" if gentle else "off")
 		"controls": return "Controls"
 		"table": return "Back to the table"
-		"title": return "Back to title"
+		"title": return "Main menu"
 	return ""
 
 
@@ -304,8 +298,7 @@ func _refresh() -> void:
 		l.visible = ROWS[k] in vis
 		var on := k == _sel
 		l.text = ("> " if on else "  ") + text_of(ROWS[k]) + (" <" if on else "  ")
-		l.add_theme_font_override("font", _font_medium if on else _font)
-		l.add_theme_color_override("font_color", TEXT if on else DIM)
+		Ink.dress(l, 34, Ink.LINE, "", TEXT if on else DIM)
 
 
 func _change(row: String, dir: int) -> void:

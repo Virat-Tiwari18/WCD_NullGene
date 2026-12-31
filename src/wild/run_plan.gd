@@ -8,6 +8,9 @@ const CLAY: Array[int] = [6, 8, 9, 11, 12]       # how much a body carries on is
 const FIRST := "star281"
 const FIRST_ORDER: Array[int] = [Kin.MOUTH, Kin.FINS, Kin.SPIKES, Kin.TAIL, Kin.WINGS]
 
+## the practice island: a purple Rowump with short legs, and one cliff. Nothing of it is saved.
+const LESSON := "next0"
+
 var seed_text := ""
 var you: Kin
 var hunter: Kin
@@ -20,7 +23,7 @@ var islands: Array[Dictionary] = []
 static func make(text: String, past: Array = []) -> RunPlan:
 	var p := RunPlan.new()
 	p.seed_text = text
-	if text == FIRST: past = []
+	if text == FIRST or text == LESSON: past = []
 	var r := Island.stream(text, "run")
 	p.you = Kin.roll(text + ":you")
 	for g in Kin.GATES:
@@ -30,6 +33,7 @@ static func make(text: String, past: Array = []) -> RunPlan:
 	while p.order[0] in [Kin.SHELL, Kin.FEELERS, Kin.SPIKES, Kin.EYES] or absi(p.order.find(Kin.EYES) - p.order.find(Kin.FEELERS)) == 1: _shuffle(p.order, r)
 	p.order.resize(5)
 	if text == FIRST: p.order.assign(FIRST_ORDER)
+	if text == LESSON: p.order.assign([Kin.LEGS, Kin.MOUTH, Kin.TAIL, Kin.FINS, Kin.WINGS])
 	# it starts with the first step of two families, neither of them the one the first island asks for
 	var start: Array[int] = []
 	for g: int in [Kin.EYES, Kin.LEGS, Kin.MOUTH, Kin.TAIL]:
@@ -44,6 +48,7 @@ static func make(text: String, past: Array = []) -> RunPlan:
 			"seed": "%s:%d" % [text, i], "index": i, "barrier": b, "clay": CLAY[i], "slope": r.randf_range(0.3, 0.75),
 			"wind": 0.85 if (kinds != 1 or b == Kin.SPIKES) else 0.0, "water": r.randf_range(0.4, 0.7) if (kinds != 0 or b == Kin.FINS) else 0.0,
 			"bird": i >= 1, "hunters": [1, 1, 2, 2, 3][i], "grazers": [5, 6, 6, 7, 7][i]})
+	if text == LESSON: p.islands[0].merge({"wind": 0.0, "water": 0.0, "slope": 0.3, "clay": 9, "bird": false, "hunters": 0, "grazers": 3}, true)
 	for k: Kin in [p.you, p.hunter, p.grazer]: k.grow()
 	return p
 

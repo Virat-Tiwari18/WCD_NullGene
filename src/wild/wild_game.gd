@@ -48,6 +48,8 @@ var lost := 0                          # how many of the pack this run has cost
 var flights := true                    # tests: false goes straight to the pack
 var _word := ""                        # the word of the run that the title is about to start
 var _card: Chapter
+var lesson: Lesson                     # the practice island
+var _practise := false                 # the title was left through the practice island
 var _closing := false                  # the studio table is being put away
 static var _ahead := -1                # the worker that makes what is the same on every island, -1 none
 static var _made := false
@@ -104,7 +106,15 @@ func _ready() -> void:
 		return
 	if a.has("--seed"):
 		begin(a[a.find("--seed") + 1], int(a[a.find("--island") + 1]) - 1 if a.has("--island") else 0)
-	else: to_title()
+	else:
+		# whose game this is, first. The title is made behind it
+		var o := Opening.new()
+		add_child(o)
+		await _wait(0.7)
+		to_title()
+		title.input_enabled = false
+		await o.over
+		if title: title.input_enabled = true
 
 
 ## Proof that an exported file runs: pictures of the title, the way in and the island.
@@ -170,7 +180,10 @@ func _settings() -> void:
 
 ## The very first island of the first journey is always a kind one.
 func _gentle() -> bool:
-	return settings.gentle or (plan != null and plan.seed_text == RunPlan.FIRST and at == 0)
+	return settings.gentle or practising() or (plan != null and plan.seed_text == RunPlan.FIRST and at == 0)
+
+
+func practising() -> bool: return plan != null and plan.seed_text == RunPlan.LESSON
 
 
 # --------------------------------------------------------------------- title
@@ -188,6 +201,7 @@ func to_title() -> void:
 	title.less_motion = settings.less_motion
 	add_child(title)
 	_word = str(save.run.seed) if save.has_run() else RunPlan.next_word(save.past)
+	title.practice = "Skip tutorial" if not save.practised and not save.has_run() else "Tutorial"
 	title.setup(studio.rig, Looks.roll(_word + ":you"), save.has_run())        # the clay on the title is the animal you are about to be
 	Sfx.level("music_table", -15.0)
 	Sfx.level("amb_table", -24.0)
@@ -209,11 +223,34 @@ func to_title() -> void:
 ## The letters fall, the paper closes over them, and only then the heavy work begins.
 func _start() -> void:
 	var e := _epoch
+	# the first time the way leads over the practice island, unless the small button says no. Later that button leads there
+	var chosen := title != null and title.practice_chosen
+	_practise = chosen if save.practised or save.has_run() else not chosen
 	await _wait(0.2 if settings.less_motion else 0.8)
 	await _fade_to(1.0)
 	if e != _epoch: return
+	if _practise: begin(RunPlan.LESSON)
+	else: _journey()
+
+
+## The run in the save file, or a new one. Whoever gets here needs no practice.
+func _journey() -> void:
+	_practise = false
+	if not save.practised:
+		save.practised = true
+		save.write()
 	if save.has_run(): resume()
-	else: begin(_word)
+	else: begin(_word if _word != "" else RunPlan.next_word(save.past))
+
+
+## Out of the practice island, by its egg or by the key.
+func _leave_practice() -> void:
+	if not practising() or state == S.TRAVEL: return
+	var e := _epoch
+	state = S.WON
+	_play_input(false)
+	await _fade_to(1.0)
+	if e == _epoch: _journey()
 
 
 ## A new run from a word.
@@ -242,10 +279,31 @@ func travel(i: int, hearts: float, count := 4) -> void:
 	var e := _leave()
 	state = S.TRAVEL
 	at = i
-	save.keep(plan.seed_text, at, line, plan.hunter, plan.grazer, hearts, lost)      # whoever stops while the planet turns has won the last island all the same
+	if not practising(): save.keep(plan.seed_text, at, line, plan.hunter, plan.grazer, hearts, lost)      # whoever stops while the planet turns has won the last island all the same
 	settings.show_title = true
 	Sfx.level("music_table", -17.0)
 	Sfx.level("amb_table", -60.0)
+	if practising():
+		await _practice_card(e)
+		if e != _epoch: return
+	else:
+		await _planet(e, i)
+		if e != _epoch: return
+	await _build(e, i, hearts, count)
+
+
+## The practice island has no place on the planet: a card on the paper, and it is there.
+func _practice_card(e: int) -> void:
+	_card = Chapter.new()
+	_card.layer = 31                                        # over the closed paper
+	add_child(_card)
+	_card.show_words("Learn the basics on a small island", "Tutorial", "Takes about three minutes", 0.38)
+	await _wait(1.3)
+	if e != _epoch: return
+	studio.look.place(Look.Place.GLOBE)
+
+
+func _planet(e: int, i: int) -> void:
 	globe.visible = true
 	globe.less_motion = settings.less_motion
 	if _globe_of != plan:                                  # half a second, so only once a run
@@ -278,7 +336,9 @@ func travel(i: int, hearts: float, count := 4) -> void:
 	_card.leave()
 	_card = null
 	await _fade_to(1.0)
-	if e != _epoch: return
+
+
+func _build(e: int, i: int, hearts: float, count: int) -> void:
 	# building the island holds the picture for a second: that happens under the closed paper
 	_made_ahead()
 	var d: Dictionary = plan.islands[i]
@@ -286,7 +346,7 @@ func travel(i: int, hearts: float, count := 4) -> void:
 	d["next"] = plan.order[i + 1] if i < 4 else -1
 	sim = WildSim.make(plan.island(i, Tuning.new()), d, line, plan.hunter, plan.grazer, count, hearts)
 	sim.gentle = _gentle()
-	save.keep(plan.seed_text, at, line, plan.hunter, plan.grazer, hearts, lost)
+	if not practising(): save.keep(plan.seed_text, at, line, plan.hunter, plan.grazer, hearts, lost)
 	view = WildView.new()
 	view.less_motion = settings.less_motion
 	view.visible = false
@@ -311,7 +371,16 @@ func travel(i: int, hearts: float, count := 4) -> void:
 	hud.less_motion = settings.less_motion
 	add_child(hud)
 	hud.setup(sim, studio.rig.camera, view, input)
-	hud.remember(knows)
+	hud.remember(knows if not practising() else {})
+	if practising():
+		lesson = Lesson.new()
+		lesson.less_motion = settings.less_motion
+		add_child(lesson)
+		lesson.setup(sim, hud, view, input, shaper)
+		lesson.skipped.connect(_leave_practice)
+		if _card:
+			_card.leave()
+			_card = null
 	sound = WildSound.new()
 	add_child(sound)
 	sound.setup(sim, view)
@@ -342,7 +411,8 @@ func _fly_in() -> void:
 func _passing(what: String) -> void:
 	match what:
 		"egg":
-			if at == 0: hud.tell(words.line("arrive:egg"), 2.5)
+			if practising(): hud.tell("Your goal is that egg.", 2.5)
+			elif at == 0: hud.tell(words.line("arrive:egg"), 2.5)
 			elif at == 4: hud.tell(words.line("arrive:last"), 2.8)
 		"over":
 			# it rises out of the blank clay as the camera passes, and from then on it can be seen from home
@@ -353,9 +423,11 @@ func _passing(what: String) -> void:
 				view.land.reveal(Vector2(sim.isl.band_x(z), z), 6.5)
 			sound.hear("sfx_pull", Vector2(sim.isl.band_x(lerpf(b.y, a.y, 0.4)), lerpf(b.y, a.y, 0.4)))
 		"barrier":
-			if at == 0: hud.tell(words.line("arrive:barrier"), 2.6)
+			if practising(): hud.tell("This cliff is in the way.", 2.6)
+			elif at == 0: hud.tell(words.line("arrive:barrier"), 2.6)
 		"you":
-			if at == 0: hud.tell(words.line("arrive:you", {"name": plan.you.name}) if plan.seed_text == RunPlan.FIRST else "You are the %s in the middle. Eat, and lay eggs." % plan.you.name, 5.0)
+			if practising(): hud.tell("You're the %s in the middle." % plan.you.name, 3.0)
+			elif at == 0: hud.tell(words.line("arrive:you", {"name": plan.you.name}) if plan.seed_text == RunPlan.FIRST else "You're the %s in the middle. Feed your pack and lay eggs." % plan.you.name, 5.0)
 		"home":
 			_glimpse = false
 			input.call("_forget")                          # the click that hurried it is not a bite
@@ -426,6 +498,7 @@ func _play(dt: float) -> void:
 	view.still = hud.quiet
 	if state == S.PLAY and not _glimpse:
 		var w: WildSim.Wish = brain.call(sim) if brain.is_valid() else input.read(camera.yaw)
+		if lesson and w.grab and not lesson.allows(sim.offers()): w.grab = false
 		if w.grab and sim.offers() == "breed":
 			w.grab = false
 			open_table()
@@ -455,6 +528,9 @@ func _play(dt: float) -> void:
 	if planet.k != studio.look.bend: studio.look.curl(planet.k)     # the sky loses its horizon with the land
 	hud.take(ev)
 	hud.step(dt)
+	if lesson:
+		lesson.take(ev)
+		lesson.step(dt, hud.quiet)
 	sound.take(ev)
 	sound.step(dt)
 	if (planet.k > 0.0) != _curled:
@@ -476,7 +552,8 @@ func _play(dt: float) -> void:
 ## A grown one of a newer generation waits: Tab makes you that one. So nobody loses its animal in the middle of a fight.
 func _young() -> void:
 	var b := heir()
-	if b and not _asked: hud.hint("%s  become the young one" % ("Tab" if input.device == "keys" else "Back"))
+	if lesson: return                                       # it says so itself
+	if b and not _asked: hud.hint("%s  to switch to the grown young one." % ("Tab" if input.device == "keys" else "Back"))
 	elif b == null and _asked: hud.hint("")
 	_asked = b != null
 
@@ -528,6 +605,7 @@ func open_table() -> void:
 	planet.set_curl(0.0, Vector3.ZERO)
 	view.visible = false
 	hud.hide_all(true)
+	if lesson: lesson.table(true)
 	sound.set_table(true)
 	view.studio_light(true)
 	shaper.less_motion = settings.less_motion
@@ -545,6 +623,7 @@ func _close_table() -> void:
 	shaper.close()
 	view.visible = true
 	hud.hide_all(false)
+	if lesson: lesson.table(false)
 	view.studio_light(false)
 	sound.set_table(false)
 	state = S.PLAY
@@ -575,9 +654,9 @@ func lay(k: Kin) -> void:
 	state = S.PLAY
 	sim.breed(k, clampi(PACK_MAX - sim.pack().size(), 1, LIFE))
 	var r := Island.stream(plan.seed_text + str(k.generation), "answer")
-	var h := sim.answer(plan.hunter, true, r)
-	var g := sim.answer(plan.grazer, false, r)
-	save.keep(plan.seed_text, at, line, plan.hunter, plan.grazer, sim.hearts, lost)
+	var h := sim.answer(plan.hunter, true, r) if not practising() else -1
+	var g := sim.answer(plan.grazer, false, r) if not practising() else -1
+	if not practising(): save.keep(plan.seed_text, at, line, plan.hunter, plan.grazer, sim.hearts, lost)
 	var hunts := h >= 0 and (g < 0 or k.generation % 2 == 0)
 	if h >= 0 or g >= 0: _show_rival(WildSim.Role.HUNTER if hunts else WildSim.Role.GRAZER, h if hunts else g, hunts)
 	for w: int in Kin.WITS:
@@ -607,8 +686,13 @@ func _won() -> void:
 	# first where the egg, what comes out of it and all of them are in the picture, then up until the land is a ball
 	if camera.zoom > 0.4: create_tween().tween_property(camera, "zoom", 0.3, 0.9)
 	view.win_side = camera.behold(view.goal_at())
-	await _wait(4.9)
+	if lesson: lesson.finish()
+	await _wait(4.9 if not lesson else 7.0)
 	if e != _epoch: return
+	if lesson:
+		await _fade_to(1.0)
+		if e == _epoch: _journey()
+		return
 	if at < 4 and not settings.less_motion:
 		camera.let_go()
 		create_tween().tween_property(camera, "zoom", 1.0, 3.2).set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_SINE)
@@ -647,7 +731,7 @@ func finish() -> void:
 	ending.over.connect(func() -> void:
 		await _fade_to(1.0)
 		to_title())
-	ending.begin(line, plan, studio, lost)
+	ending.begin(line, plan, studio)
 	Sfx.level("music_table", -13.0)
 	_fade_to(0.0)
 
@@ -656,7 +740,7 @@ func finish() -> void:
 func _leave() -> int:
 	_epoch += 1
 	_play_input(false)
-	for n: Node in [view, camera, hud, sound, ending, title, _odd, _card]:
+	for n: Node in [view, camera, hud, sound, ending, title, _odd, _card, lesson]:
 		if is_instance_valid(n): n.queue_free()
 	view = null
 	camera = null
@@ -666,6 +750,7 @@ func _leave() -> int:
 	title = null
 	_odd = null
 	_card = null
+	lesson = null
 	sim = null
 	shaper.close()
 	planet.set_curl(0.0, Vector3.ZERO)
@@ -691,8 +776,8 @@ func _fade_to(a: float, t := 0.28) -> void:
 class OddWords extends CanvasLayer:
 	signal picked(id: int)
 	const WILD: Array[int] = [Odd.BURST, Odd.STICKY, Odd.QUICK, Odd.HOLLOW, Odd.LOUD, Odd.DULL, Odd.FAT]      # the ones the leader version knows
-	const SAYS := {Odd.BURST: "It pops when it dies. The bird stays away for a while.", Odd.STICKY: "The wind lets go first.", Odd.QUICK: "Much faster, and always hungry.",
-		Odd.HOLLOW: "It hardly sinks. The wind likes it better.", Odd.LOUD: "Its call reaches a good deal further.", Odd.DULL: "The stare only half burns.", Odd.FAT: "It lasts much longer without food. Slower."}
+	const SAYS := {Odd.BURST: "Bursts when it dies. Scares the bird off.", Odd.STICKY: "Holds on better in the wind.", Odd.QUICK: "Much faster, but hungrier.",
+		Odd.HOLLOW: "Barely sinks. The wind pushes it further.", Odd.LOUD: "Its call reaches much further.", Odd.DULL: "The stare burns it half as much.", Odd.FAT: "Lasts longer without food, but is slower."}
 	var _ids: Array[int] = []
 	var _on := 0
 	var _rows: Array[Control] = []
@@ -703,11 +788,11 @@ class OddWords extends CanvasLayer:
 		if _ids.is_empty():
 			(func() -> void: picked.emit(-1)).call_deferred()
 			return
-		_text("Something in them has changed. Pick one.", "DMMono-Medium", 24, Vector2(0, 0.09), 1.0)
+		_text("Your species has mutated. Pick one change.", Ink.LINE, 28, Vector2(0, 0.09))
 		for i in _ids.size():
 			var x := (i + 0.5) / _ids.size() - 0.5
-			var c := _text(Odd.ALL[_ids[i]].name, "BagelFatOne-Regular", 44, Vector2(x, 0.77), 1.0 / _ids.size())
-			var l := _text(SAYS[_ids[i]], "DMMono-Medium", 19, Vector2(x, 0.84), 0.9 / _ids.size())
+			var c := _text(Odd.ALL[_ids[i]].name, Ink.NAME, 44, Vector2(x, 0.77))
+			var l := _text(SAYS[_ids[i]], Ink.LINE, 22, Vector2(x, 0.85))
 			_rows.append(c)
 			for n: Label in [c, l]:
 				n.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -719,21 +804,17 @@ class OddWords extends CanvasLayer:
 
 	func _to(i: int) -> void:
 		_on = i
-		for k in _rows.size(): _rows[k].modulate.a = 1.0 if k == i else 0.4
+		for k in _rows.size(): Ink.dress(_rows[k], 44, Ink.NAME, "ink" if k == i else "paper")
 
-	func _text(t: String, font: String, px: int, where: Vector2, wide: float) -> Label:
+	func _text(t: String, font: String, px: int, where: Vector2) -> Label:
 		var l := Label.new()
 		l.text = t
-		l.add_theme_font_override("font", load("res://assets/fonts/%s.ttf" % font))
-		l.add_theme_font_size_override("font_size", px)
-		l.add_theme_color_override("font_color", Color("#2b2622"))
-		l.add_theme_color_override("font_outline_color", Color(PAPER, 0.85))      # over the sky, not the table
-		l.add_theme_constant_override("outline_size", roundi(px * 0.3))
+		Ink.dress(l, px, font, "paper")                    # over the sky, not the table
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		l.anchor_left = 0.5 + where.x - wide * 0.5
-		l.anchor_right = 0.5 + where.x + wide * 0.5
+		l.anchor_left = 0.5 + where.x                      # the paper is as wide as the words
+		l.anchor_right = l.anchor_left
+		l.grow_horizontal = Control.GROW_DIRECTION_BOTH
 		l.anchor_top = where.y
 		l.anchor_bottom = where.y
 		add_child(l)
