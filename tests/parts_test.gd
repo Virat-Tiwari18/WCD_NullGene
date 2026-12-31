@@ -533,11 +533,13 @@ func d6_ball() -> void:
 		w.run = false
 		w.crouch = false
 		var t := 1.0 / 60.0
+		var down := false
 		while s.leader.do == WildSim.Do.ROLL and t < 3.0:
 			s.tick(w)
+			down = down or h.do == WildSim.Do.TUMBLE
 			top = maxf(top, s.leader.vel.length())
 			t += 1.0 / 60.0
-		check(h.hp < full, "ball: whoever is in the way is knocked down")
+		check(down and h.hp >= full, "ball: whoever is in the way is knocked down, not hurt")
 		check(absf(t - 1.4) < 0.1 and top > k.run * 1.8, "ball: it rolls %.2f s at up to %.1f m/s (run %.1f)" % [t, top, k.run])
 		w.crouch = true
 		w.run = true

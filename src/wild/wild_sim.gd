@@ -922,7 +922,7 @@ func _roll(b: Beast, w: Wish) -> void:
 		b.aim = b.aim.rotated(clampf(d, -b.kin.turn * 0.25 * DT, b.kin.turn * 0.25 * DT))
 	b.yaw = atan2(-b.aim.x, -b.aim.y)
 	if not b.up: b.vel = b.vel.lerp(b.aim * b.kin.run * 2.2, 1.0 - exp(-7.0 * DT))
-	_ram(b)
+	_ram(b, 0.0)
 	if b.t > 1.4 or b.swims or b.wade > 0.2:
 		b.do = Do.GO
 		b.t = 0.0
@@ -983,11 +983,11 @@ func _false_call(b: Beast) -> void:
 	events.append([Ev.FOOL, b.id, spot])
 
 
-## Whoever stands in the way of a charge is knocked down.
-func _ram(b: Beast) -> void:
+## Whoever stands in the way of a charge is knocked down. The charge of a shell also hurts, a rolling ball does not.
+func _ram(b: Beast, bite := 0.4) -> void:
 	for q in beasts:
 		if q.role == Role.PACK or not q.alive() or q.do == Do.TUMBLE or q.pos.distance_to(b.pos) > 0.55: continue
-		_harm(q, 0.4, b, "charge")
+		if bite > 0.0: _harm(q, bite, b, "charge")
 		_throw_back(q, (q.pos - b.pos).normalized() * 3.0, 1.8)
 
 
