@@ -44,6 +44,7 @@ var _odd: Changed
 var _curled := false                   # the land is bent into a ball: marks tied to flat places are put away
 var _globe_of: RunPlan                 # the run the globe has been built for
 var knows := {}                        # lessons learnt and first times seen: they are not said again on the next island
+var _own_files := false                # this is the player's own game, not a test or a picture
 var lost := 0                          # how many of the pack this run has cost
 var flights := true                    # tests: false goes straight to the pack
 var _word := ""                        # the word of the run that the title is about to start
@@ -66,6 +67,7 @@ func _ready() -> void:
 	var a := OS.get_cmdline_user_args()
 	var shot: String = a[a.find("--shot") + 1] if a.has("--shot") and a.find("--shot") + 1 < a.size() else ""
 	var own := autostart and shot == ""        # the player's own files
+	_own_files = own
 	settings = Settings.new("user://settings.cfg" if own else "user://settings_test.cfg")
 	settings.apply_display = own
 	add_child(settings)
@@ -113,6 +115,8 @@ func _ready() -> void:
 		settings.close()
 		to_title())
 	_settings()
+	studio.look.stepped.connect(func(level: int) -> void: settings.remember_level(level, false))
+	_start_level()
 	if not autostart: return
 	if shot != "":
 		_shots(shot)
@@ -169,6 +173,22 @@ func _picture(path: String) -> void:
 
 func _exit_tree() -> void:
 	_made_ahead()
+	_keep_knows()
+	if _own_files and settings.picture < 0 and studio.look.fps > 0.0: settings.remember_level(studio.look.level, studio.look.fps > 58.0)
+
+
+## "Graphics: auto" begins where it ended last time, one level higher if that ran well.
+func _start_level() -> void:
+	if settings.picture < 0 and settings.auto_level >= 0: studio.look.quality(mini(settings.auto_level + int(settings.auto_fast), Look.Q.FULL))
+
+
+## What has been explained goes into the run, so that a continued one does not explain walking again.
+func _keep_knows() -> void:
+	if save == null or not save.has_run() or practising() or knows.is_empty(): return
+	save.knows = knows
+	if save.run.get("knows", null) == knows: return
+	save.run["knows"] = knows.duplicate(true)
+	save.write()
 
 
 ## Whoever goes to another window finds the game waiting. Not for bots: they have no input.
@@ -226,6 +246,7 @@ func practising() -> bool: return plan != null and plan.seed_text == RunPlan.LES
 # --------------------------------------------------------------------- title
 
 func to_title() -> void:
+	_keep_knows()
 	_leave()
 	state = S.TITLE
 	_own_save()
@@ -361,6 +382,7 @@ func resume() -> void:
 	plan.hunter = Kin.from_dict(r.hunter)
 	plan.grazer = Kin.from_dict(r.grazer)
 	lost = int(r.get("lost", 0))
+	knows = WildSave.knows_of(r)
 	travel(mini(int(r.at), plan.length - 1), float(r.get("hearts", 2.0)))
 
 
@@ -370,6 +392,7 @@ func travel(i: int, hearts: float, count := 4) -> void:
 	var e := _leave()
 	state = S.TRAVEL
 	at = i
+	save.knows = knows
 	if not practising(): save.keep(plan.seed_text, at, line, plan.hunter, plan.grazer, hearts, lost, plan.length)      # whoever stops while the planet turns has won the last island all the same
 	settings.show_title = true
 	Sfx.level("music_table", -17.0)
@@ -437,6 +460,7 @@ func _build(e: int, i: int, hearts: float, count: int) -> void:
 	d["next"] = plan.order[i + 1] if i < plan.length - 1 else -1
 	sim = WildSim.make(plan.island(i, Tuning.new()), d, line, plan.hunter, plan.grazer, count, hearts)
 	sim.gentle = _gentle()
+	save.knows = knows
 	if not practising(): save.keep(plan.seed_text, at, line, plan.hunter, plan.grazer, hearts, lost, plan.length)
 	view = WildView.new()
 	view.less_motion = settings.less_motion
@@ -788,6 +812,7 @@ func lay(k: Kin, how: Array = WildSim.STRONG) -> void:
 	var r := Island.stream(plan.seed_text + str(k.generation), "answer")
 	var h := sim.answer(plan.hunter, true, r) if not practising() else -1
 	var g := sim.answer(plan.grazer, false, r) if not practising() else -1
+	save.knows = knows
 	if not practising(): save.keep(plan.seed_text, at, line, plan.hunter, plan.grazer, sim.hearts, lost, plan.length)
 	var hunts := h >= 0 and (g < 0 or k.generation % 2 == 0)
 	if h >= 0 or g >= 0: _show_rival(WildSim.Role.HUNTER if hunts else WildSim.Role.GRAZER, h if hunts else g, hunts)

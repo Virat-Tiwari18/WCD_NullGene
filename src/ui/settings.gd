@@ -55,6 +55,7 @@ const HELP := [
 	["Esc", "Start", "Pause and settings"],
 	["F11", "", "Fullscreen"],
 ]
+const LEAST := Vector2i(1024, 576)      # no window smaller than this
 const PICTURES: Array[int] = [-1, 2, 1, 0]          # by itself, full, plain, light: the order Left and Right go through
 const PICTURE_SAYS := {-1: "auto", 2: "high", 1: "medium", 0: "low"}
 const DIM := Ink.SOFT
@@ -77,6 +78,9 @@ var look_speed := 5                     # 1..10, how fast the picture turns
 var invert := false                     # up and down the other way round
 var flash := true                       # the red at the edges when bitten
 var picture := -1                       # Look.Q, or -1: full, and it steps down by itself when the machine cannot follow
+var auto_level := -1                    # the level "by itself" found last time, -1 none
+var auto_fast := false                  # and it ran faster than 58 pictures a second there
+var _sized := false                     # the window has been given its size once
 var is_open := false
 var apply_display := true               # false in tests
 var show_table := false                 # the owner shows "Back to the table" while there is a table to go back to
@@ -335,6 +339,8 @@ func load_file() -> void:
 	music = clampi(int(c.get_value("game", "music", music)), 0, 10)
 	fullscreen = bool(c.get_value("game", "fullscreen", fullscreen)) if c.get_value("game", "fullscreen", true) is bool else true
 	picture = clampi(int(c.get_value("game", "picture", picture)), -1, 2)
+	auto_level = clampi(int(c.get_value("game", "auto_level", -1)), -1, 2) if c.get_value("game", "auto_level", -1) is int else -1
+	auto_fast = bool(c.get_value("game", "auto_fast", false)) if c.get_value("game", "auto_fast", false) is bool else false
 
 
 func save_file() -> bool:
@@ -349,12 +355,27 @@ func save_file() -> bool:
 	c.set_value("game", "music", music)
 	c.set_value("game", "fullscreen", fullscreen)
 	c.set_value("game", "picture", picture)
+	c.set_value("game", "auto_level", auto_level)
+	c.set_value("game", "auto_fast", auto_fast)
 	return c.save(path) == OK
 
 
 ## dB for the owner's mixer: before the level of each sound. 0 is silent.
 static func to_db(v: int) -> float:
 	return -80.0 if v <= 0 else linear_to_db(float(v) / 10.0)
+
+
+## What "by itself" found, for the next start. Nobody has to hear of it.
+func remember_level(level: int, fast: bool) -> void:
+	auto_level = clampi(level, -1, 2)
+	auto_fast = fast
+	save_file()
+
+
+## 80 per cent of the usable screen, in the middle of it.
+static func window_for(screen: Rect2i) -> Rect2i:
+	var size := Vector2i(Vector2(screen.size) * 0.8).max(LEAST)
+	return Rect2i(screen.position + (screen.size - size) / 2, size)
 
 
 func apply_all() -> void:
@@ -365,9 +386,17 @@ func apply_all() -> void:
 func _apply_fullscreen() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
+	get_window().min_size = LEAST
 	var want := DisplayServer.WINDOW_MODE_FULLSCREEN if fullscreen else DisplayServer.WINDOW_MODE_WINDOWED
-	if DisplayServer.window_get_mode() != want:
+	var changed_mode := DisplayServer.window_get_mode() != want
+	if changed_mode:
 		DisplayServer.window_set_mode(want)
+	# a window of the full 1920 x 1080 would be larger than many screens
+	if want == DisplayServer.WINDOW_MODE_WINDOWED and (changed_mode or not _sized):
+		var r := window_for(DisplayServer.screen_get_usable_rect(DisplayServer.window_get_current_screen()))
+		DisplayServer.window_set_size(r.size)
+		DisplayServer.window_set_position(r.position)
+	_sized = true
 
 
 func set_value(key: String, value: Variant) -> void:
@@ -419,6 +448,9 @@ func set_value(key: String, value: Variant) -> void:
 			if v == picture:
 				return
 			picture = v
+			if v < 0:                    # chosen anew: start at full again and find out afresh
+				auto_level = -1
+				auto_fast = false
 		_:
 			return
 	save_file()

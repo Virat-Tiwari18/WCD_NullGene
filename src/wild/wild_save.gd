@@ -8,6 +8,7 @@ const FRESH := "user://wild_run_first.json"      # the run of somebody who plays
 
 var path := "user://wild_run.json"
 var run := {}                          # {seed, at, kins, hunter, grazer, hearts}; empty when no run is open
+var knows := {}                        # what this run has explained already: it goes into the run
 var practised := false                 # has been on the practice island, or has said no to it
 var past: Array = []                   # species that got through or died out, newest last: Kin.to_dict() with "won"
 
@@ -26,6 +27,7 @@ func keep(seed_text: String, at: int, kins: Array[Kin], hunter: Kin, grazer: Kin
 	for k in kins.slice(maxi(kins.size() - LINE_MAX, 0)): list.append(k.to_dict())
 	run = {"seed": seed_text, "at": at, "kins": list, "hunter": hunter.to_dict(), "grazer": grazer.to_dict(), "hearts": hearts, "lost": lost}
 	if islands > 0: run["islands"] = islands
+	if not knows.is_empty(): run["knows"] = knows
 	write()
 
 
@@ -65,6 +67,17 @@ func _read() -> void:
 	practised = d.get("practised", false) == true or not past.is_empty()
 	var r: Variant = d.get("run", {})
 	if r is Dictionary and _usable(r): run = r
+
+
+## Lessons given and first times seen, out of a run. Whatever else stands there is left.
+static func knows_of(r: Dictionary) -> Dictionary:
+	var k: Variant = r.get("knows", null)
+	if not k is Dictionary: return {}
+	var out := {"taught": {}, "once": {}}
+	for part: String in ["taught", "once"]:
+		if k.get(part, null) is Dictionary: out[part] = (k[part] as Dictionary).duplicate()
+	if k.get("skipped", false) is bool and k.get("skipped", false): out["skipped"] = true
+	return out
 
 
 static func _usable(r: Dictionary) -> bool:

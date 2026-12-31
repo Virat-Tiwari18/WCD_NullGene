@@ -62,6 +62,8 @@ var _lesson_t := {}                          # lesson -> seconds it has been up:
 var _lesson_back := {}                       # lesson -> when it may come back
 var _taught := {}
 var _walked := 0.0
+var _arrived := Vector2.INF                   # where the island was begun
+var _set_out := false                         # the leader has gone more than two metres from there
 var _was_at := Vector2.INF
 var _once := {}                               # first times already said
 var _last_said := {}                          # key -> clock, so some things are not repeated at once
@@ -106,6 +108,8 @@ func setup(p_sim: WildSim, p_camera: Camera3D, p_view: WildView, p_input: WildIn
 	_rising.clear()
 	_dangers.clear()
 	_was_at = Vector2.INF
+	_arrived = sim.leader.pos if sim.leader else Vector2.INF
+	_set_out = false
 	_hearts_was = int(sim.hearts)
 	if DisplayServer.get_name() != "headless" and icons.pictures.is_empty():
 		var looks := sim.kins[sim.kins.size() - 1].looks
@@ -468,6 +472,9 @@ func _step_hint(dt: float) -> void:
 	if l:
 		var offer := sim.offers()
 		if offer == "grab" and not l.kin.can_tool(): offer = ""
+		# eggs are not the first thing to be offered on an island, unless they can be paid for
+		_set_out = _set_out or (_arrived.is_finite() and l.pos.distance_to(_arrived) > 2.0)
+		if offer == "breed" and sim.hearts < sim.price_brood() and not _set_out: offer = ""
 		if allows.is_valid() and not allows.call(offer): offer = ""
 		# food in reach: the key and a berry, until that is known, and again when it runs low
 		_meal = offer == "eat" and l.do != WildSim.Do.EAT and (_eaten < 3 or l.food < 0.35)

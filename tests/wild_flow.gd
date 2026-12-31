@@ -18,7 +18,7 @@ func _initialize() -> void:
 func _run() -> void:
 	await process_frame
 	var only := OS.get_cmdline_user_args()
-	for part: String in ["restart", "window", "skips", "version", "pad", "keys"]:
+	for part: String in ["restart", "window", "skips", "version", "pad", "keys", "small"]:
 		if only.is_empty() or part in only: await call("_" + part)
 	print("%d fails" % _bad)
 	quit(_bad)
@@ -197,6 +197,7 @@ func _pad() -> void:
 
 ## A keyboard on which Z stands where W is elsewhere: the card and the lines say Z.
 func _keys() -> void:
+	WildInput.on_pad = false                     # the part before this one had a pad in the hand
 	WildInput.namer = func(key: Key) -> String: return "Z" if key == KEY_W else OS.get_keycode_string(key)
 	ok(TaskCard.label("W") == "Z" and TaskCard.label("Shift") == "Shift", "the drawing of the keys shows Z")
 	var line: Array = Ink._bits("Hold down [W]. [WASD] to walk.")
@@ -205,6 +206,55 @@ func _keys() -> void:
 	ok(Ink._bits("Press [W].")[1][0] == "W", "a button of the pad is never renamed")
 	WildInput.on_pad = false
 	WildInput.namer = Callable()
+
+
+## The small memories: the window's size, the level of the graphics, what has been explained, the offer of eggs.
+func _small() -> void:
+	var r := Settings.window_for(Rect2i(0, 0, 1366, 728))
+	ok(Settings.LEAST == Vector2i(1024, 576) and r.size == Vector2i(1092, 582) and r.position == Vector2i(137, 73), "out of full screen the window is 80 %% of the screen, in the middle %s" % str(r))
+	var g := await _game()
+	g.settings.picture = -1
+	g.settings.remember_level(Look.Q.LIGHT, false)
+	var again := Settings.new("user://settings_test.cfg")
+	again.load_file()
+	ok(again.auto_level == Look.Q.LIGHT and not again.auto_fast, "the level found by itself is kept")
+	g._start_level()
+	ok(g.studio.look.level == Look.Q.LIGHT, "and begun with")
+	g.settings.auto_fast = true
+	g._start_level()
+	ok(g.studio.look.level == Look.Q.LIGHT + 1, "one level higher when it ran well there")
+	g.settings.set_value("picture", 2)
+	g.settings.set_value("picture", -1)
+	ok(g.settings.auto_level == -1, "choosing auto again forgets it")
+	again.free()
+	# what was explained comes back with the run
+	g.save = WildSave.new("user://test_flow_knows.json")
+	g.flights = false
+	g.begin("flowknows")
+	await _until(g, 0, false)
+	g.knows = {"taught": {"walk": true}, "once": {}, "skipped": true}
+	g.to_title()
+	var file := WildSave.new("user://test_flow_knows.json")
+	g.knows = {}
+	g.save = file
+	g.resume()
+	ok(g.knows.get("taught", {}).get("walk", false) and g.knows.get("skipped", false), "a continued run knows that walking was explained %s" % str(g.knows))
+	await _until(g, 0, false)
+	for i in 10: await process_frame
+	ok(g.hud._taught.has("walk"), "and the island is told")
+	# the eggs are not offered on arrival
+	g.sim.nests = [{"p": g.sim.leader.pos, "site": 0, "kind": 0}]
+	g.sim.hearts = 1.0
+	var offer: String = g.sim.offers()
+	for i in 30: await process_frame
+	ok(offer == "breed" and g.hud._pic != "breed", "no egg offer on arrival without the hearts (%s)" % offer)
+	g.sim.hearts = 9.0
+	for i in 30: await process_frame
+	ok(g.hud._pic == "breed", "with them it is there")
+	g.to_title()
+	g.queue_free()
+	await process_frame
+	for f in ["user://test_flow_knows.json"]: DirAccess.remove_absolute(f)
 
 
 ## The name on the title follows the window.
