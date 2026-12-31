@@ -807,6 +807,7 @@ func finish(how := -1) -> void:
 	if how >= 0: brood = how
 	_end_lap()
 	_drag = {}
+	in_hand = {}
 	_holding = false
 	kin.grow()
 	done.emit(kin)
@@ -1321,6 +1322,7 @@ func _key(e: InputEventKey) -> void:
 		KEY_V:
 			if _over_part() >= 0: form_part(_over_part())
 		KEY_X:
+			_let_go()
 			if _over_part() >= 0: _take_off(_over_part())
 
 

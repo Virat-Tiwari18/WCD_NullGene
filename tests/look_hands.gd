@@ -112,7 +112,9 @@ func _drag_new(f: int, to: Vector2, shot: String) -> void:
 	for k in 70:
 		await _move(to + Vector2(sin(k * 0.9), cos(k * 1.3)) * 2.0)
 		var on: bool = sh._drag.get("on", false)
-		if on != was: flips += 1
+		if on != was:
+			flips += 1
+			if OS.get_cmdline_user_args().has("why"): print("   flip %d to %s: hand %s, stood %s, here %s, held %s, gap %.0f, cam %s, ride %.2f, lap %s, frame %d" % [k, on, get_viewport().get_mouse_position().round(), sh._drag.get("stood"), sh._screen(Vector3.ZERO), sh._held_at(to), sh._gap(sh._held_at(to)), sh._cam().global_position, sh.body.flesh.ride, not sh._lap.is_empty(), Engine.get_process_frames()])
 		was = on
 	print("%s: on %s, %d flips, stands %.2f" % [shot, was, flips, sh.body.flesh.ride])
 	if shot.begins_with("03"): await _shot(shot + "_on")
@@ -136,7 +138,8 @@ func _move(at: Vector2) -> void:
 	var e := InputEventMouseMotion.new()
 	e.position = at
 	e.global_position = at
-	get_viewport().push_input(e, true)
+	sh.set_process_unhandled_input(false)      # the mouse of whoever sits at this computer has no say here
+	sh._unhandled_input(e)
 	await _frames(1)
 
 
@@ -147,7 +150,8 @@ func _button(b: MouseButton, down: bool, at: Vector2, alt := false) -> void:
 	e.position = at
 	e.global_position = at
 	e.alt_pressed = alt
-	get_viewport().push_input(e, true)
+	sh.set_process_unhandled_input(false)      # the mouse of whoever sits at this computer has no say here
+	sh._unhandled_input(e)
 	await _frames(1)
 
 

@@ -46,6 +46,8 @@ var _gr := PackedFloat32Array()
 var _g0 := PackedFloat32Array()
 var _g1 := PackedFloat32Array()
 var _gk := PackedInt32Array()
+var _gl := PackedInt32Array()    # which leg or arm it belongs to, below 0 for everything else
+var _limb := -1
 # the shell: a cap over the back
 var _shell := false
 var _sh_u := 0.4
@@ -155,6 +157,7 @@ func _chain(pts: Array[Vector3], radii: Array[float], bones: Array[int], k0: flo
 	_g0.append(k0)
 	_g1.append(k1)
 	_gk.append(kind)
+	_gl.append(_limb if _limb >= 0 else -1 - kind)
 	return _gf.size() - 1
 
 
@@ -315,6 +318,7 @@ func _limbs() -> void:
 			l.th = minf([0.105, 0.095, 0.10][s - 1] * float(l.p.t), maxf(room * 0.26, 0.055))
 			l.root = (l.at as Vector3) - (l.out as Vector3) * float(l.th) * 0.7
 			l.wide = _foot_out(l.p, l.side, l.root, l.out, l.len, l.th)
+		_apart(legs)
 	# how high it stands: the shorter legs decide, long ones bend
 	var low := 0.0
 	for q in d.spine: low = minf(low, q.x - q.z)
@@ -329,13 +333,42 @@ func _limbs() -> void:
 		# a leg gets down to the ground from wherever a hand has put it
 		for l in legs: l.len = maxf(float(l.len), Vector2((l.wide as Vector3).length(), (l.root as Vector3).y + ride - float(l.th) * 0.8).length() * 1.05)
 	o.ride = ride
-	for l in legs: _leg(l, s, -ride)
+	var n := 0
+	for l in legs:
+		_limb = n
+		n += 1
+		_leg(l, s, -ride)
 	s = steps[Kin.ARMS]
 	if s > 0:
 		for p in d.of_family(Kin.ARMS):
 			for sd: Array in _sides(p):
 				var at := skin_at(p.u, sd[1])
+				_limb = n
+				n += 1
 				_arm(p, sd[0], at, _normal, s, -ride)
+	_limb = -1
+
+
+# Feet stand beside each other and never in each other, or they would grow together and tear with the first step.
+func _apart(legs: Array[Dictionary]) -> void:
+	for k in 8:
+		var moved := false
+		for i in legs.size():
+			for j in range(i + 1, legs.size()):
+				var a := legs[i]
+				var b := legs[j]
+				if float(a.side) * float(b.side) < 0.0: continue
+				var off: Vector3 = (b.root as Vector3) + (b.wide as Vector3) - (a.root as Vector3) - (a.wide as Vector3)
+				var need := (float(a.th) + float(b.th)) * 1.3
+				var gap := sqrt(maxf(need * need - off.x * off.x, 0.0))
+				if absf(off.z) >= gap - 0.002: continue
+				var hips := (b.root as Vector3).z - (a.root as Vector3).z
+				var way := signf(hips) if absf(hips) > 0.02 else (1.0 if float(b.p.u) < float(a.p.u) else -1.0)      # the head is at -z
+				var by := (gap - off.z * way) * 0.5 * way
+				a.wide = (a.wide as Vector3) - Vector3(0.0, 0.0, by)
+				b.wide = (b.wide as Vector3) + Vector3(0.0, 0.0, by)
+				moved = true
+		if not moved: return
 
 
 # how far beside its root a foot stands: a little outwards, past the belly if that is in the way, and where a hand has put it
@@ -345,7 +378,9 @@ func _foot_out(p: Dictionary, sg: float, root: Vector3, out: Vector3, ln: float,
 		var belly := 0.0
 		for q in d.spine: if q.x < root.y and absf(q.y - root.z) < q.z + 0.1: belly = maxf(belly, q.z * q.w)
 		to.x = sg * maxf(absf(root.x + to.x), minf(belly, absf(root.x) + 0.3) + th * 0.5) - root.x
-	return to + Vector3((sg if sg != 0.0 else 1.0) * float(p.get("fx", 0.0)), 0.0, float(p.get("fz", 0.0)))
+	to += Vector3((sg if sg != 0.0 else 1.0) * float(p.get("fx", 0.0)), 0.0, float(p.get("fz", 0.0)))
+	if sg != 0.0: to.x = sg * maxf(sg * (root.x + to.x), th * 1.2) - root.x               # left stays left, right stays right
+	return to
 
 
 func _leg(l: Dictionary, s: int, floor_y: float) -> void:
@@ -762,17 +797,23 @@ func _weigh(p: Vector3, n: Vector3) -> void:
 	var bi := -1
 	var bh := 0.0
 	var bt := 0.0
-	# the two nearest legs or arms: between them the skin goes with both, or it would tear when they step
+	# The two nearest things that move: between a leg and another leg, or a leg and the jaw, the skin goes with both, or it would tear.
 	var l1 := 1e9
 	var l2 := 1e9
+	var l1_id := -99
+	var l2_id := -99
 	var l1_i := -1
 	var l2_i := -1
+	var l1_g := -1
+	var l1_h := 0.0
+	var fixed := ds                                        # what rides on the spine: the trunk, the snout
 	for g in _gf.size():
 		var q := p - _gc[g]
 		if q.length() - _gr[g] > cell * 2.0 + 0.05: continue
 		q *= _gs[g]
 		var gd := 1e9
 		var gi := -1
+		var gh := 0.0
 		for i in range(_gf[g], _gf[g] + _gn[g]):
 			var z := q - _pa[i]
 			var ba := _pba[i]
@@ -781,20 +822,31 @@ func _weigh(p: Vector3, n: Vector3) -> void:
 			if e < gd:
 				gd = e
 				gi = i
+				gh = h
 			if e < bd:
 				bd = e
 				bg = g
 				bi = i
 				bh = h
 				bt = (i - _gf[g] + h) / _gn[g]
-		if _gk[g] != Kind.LEG and _gk[g] != Kind.ARM: continue
+		if gi < 0: continue
+		if _pb[gi] == -2:
+			fixed = minf(fixed, gd)
+			continue
+		var id := _gl[g]
 		if gd < l1:
-			l2 = l1
-			l2_i = l1_i
+			if id != l1_id:
+				l2 = l1
+				l2_id = l1_id
+				l2_i = l1_i
 			l1 = gd
+			l1_id = id
 			l1_i = gi
-		elif gd < l2:
+			l1_g = g
+			l1_h = gh
+		elif id != l1_id and gd < l2:
 			l2 = gd
+			l2_id = id
 			l2_i = gi
 	var x := d.node_f(u)
 	var i0 := mini(int(x), d.spine.size() - 2)
@@ -804,9 +856,9 @@ func _weigh(p: Vector3, n: Vector3) -> void:
 	var belly := smoothstep(-0.25, -0.75, n.y) if d.plan != 1 else smoothstep(-0.35, -0.8, n.z) * 0.6
 	var wg := 0.0
 	if bg >= 0:
-		var kk := maxf(_g0[bg] * 0.5, 0.03)
-		wg = smoothstep(0.0, 1.0, clampf(0.5 + (ds - bd) / (2.0 * kk), 0.0, 1.0))
-		if _pb[bi] == -2 or under_shell: wg = 0.0
+		if l1_i >= 0 and not under_shell and (l1_id >= 0 or _pb[bi] != -2):
+			var kk := maxf(_g0[l1_g] * 0.5, 0.03)
+			wg = smoothstep(0.0, 1.0, clampf(0.5 + ((fixed if l1_id >= 0 else ds) - l1) / (2.0 * kk), 0.0, 1.0))
 		var on := smoothstep(0.0, 1.0, clampf(0.5 + (ds - bd) / 0.13, 0.0, 1.0))      # over a few corners of the mesh, or the edge is a saw
 		match _gk[bg]:
 			Kind.LEG, Kind.ARM:
@@ -819,6 +871,7 @@ func _weigh(p: Vector3, n: Vector3) -> void:
 				belly = maxf(belly, on)
 				var ju: Vector3 = o.jaw.up
 				col.b = on * smoothstep(0.25, 0.7, n.dot(ju)) * smoothstep(0.05, 0.3, bt)
+				if l2_id >= 0: col.b *= smoothstep(0.04, 0.14, l2)                             # the lip ends where a leg begins
 			Kind.SNOUT:
 				col.b = on * smoothstep(0.45, 0.8, -n.dot(o.jaw.up)) * smoothstep(0.1, 0.35, bt)
 			Kind.MOUND: belly *= 1.0 - on
@@ -832,18 +885,18 @@ func _weigh(p: Vector3, n: Vector3) -> void:
 		_b.append_array([o.spine[i0], o.spine[i0 + 1], 0, 0])
 		_w.append_array([1.0 - f, f, 0.0, 0.0])
 		return
-	var b1 := _pb[bi]
+	var b1 := _pb[l1_i]
 	var b2 := b1
 	var w2 := 0.0
-	if _pn[bi] >= 0 and _pn[bi] != b1 and bh > 0.6:
-		b2 = _pn[bi]
-		w2 = 0.5 * smoothstep(0.6, 1.0, bh)
-	elif _pp[bi] >= 0 and _pp[bi] != b1 and bh < 0.4:
-		b2 = _pp[bi]
-		w2 = 0.5 * (1.0 - smoothstep(0.0, 0.4, bh))
-	if l2_i >= 0 and (_gk[bg] == Kind.LEG or _gk[bg] == Kind.ARM):
-		var both := 0.5 * (1.0 - smoothstep(0.0, 0.11, l2 - l1))
-		if both > w2 and _pb[l2_i] >= 0:
+	if _pn[l1_i] >= 0 and _pn[l1_i] != b1 and l1_h > 0.6:
+		b2 = _pn[l1_i]
+		w2 = 0.5 * smoothstep(0.6, 1.0, l1_h)
+	elif _pp[l1_i] >= 0 and _pp[l1_i] != b1 and l1_h < 0.4:
+		b2 = _pp[l1_i]
+		w2 = 0.5 * (1.0 - smoothstep(0.0, 0.4, l1_h))
+	if l2_i >= 0 and (l1_id >= 0 or l2_id >= 0):
+		var both := 0.5 * (1.0 - smoothstep(0.0, 0.11 if l1_id >= 0 and l2_id >= 0 else 0.15, l2 - l1))
+		if both > w2:
 			b2 = _pb[l2_i]
 			w2 = both
 	if f > 0.5: _b.append_array([b1, b2, o.spine[i0 + 1], o.spine[i0]])
