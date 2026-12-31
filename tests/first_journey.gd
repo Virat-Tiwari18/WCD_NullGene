@@ -76,6 +76,7 @@ func _journey(bots: Variant, n: int, kind: bool) -> Vector2:
 		sim.gentle = kind or i == 0
 		sim._r.seed = hash("%d:%d" % [n, i])               # the same island, other days
 		var b: Variant = bots.new(sim, plan.islands[i].clay)
+		b.how = WildSim.STRONG if n % 2 == 0 else WildSim.MANY        # the two nests of eggs the table offers
 		while sim.time < LIMIT:
 			sim.tick(b.wish())
 			b.read()
