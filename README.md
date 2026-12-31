@@ -102,7 +102,7 @@ Gamepads work too. B eats and builds, X attacks. The game saves at the start of 
 
 ## Source code
 
-The repository is https://github.com/Virat-Tiwari18/WCD_NullGene. The download also has a copy of it in the folder `Source`.
+The source code is at https://github.com/Virat-Tiwari18/WCD_NullGene, and the finished game is under Releases there.
 
 ## Open and export
 
