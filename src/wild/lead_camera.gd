@@ -26,6 +26,8 @@ const FOLLOW := 10.0                         # how fast it follows, a second
 const FLY := 0.6                             # seconds to fly over to the next leader
 const GLIDE := 0.8                           # seconds to glide to a glimpse and back
 const PACK_BACK := 0.05                      # metres back for every animal
+const NEST_BACK := 5.6                       # metres from the far nest when its egg opens
+const NEST_LOOK := 1.42                      # it looks at this height over the nest: the part that rises stays in the picture
 
 var yaw := 0.0                               # 0 looks along -z
 var pitch := atan2(UP - LOOK_UP, BACK + LOOK_AHEAD)       # positive looks down
@@ -59,6 +61,11 @@ var _glimpse_t := -1.0                       # below 0: none
 var _glimpse_hold := 3.0
 var _glimpse_pos := Vector3.ZERO
 var _glimpse_turn := 0.0                     # how far round the animal it stands, so that no rock is in the way
+var _held := 0.0                             # 0 behind the leader .. 1 in front of the nest
+var _held_to := 0.0
+var _held_nest := Vector3.ZERO
+var _held_side := Vector3.BACK               # from the nest to the camera
+var _held_t := 0.0
 
 
 ## `p_sim` gives pack size, night and running; `p_input` the mouse and the right stick. Left out, the ones set before are kept.
@@ -91,6 +98,33 @@ func look_at_for(node: Node3D, seconds: float) -> void:
 	_glimpse_turn = 0.0
 	_glimpse_hold = seconds
 	_glimpse_pos = node.global_position
+
+
+## Glide to a place that shows the far nest, what comes out of its egg and everybody round it. let_go() glides back.
+func behold(nest: Vector3) -> void:
+	_held_nest = nest
+	_held_to = 1.0
+	_held_t = 0.0
+	var side := _focus - nest
+	side.y = 0.0
+	side = side.normalized() if side.length() > 0.1 else Vector3.BACK
+	_held_side = side.rotated(Vector3.UP, deg_to_rad(24.0))
+	for i in 14:                                       # a little beside the leader, or whatever side is free
+		var turn := deg_to_rad(24.0 + 22.0 * floorf(i / 2.0)) * (1.0 if i % 2 == 0 else -1.0)
+		var way := side.rotated(Vector3.UP, turn)
+		if _clear(nest + Vector3.UP * NEST_LOOK, _held_spot(way)) >= 1.0:
+			_held_side = way
+			break
+
+
+func let_go() -> void:
+	_held_to = 0.0
+
+
+func _held_spot(side: Vector3) -> Vector3:
+	var p := _held_nest + side * NEST_BACK
+	p.y = maxf(_held_nest.y + 1.15, _floor(p) + 0.2)
+	return p
 
 
 ## A knock. 1 is a hard one. Nothing with less motion.
@@ -150,6 +184,13 @@ func step(dt: float) -> void:
 	# pulled in, it looks nearer too, or the leader would drop out of the picture
 	var t := Transform3D(Basis(), at + knock).looking_at((_focus + Vector3.UP * LOOK_NEAR).lerp(pivot, _reach) + knock, Vector3.UP)
 	if _glimpse_t >= 0.0: t = _glimpse(t, dt)
+	_held = move_toward(_held, _held_to, dt / (1.5 if _held_to > 0.0 else 2.2))
+	if _held > 0.0:
+		_held_t += dt
+		var side := _held_side.rotated(Vector3.UP, 0.0 if less_motion else 0.035 * _held_t)      # it goes on drifting round a little
+		var close := Transform3D(Basis(), _held_spot(side) + knock).looking_at(_held_nest + Vector3.UP * NEST_LOOK + knock, Vector3.UP)
+		t = t.interpolate_with(close, smoothstep(0.0, 1.0, _held))
+		t.origin.y = maxf(t.origin.y, _floor(t.origin))
 	cam.global_transform = t
 	if planet: planet.call("set_curl", smoothstep(0.75, 1.0, _zoom), _focus)
 

@@ -86,7 +86,9 @@ func _ready() -> void:
 	settings.closed.connect(func() -> void:
 		_play_input(state == S.PLAY)
 		if title: title.input_enabled = true)
-	settings.changed.connect(func(_k: String, _v: Variant) -> void: _settings())
+	settings.changed.connect(func(k: String, v: Variant) -> void:
+		if k == "picture" and int(v) < 0: studio.look.quality(Look.Q.FULL)     # by itself starts at full again
+		_settings())
 	settings.title_requested.connect(func() -> void:
 		settings.close()
 		to_title())
@@ -132,12 +134,14 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and state == S.PLAY and input and input.enabled: _pause()
 
 
-## The bird, the nest, the owl: the same on every island and more than a second of work, made on a worker while the title is up.
+## The bird, the nest, the owl, the sea, the footprints: the same on every island and more than a second of work, made on a worker while the title is up.
 static func _make_ahead() -> void:
 	if _made or _ahead >= 0: return
 	_ahead = WorkerThreadPool.add_task(func() -> void:
 		BigBird.bake()
 		GoalView.bake()
+		SeaView.bake()
+		Prints.bake()
 		Voice.hoot(), false, "for every island")
 
 
@@ -151,6 +155,8 @@ static func _made_ahead() -> void:
 
 func _settings() -> void:
 	Sfx.set_levels(settings.sound, settings.music)
+	studio.look.auto = settings.picture < 0                  # only then does it step down by itself
+	if settings.picture >= 0: studio.look.quality(settings.picture)
 	if sim: sim.gentle = settings.gentle
 	for n: Node in [view, camera, hud, shaper]:
 		if n: n.set("less_motion", settings.less_motion)
@@ -221,7 +227,6 @@ func travel(i: int, hearts: float, count := 4) -> void:
 	at = i
 	save.keep(plan.seed_text, at, line, plan.hunter, plan.grazer, hearts)      # whoever stops while the planet turns has won the last island all the same
 	settings.show_title = true
-	studio.table.visible = false
 	globe.visible = true
 	globe.less_motion = settings.less_motion
 	if _globe_of != plan:                                  # half a second, so only once a run
@@ -232,6 +237,9 @@ func travel(i: int, hearts: float, count := 4) -> void:
 	for k in i: colours.append(line[mini(k, line.size() - 1)].looks.base)
 	globe.set_done(i, colours)
 	_look_at_globe()
+	await _settle()                                        # the island before goes now, and leaves the table's light behind it
+	if e != _epoch: return
+	studio.look.place(Look.Place.GLOBE)
 	await _settle()
 	if e != _epoch: return
 	_fade_to(0.0)
@@ -264,7 +272,6 @@ func travel(i: int, hearts: float, count := 4) -> void:
 	while e == _epoch and not built[0]: await get_tree().process_frame
 	if e != _epoch: return
 	globe.visible = false
-	studio.table.visible = true
 	view.visible = true
 	view.step(1.0 / 60.0)                                  # now everybody has a body, and the camera finds its leader
 	camera = LeadCamera.new()
@@ -285,7 +292,7 @@ func travel(i: int, hearts: float, count := 4) -> void:
 	_curled = false
 	_glimpse = false
 	_said_wits = line[line.size() - 1].generation
-	await _settle()
+	await _settle_land()
 	if e != _epoch: return
 	state = S.PLAY
 	_play_input(true)
@@ -302,6 +309,20 @@ func _odds() -> int:
 ## A few frames under the closed paper: whatever is drawn for the first time gets ready there.
 func _settle(frames := 4) -> void:
 	for _i in frames: await get_tree().process_frame
+
+
+## The same before the paper opens on an island, with the camera turned all the way round: the shaders of sea, sky,
+## animals and barriers are compiled before anybody looks.
+func _settle_land() -> void:
+	var e := _epoch
+	var c := studio.rig.camera
+	var was := c.global_transform
+	for i in 6:
+		c.global_transform = Transform3D(Basis(Vector3.UP, TAU * i / 4.0) * was.basis, was.origin) if i >= 1 and i <= 4 else was
+		view.step(1.0 / 60.0)                              # the mirror of the sea follows the camera
+		await get_tree().process_frame
+		if e != _epoch: return
+	c.global_transform = was
 
 
 func _look_at_globe() -> void:
@@ -365,6 +386,7 @@ func _play(dt: float) -> void:
 	view.take(ev)
 	view.step(dt)
 	camera.step(dt)
+	if planet.k != studio.look.bend: studio.look.curl(planet.k)     # the sky loses its horizon with the land
 	hud.take(ev)
 	hud.step(dt)
 	sound.take(ev)
@@ -512,11 +534,15 @@ func _won() -> void:
 	var e := _epoch
 	var hearts := maxf(sim.hearts, 2.0)
 	var count := clampi(sim.pack().size(), 3, 8)
-	# first back far enough to see all of them round the egg, then up until the land is a ball
-	var tw := create_tween()
-	tw.tween_property(camera, "zoom", 0.22, 1.1).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_SINE)
-	if at < 4 and not settings.less_motion: tw.tween_property(camera, "zoom", 1.0, 3.2).set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_SINE).set_delay(2.3)
-	await _wait(6.8)
+	# first where the egg, what comes out of it and all of them are in the picture, then up until the land is a ball
+	if camera.zoom > 0.4: create_tween().tween_property(camera, "zoom", 0.3, 0.9)
+	camera.behold(view.goal_at())
+	await _wait(4.9)
+	if e != _epoch: return
+	if at < 4 and not settings.less_motion:
+		camera.let_go()
+		create_tween().tween_property(camera, "zoom", 1.0, 3.2).set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_SINE)
+		await _wait(2.9)
 	if e != _epoch: return
 	await _fade_to(1.0)
 	if e != _epoch: return
@@ -572,7 +598,7 @@ func _leave() -> int:
 	shaper.close()
 	planet.set_curl(0.0, Vector3.ZERO)
 	globe.visible = false
-	studio.table.visible = true
+	studio.look.place(Look.Place.TABLE)
 	studio.rig.set_process(false)
 	return _epoch
 
@@ -629,6 +655,8 @@ class OddWords extends CanvasLayer:
 		l.add_theme_font_override("font", load("res://assets/fonts/%s.ttf" % font))
 		l.add_theme_font_size_override("font_size", px)
 		l.add_theme_color_override("font_color", Color("#2b2622"))
+		l.add_theme_color_override("font_outline_color", Color(PAPER, 0.85))      # over the sky, not the table
+		l.add_theme_constant_override("outline_size", roundi(px * 0.3))
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		l.mouse_filter = Control.MOUSE_FILTER_IGNORE

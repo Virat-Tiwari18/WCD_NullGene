@@ -105,6 +105,12 @@ class Bot:
 	var broods := 0
 	var cross_only := false            # for tests: nothing but the barrier
 	var sense := 0.0                   # seconds until it notices a hunter
+	var sea := false                   # no other way through: round the reef
+	var greedy := false                # goes into homes
+	var end := 0.0                     # which end of the barrier, -1 or 1; 0 picks the goal's side
+	var leg := 0                       # where on the way round it is
+	var way := PackedVector2Array()
+	var homes_known := {}              # index of a home it has heard or seen
 	var _astar := AStarGrid2D.new()
 
 	func _init(sim: WildSim, c: int) -> void:
@@ -114,6 +120,7 @@ class Bot:
 
 	func reset() -> void:
 		path.clear()
+		leg = 0
 
 	func count(role: int) -> int:
 		var n := 0
@@ -139,10 +146,72 @@ class Bot:
 				var b := s.get_beast(e[1])
 				if b and b.role == 0: deaths[e[2]] = int(deaths.get(e[2], 0)) + 1
 			if e[0] == WildSim.Ev.BRED: broods += 1
+			if e[0] == WildSim.Ev.GROWL:
+				var h := s.get_beast(e[1])
+				if h and h.den >= 0: _know(h.den)
 			if e[0] == WildSim.Ev.GREW and s.leader:
 				var b := s.get_beast(e[1])
 				if b and b.gen > s.leader.gen: s.lead_young(b)
 		s.events.clear()
+
+	## A home it knows costs a long way round.
+	func _know(i: int) -> void:
+		if greedy or homes_known.has(i): return
+		homes_known[i] = true
+		var h := s.homes[i]
+		for j in Island.NZ:
+			for x in Island.NX:
+				if Vector2(x - 22, j - 16).distance_to(h.p) < float(h.r) + 0.5: _astar.set_point_weight_scale(Vector2i(x, j), 8.0)
+		path.clear()
+
+	## The known home with a living owner this place is in, or -1.
+	func _in_home(p: Vector2, more := 0.0) -> int:
+		for i: int in homes_known:
+			if int(s.homes[i].id) >= 0 and p.distance_to(s.homes[i].p) < float(s.homes[i].r) + more: return i
+		return -1
+
+	## Along the shore to the reef, round it just outside its rocks, and back to land.
+	func _lay_way() -> void:
+		var isl := s.isl
+		var z_end := end if end != 0.0 else (1.0 if isl.goal.y >= 0.0 else -1.0)
+		var x0 := 1e9
+		var x1 := -1e9
+		var z := 0.0
+		var count_n := 0
+		var deep := 0.0
+		for i in isl.sea.reef:
+			var q := isl.sea.rocks[i]
+			if signf(q.y) != z_end: continue
+			x0 = minf(x0, q.x - q.z)
+			x1 = maxf(x1, q.x + q.z)
+			z += q.y
+			count_n += 1
+			deep = maxf(deep, isl.sea.beyond(Vector2(q.x, q.y)) + q.z)
+		z /= maxf(count_n, 1)
+		var out := deep + 0.35 if s._fins(s.leader) > 0 else 6.0
+		way = PackedVector2Array([isl.sea.place(Vector2(x0 - 0.4, z), -0.9), isl.sea.place(Vector2(x0 - 0.4, z), out),
+			isl.sea.place(Vector2((x0 + x1) * 0.5, z), out), isl.sea.place(Vector2(x1 + 0.3, z), out), isl.sea.place(Vector2(x1 + 1.0, z), -1.3)])
+
+	func _round(w: WildSim.Wish, l: WildSim.Beast) -> void:
+		if way.is_empty(): _lay_way()
+		if leg == 0:
+			w.move = go(way[0])
+			if l.pos.distance_to(way[0]) < 0.8: leg = 1
+			return
+		# washed back: from the start of the way again
+		if l.winded and not l.swims and l.pos.x < way[2].x: leg = 0
+		if leg >= way.size():
+			w.move = go(s.isl.goal)
+			return
+		var to := way[leg]
+		if l.pos.distance_to(to) < 0.6 or (leg >= 2 and leg < 4 and l.pos.x > to.x - 0.2): leg += 1
+		# a breath before the deep part
+		if leg == 1 and not l.swims and l.breath < 0.97 and l.out > -0.5: return
+		w.move = (to - l.pos).normalized()
+		var left := l.pos.distance_to(to)
+		for i in range(mini(leg, way.size() - 1), way.size() - 1): left += way[i].distance_to(way[i + 1])
+		w.run = not l.swims or l.breath * l.kin.lungs > 0.047 * maxf(left - 2.5, 1.0) + 0.05
+		if stuck > 1.5: w.move = w.move.rotated(sin(s.time * 2.0) * 1.4)
 
 	func go(to: Vector2) -> Vector2:
 		var l := s.leader
@@ -181,7 +250,18 @@ class Bot:
 		if s.beat.kind == "gust" and s.beat.t > -0.6 and not s.crossed: w.crouch = true
 		if cross_only:
 			why = "cross"
-			_cross(w, l, s.isl.barrier)
+			if sea and not s.crossed: _round(w, l)
+			else: _cross(w, l, s.isl.barrier)
+			return w
+		# homes: it learns them, runs out at a growl and keeps away unless it starves
+		for i in s.homes.size():
+			var owner: WildSim.Beast = s.get_beast(int(s.homes[i].id)) if int(s.homes[i].id) >= 0 else null
+			if owner and owner.pos.distance_to(s.homes[i].p) < 3.0 and l.pos.distance_to(owner.pos) < 6.0: _know(i)
+		var inside := -1 if greedy or l.food < 0.2 else _in_home(l.pos, 0.3)
+		if inside >= 0:
+			why = "out of a home"
+			w.move = (l.pos - (s.homes[inside].p as Vector2)).normalized()
+			w.run = l.breath > 0.2
 			return w
 		var grown := 0
 		var young := 0
@@ -221,6 +301,10 @@ class Bot:
 		else: sense = 0.0
 		var bar := s.isl.barrier
 		var ready := able(l.kin)
+		if sea and not ready and not s.crossed and s._fins(l) > 0:
+			why = "round"
+			_round(w, l)
+			return w
 		var side := s.isl.side_of(l.pos)
 		if (s.crossed and side >= 0) or (ready and side >= 0):
 			why = "goal"
@@ -267,6 +351,7 @@ class Bot:
 			if guard: d += at.distance_to(s.nests[s.home_nest].p) * 0.7
 			for q in s.beasts:
 				if q.role == 1 and q.alive() and q.pos.distance_to(at) < 3.0: d += 5.0
+			if l.food >= 0.3 and _in_home(at, 0.5) >= 0: d += 60.0
 			if d < bd:
 				bd = d
 				best = i

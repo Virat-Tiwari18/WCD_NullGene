@@ -22,6 +22,7 @@ var edges: Array = []              # per family: Array[PackedVector2Array]
 
 var _root: Node3D
 var _mats := {}
+var _painted := false              # clay of the island, not of the little pictures
 
 
 ## Sculpt and photograph them. host: any node in the tree, the viewport hangs on it for two frames.
@@ -56,6 +57,7 @@ func render(host: Node, body: Color, second: Color) -> void:
 	cam.size = CELL
 	cam.position = Vector3(CELL * (Kin.COUNT - 1) * 0.5, 0.0, 12.0)
 	cam.current = true
+	Look.plain_eye(cam)
 	view.add_child(cam)
 	for f in Kin.COUNT:
 		_root = Node3D.new()
@@ -86,7 +88,25 @@ func render(host: Node, body: Color, second: Color) -> void:
 		edges.append(loops)
 
 
-func _mat(c: Color) -> StandardMaterial3D:
+## The same sculpture as a thing that stands on an island: about 1.9 high, its middle at the origin, its face to +Z.
+## `mats` takes its materials, so that whoever shows it can make it glow (`emit`).
+static func figure(f: int, body: Color, second: Color, mats: Array[Material]) -> Node3D:
+	var me := ShaperIcons.new()
+	me._painted = true
+	me._root = Node3D.new()
+	me._root.name = "Figure"
+	me._sculpt(f, body, second)
+	for m: Material in me._mats.values(): mats.append(m)
+	return me._root
+
+
+func _mat(c: Color) -> Material:
+	if not _mats.has(c) and _painted:
+		var clay := ShaderMaterial.new()
+		clay.shader = Look.shader("clay")
+		clay.set_shader_parameter("colour", c)
+		clay.set_shader_parameter("print_scale", 1.6)
+		_mats[c] = clay
 	if not _mats.has(c):
 		var m := StandardMaterial3D.new()
 		m.albedo_color = c
@@ -175,14 +195,24 @@ func _slab(outline: PackedVector2Array, z: float, rim: float, c: Color) -> void:
 	var tris := Geometry2D.triangulate_polygon(outline)
 	var v := PackedVector3Array()
 	var norm := PackedVector3Array()
-	for q in outline:
-		v.append(Vector3(q.x, q.y, z + rim * 0.55))
-		norm.append(Vector3(0, 0, 1))
+	var idx := PackedInt32Array()
+	for face: float in [1.0, -1.0]:                      # front and back, each wound so that it looks outwards
+		var base := v.size()
+		for q in outline:
+			v.append(Vector3(q.x, q.y, z + rim * 0.55 * face))
+			norm.append(Vector3(0, 0, face))
+		for k in range(0, tris.size(), 3):
+			var a := outline[tris[k]]
+			var b := outline[tris[k + 1]]
+			var d := outline[tris[k + 2]]
+			var clockwise := (b - a).cross(d - a) < 0.0
+			if clockwise == (face > 0.0): idx.append_array([base + tris[k], base + tris[k + 1], base + tris[k + 2]])
+			else: idx.append_array([base + tris[k], base + tris[k + 2], base + tris[k + 1]])
 	var arr := []
 	arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = v
 	arr[Mesh.ARRAY_NORMAL] = norm
-	arr[Mesh.ARRAY_INDEX] = tris
+	arr[Mesh.ARRAY_INDEX] = idx
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	var mi := MeshInstance3D.new()

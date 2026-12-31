@@ -771,7 +771,7 @@ func _weigh(p: Vector3, n: Vector3) -> void:
 		var kk := maxf(_g0[bg] * 0.5, 0.03)
 		wg = smoothstep(0.0, 1.0, clampf(0.5 + (ds - bd) / (2.0 * kk), 0.0, 1.0))
 		if _pb[bi] == -2 or under_shell: wg = 0.0
-		var on := clampf(0.5 + (ds - bd) / 0.05, 0.0, 1.0)
+		var on := smoothstep(0.0, 1.0, clampf(0.5 + (ds - bd) / 0.13, 0.0, 1.0))      # over a few corners of the mesh, or the edge is a saw
 		match _gk[bg]:
 			Kind.LEG, Kind.ARM:
 				col.a = on * smoothstep(0.72, 1.0, bt)
@@ -1305,10 +1305,93 @@ func _fins_and_wings() -> void:
 				var at := skin_at(p.u, sd[1])
 				var way := (_normal * 0.6 + Vector3(sd[0] * 0.8, 0.25, 0.25)).normalized() if sd[0] != 0.0 else _normal
 				var b0 := _bone(at)
-				var ln: float = (0.92 if int(p.k) == 0 else 0.8) * p.l * size
-				var b1 := _bone(at + way * ln * 0.5)
-				_fan(at - way * 0.05, way, Vector3(0, 0.08, 1), ln, (0.34 if int(p.k) == 0 else 0.22) * p.t * size, [[b0, 0, 0.0], [b1, 0, 0.0]], 5 if int(p.k) == 0 else 3, Color(0.85, 0, 0, 0), 0.18)
-				o.wings.append({"u": float(p.u), "b": [b0, b1], "at": at, "mid": at + way * ln * 0.5, "way": way, "side": sd[0], "len": ln})
+				var ln: float = (0.92 if int(p.k) == 0 else 1.05) * p.l * size
+				var wide: float = (0.62 if int(p.k) == 0 else 0.42) * p.t * size
+				var mid := _wing(at, way, ln, wide, b0, 1 if int(p.k) != 0 else 0, sqrt(size))
+				o.wings.append({"u": float(p.u), "b": [b0, o.rest.size() - 1], "at": at, "mid": mid, "way": way, "side": sd[0], "len": ln})
+
+
+## A wing of clay: an arm, fingers that spread from its wrist, and a skin between them, hollow between two fingers and at the edge.
+## way: along the arm. The outer half hangs on a bone of its own at the wrist, whose place it returns. form 1: longer and narrower.
+func _wing(at: Vector3, way: Vector3, ln: float, wide: float, b0: int, form: int, thick: float) -> Vector3:
+	var back := (Vector3(0, 0.08, 1) - way * (way.z + 0.08 * way.y)).normalized()
+	var nor := way.cross(back).normalized()
+	if nor.y < 0.0: nor = -nor
+	# in its own plane: x along the arm, y to the tail
+	var shoulder := Vector2(-0.05, 0.0)
+	var wrist := Vector2(0.42, -0.20)
+	var ends: Array[Vector2] = [Vector2(1.0, 0.06), Vector2(0.93, 0.56), Vector2(0.68, 0.92), Vector2(0.36, 0.98)]
+	var hip := Vector2(0.02, 0.62)
+	if form == 1:
+		ends = [Vector2(1.0, 0.34), Vector2(0.80, 0.72), Vector2(0.46, 0.92)]
+		hip = Vector2(0.02, 0.70)
+	var put := func(q: Vector2) -> Vector3: return at + way * q.x * ln + back * q.y * wide + nor * 0.09 * ln * sin(PI * clampf(q.x, 0.0, 1.0))
+	var held := func(q: Vector2) -> Array: return [b0, 0, smoothstep(0.28, 0.58, q.x)]
+	var joint: Vector3 = put.call(wrist)
+	var b1 := _bone(joint)
+	# the skin: one hollow piece between every two fingers, and one between the last finger and the flank
+	const S := 5
+	const T := 4
+	const SKIN := Color(0.85, 0, 0, 0)
+	for piece in ends.size():
+		var first := _v.size()
+		for side: float in [1.0, -1.0]:
+			for k in S + 1:
+				var s := float(k) / S
+				for a in T + 1:
+					var t := float(a) / T
+					var bow := sin(PI * t)
+					var q: Vector2
+					if piece < ends.size() - 1: q = wrist + ((ends[piece] - wrist).lerp(ends[piece + 1] - wrist, t)) * s * (1.0 - 0.20 * bow * s)
+					else:
+						var v := s * (1.0 - 0.18 * bow)
+						q = (wrist + (ends[piece] - wrist) * v).lerp(shoulder + (hip - shoulder) * v, t)
+					var over := lerpf(0.011, 0.005, s)
+					_v.append((put.call(q) as Vector3) - nor * (0.07 * wide * bow * s) + nor * over * side)
+					var tilt := cos(PI * t) * 0.42 * s
+					var go := (ends[mini(piece + 1, ends.size() - 1)] - ends[piece]) if piece < ends.size() - 1 else Vector2(-1.0, 0.0)
+					_n.append((nor * side + (way * go.x * ln + back * go.y * wide).normalized() * tilt * side).normalized())
+					_c.append(SKIN)
+					_h.append(0.5)
+					var f: float = held.call(q)[2]
+					_b.append_array([b0, b1, 0, 0])
+					_w.append_array([1.0 - f, f, 0.0, 0.0])
+		var row := T + 1
+		var under := (S + 1) * row
+		for k in S:
+			for a in T:
+				var q := first + k * row + a
+				_face3(q, q + 1, q + row, nor)
+				_face3(q + 1, q + row + 1, q + row, nor)
+				_face3(q + under, q + under + 1, q + under + row, -nor)
+				_face3(q + under + 1, q + under + row + 1, q + under + row, -nor)
+		for a in T:                                               # the edge
+			var q := first + S * row + a
+			var out := (_v[q] - joint).normalized()
+			_face3(q, q + 1, q + under, out)
+			_face3(q + 1, q + under + 1, q + under, out)
+	# the arm goes on into the first finger; the others start at the wrist
+	const BONE := Color(0, 0, 0, 0)
+	for i in ends.size():
+		var line: Array[Vector2] = [wrist, wrist.lerp(ends[i], 0.35), wrist.lerp(ends[i], 0.7), ends[i]]
+		var fat: Array[float] = [0.034, 0.029, 0.021, 0.010]
+		if i == 0:
+			line = [shoulder, Vector2(0.20, -0.17), wrist, wrist.lerp(ends[0], 0.35) + Vector2(0.0, -0.05), wrist.lerp(ends[0], 0.7) + Vector2(0.0, -0.03), ends[0]]
+			fat = [0.082, 0.064, 0.056, 0.043, 0.029, 0.012]
+		var pts: Array[Vector3] = []
+		var holds: Array = []
+		for q in line:
+			pts.append(put.call(q))
+			holds.append([b0, b1, held.call(q)[2]])
+		_sweep(pts, _scaled(fat, thick), BONE, holds, 7, Vector3.ZERO, 1.0, 0.0)
+	_cone(joint - back * 0.03 * thick, (way * 0.35 - back).normalized(), 0.12 * thick, 0.024 * thick, Color(0, 1, 0, 0), [b0, b1, 1.0], way * 0.6)
+	return joint
+
+
+## A triangle that is seen from the side n points to.
+func _face3(a: int, b: int, c: int, n: Vector3) -> void:
+	if (_v[b] - _v[a]).cross(_v[c] - _v[a]).dot(n) > 0.0: _i.append_array([a, c, b])
+	else: _i.append_array([a, b, c])
 
 
 func _spikes() -> void:

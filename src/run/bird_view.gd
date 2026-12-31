@@ -21,7 +21,6 @@ const BACK := 0.45                 # the middle of the bird stands this far behi
 const HANG := 1.15                 # a carried animal's feet hang this far under the bird's
 const CRUMBS := 18
 const PUFF_TIME := 0.9
-const CLAY := "res://src/creature/shaders/clay_part.gdshader"
 
 # the colours of its clay
 const PLUM := Color("#4E3B55")
@@ -389,7 +388,7 @@ func _part(p_name: String, mesh: Mesh, mat: Material, at: Vector3, shadows: bool
 
 func _clay(base: Color, second: Color) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
-	m.shader = load(CLAY)
+	m.shader = Look.shader("clay_part")
 	m.set_shader_parameter("tex_clay", load("res://assets/textures/tex_clay.png"))
 	m.set_shader_parameter("base_colour", base)
 	m.set_shader_parameter("second_colour", second)

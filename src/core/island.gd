@@ -63,7 +63,7 @@ var sites: Array[Vector2] = []       # where a nest can be built: two before the
 var pits := PackedVector2Array()     # what lies hidden in the mist or under the ground
 var wall := PackedVector2Array()     # the bushes of the hedge, the stones of the rockfall
 var things: Array[Vector3] = []      # x, z, kind: 0 a stone, 1 a stick
-var food_kind := PackedInt32Array()  # per food spot: 0 low berries, 1 high ones, 2 nuts
+var food_kind := PackedInt32Array()  # per food spot: 0 low berries, 1 high ones, 2 nuts, 3 mussels
 var surf := PackedFloat32Array()    # wild islands: the ground per grid point, ready for feet
 var sea: Sea = null                  # wild islands: the water round it (see Sea)
 var _bend := 0.0
@@ -113,6 +113,10 @@ static func make_wild(p_seed: String, p_wind: float, p_water: float, p_slope: fl
 	s.surf.resize(N)
 	for n in N: s.surf[n] = s.surface(n)
 	s.sea = Sea.make(s)
+	# mussels come last, so nothing that places things by food changes
+	for p in s.sea.mussels:
+		s.food.append(p)
+		s.food_kind.append(3)
 	return s
 
 

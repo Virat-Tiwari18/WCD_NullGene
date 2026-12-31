@@ -147,6 +147,7 @@ func _build(homes: Array[Dictionary]) -> void:
 static func rises(mat: ShaderMaterial, land: IslandView) -> void:
 	var like := land.make_prop_mat(Color.WHITE, Color.WHITE)
 	for k: String in ["seen", "grid", "blank_y"]: mat.set_shader_parameter(k, like.get_shader_parameter(k))
+	mat.set_shader_parameter("coast_r", land.coast_tex)
 	mat.set_shader_parameter("pop", true)
 
 

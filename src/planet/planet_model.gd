@@ -1,6 +1,6 @@
 class_name PlanetModel
 extends Node3D
-## The whole planet as a clay ball of radius 1 (scale the node for any size), for between the islands, the title and the
+## The whole planet as a clay ball of radius 1, under one sea (scale the node for any size), for between the islands, the title and the
 ## ending. Five islands lie on it as raised patches with their own outline and height. One not reached yet is only a dashed
 ## outline pressed into the blank clay: a missing piece of the planet. It turns slowly, small clay clouds drift round it.
 
@@ -13,13 +13,15 @@ const TOP := 30                    # rings from the middle to the lip
 const LIP := 0.9                   # metres of rounded edge
 ## where each island sits: latitude, longitude in degrees
 const PLACES: Array[Vector2] = [Vector2(24, -144), Vector2(-20, -72), Vector2(20, 0), Vector2(-24, 72), Vector2(22, 144)]
-const INK := Color("#4a4038")
+const SEA := 1.026                   # the radius of the water the islands stand in
+const CHALK := Color("#f7f1e6")      # the dashes of a missing island, drawn on the water
 
 var less_motion := false
 var spin := 0.07                   # radians a second while nobody has turned it to an island
 var face := Vector3(0.0, 0.5, 0.866)   # turn_to() brings an island to face this way (model space): up and towards the camera
 
 var _globe: Node3D
+var _water: ShaderMaterial
 var _isles: Array[Island] = []
 var _land: Array[Node3D] = []
 var _mats: Array[ShaderMaterial] = []
@@ -54,13 +56,23 @@ func setup(plan: RunPlan) -> void:
 
 	_globe = Node3D.new()
 	add_child(_globe)
-	var ball := ShaderMaterial.new()
-	ball.shader = load("res://src/planet/shaders/ball.gdshader")
-	ball.set_shader_parameter("tex_clay", load("res://assets/textures/tex_clay.png"))
-	ball.set_shader_parameter("print_scale", 1.3)
-	_solid(Planet.ball_mesh(128, 96, 1.0), ball, _globe)
+	_water = ShaderMaterial.new()
+	_water.shader = Look.shader("globe_sea")
+	_solid(Planet.ball_mesh(128, 96, 1.0), _water, _globe).scale = Vector3.ONE * SEA
+	# the sea draws its shallows and foam from the outlines of the islands, one row each
+	var coasts := Image.create_empty(NA, COUNT, false, Image.FORMAT_RF)
+	var ups := PackedVector3Array()
+	var easts := PackedVector3Array()
 	for i in COUNT:
-		_build_island(i)
+		var out := _outline(_isles[i])
+		for a in NA: coasts.set_pixel(a, i, Color(out[a], 0.0, 0.0))
+		ups.append(_frame(i).y)
+		easts.append(_frame(i).x)
+		_build_island(i, out)
+	_water.set_shader_parameter("coasts", ImageTexture.create_from_image(coasts))
+	_water.set_shader_parameter("ups", ups)
+	_water.set_shader_parameter("easts", easts)
+	_water.set_shader_parameter("grown", _grown)
 	_build_clouds(plan.seed_text)
 
 
@@ -127,6 +139,7 @@ func _process(delta: float) -> void:
 
 func _set_grown(i: int, g: float) -> void:
 	_grown[i] = g
+	_water.set_shader_parameter("grown", _grown)
 	_mats[i].set_shader_parameter("grown", g)
 	_land[i].visible = g > 0.0
 	_dash[i].visible = g < 0.3
@@ -206,9 +219,8 @@ func _colour(isl: Island, p: Vector2) -> Color:
 	return c * clampf(0.86 + (y - 0.9) * 0.14, 0.7, 1.2)          # higher ground is paler, so the shape reads
 
 
-func _build_island(i: int) -> void:
+func _build_island(i: int, out: PackedFloat32Array) -> void:
 	var isl := _isles[i]
-	var out := _outline(isl)
 	var rings := TOP + 6
 	var verts := PackedVector3Array()
 	var cols := PackedColorArray()
@@ -260,8 +272,7 @@ func _build_island(i: int) -> void:
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	var m := ShaderMaterial.new()
-	m.shader = load("res://src/planet/shaders/land.gdshader")
-	m.set_shader_parameter("tex_clay", load("res://assets/textures/tex_clay.png"))
+	m.shader = Look.shader("globe_land")
 	_mats.append(m)
 	_land.append(_solid(mesh, m, _globe))
 	_dash.append(_build_dashes(i, out))
@@ -308,10 +319,11 @@ func _build_dashes(i: int, out: PackedFloat32Array) -> MeshInstance3D:
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	var m := StandardMaterial3D.new()
-	m.albedo_color = INK
+	m.albedo_color = CHALK
 	m.roughness = 1.0
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var mi := _solid(mesh, m, _globe)
+	mi.scale = Vector3.ONE * SEA
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mi
 
@@ -370,12 +382,11 @@ func _ball(radius: float, segments: int) -> SphereMesh:
 	return s
 
 
-func _clay(c: Color) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = c
-	m.roughness = 0.9
-	m.metallic_specular = 0.15
-	m.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT_WRAP
+func _clay(c: Color) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = Look.shader("clay")
+	m.set_shader_parameter("colour", c)
+	m.set_shader_parameter("weathered", 0.0)
 	return m
 
 

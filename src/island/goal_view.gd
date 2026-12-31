@@ -9,6 +9,7 @@ extends Node3D
 
 const ROUND := 1.9                        # the animals gather outside this radius
 const PEBBLE := -2                        # a loose island: nothing but a pebble in the egg
+const OF_FAMILY := 100                    # + a family of Kin: the leader version's parts, as the pictures on the table show them
 const EMPTY := -1                         # the empty nest: your species is the missing piece
 
 const FLOOR := 0.13                       # where the egg stands
@@ -36,6 +37,7 @@ static var _meshes := {}                  # name -> Mesh, all made from constant
 
 var gene := PEBBLE
 var looks: Looks
+var watched := Vector3.INF                # who looks at it: the part that comes out turns its face there
 
 var _u := 0.0
 var _clock := 0.0
@@ -56,11 +58,12 @@ var _land := Quaternion.IDENTITY          # how the upper half lies when it has 
 var _land_at := Vector3.ZERO
 
 
-## gene: 0..5 the part in the egg; -1 the empty nest; -2 a loose island: a pebble in the egg. `p_looks`: whose clay the part is.
+## gene: 0..5 the part in the egg; -1 the empty nest; -2 a loose island: a pebble in the egg; OF_FAMILY + a family of Kin.
+## `p_looks`: whose clay the part is.
 static func make(p_gene: int, p_looks: Looks) -> GoalView:
 	var g := GoalView.new()
 	g.name = "Goal"
-	g.gene = clampi(p_gene, PEBBLE, 5)
+	g.gene = p_gene if p_gene >= OF_FAMILY else clampi(p_gene, PEBBLE, 5)
 	g.looks = p_looks if p_looks else golden_looks()
 	g._build()
 	return g
@@ -167,6 +170,11 @@ func _fill_rise() -> void:
 		_rise.add_child(stone)
 		_rise_mats.append(m)
 		return
+	if gene >= OF_FAMILY:
+		var fig := ShaperIcons.figure(gene - OF_FAMILY, FleshBody.vivid(looks.base), FleshBody.vivid(looks.second), _rise_mats)
+		fig.scale = Vector3.ONE * PART_ACROSS / 1.8
+		_rise.add_child(fig)
+		return
 	var whole := Node3D.new()
 	whole.name = "Whole"
 	_rise.add_child(whole)
@@ -174,6 +182,7 @@ func _fill_rise() -> void:
 	if gene == CreatureView.SHELL:
 		# the token's shell is a bare half ball, which reads as another egg: a ridged one with a lip, like the drawing
 		var mat := PartToken.material(looks.base, looks.second)
+		mat.shader = Look.shader("clay_part")
 		var shell := _mi("Shell", _cached("shell", _shell_mesh), mat)
 		whole.add_child(shell)
 		_rise_mats.append(mat)
@@ -296,14 +305,20 @@ func _pose() -> void:
 	var where := Vector3(0, lerpf(RISE_FROM, RISE_TO, e) + bob, 0)
 	var size := 0.42 + 0.58 * e + (0.0 if _calm else 0.16 * sin(PI * r))
 	# pairs (eyes, legs, feelers) sway and go on looking at you; the others turn right round
-	var turning := sin(_clock * 0.8) * (0.35 if gene == 0 else 0.6) if gene in [0, 1, 5] else _clock * 0.55
+	var turning := sin(_clock * 0.8) * (0.35 if gene == 0 else 0.6) if gene in [0, 1, 5] or gene >= OF_FAMILY else _clock * 0.55
 	var yaw := 0.0 if _calm else (e - 1.0) * TAU * 0.75 + turning * done
-	_rise.transform = Transform3D(Basis(Vector3.RIGHT, 0.22) * Basis(Vector3.UP, yaw) * Basis.from_scale(Vector3.ONE * size), where)
+	var facing := 0.0
+	if watched.is_finite() and is_inside_tree():
+		var way := global_transform.affine_inverse() * watched
+		facing = atan2(way.x, way.z)
+	_rise.transform = Transform3D(Basis(Vector3.UP, facing) * Basis(Vector3.RIGHT, 0.22) * Basis(Vector3.UP, yaw) * Basis.from_scale(Vector3.ONE * size), where)
 	for m in _rise_mats:
 		if m is StandardMaterial3D:
 			(m as StandardMaterial3D).emission_energy_multiplier = 0.18 * e
 		elif gene == PEBBLE:
 			(m as ShaderMaterial).set_shader_parameter("warm", 0.06 + 0.22 * e)
+		elif gene >= OF_FAMILY:
+			(m as ShaderMaterial).set_shader_parameter("emit", 0.10 * e)
 		else:
 			(m as ShaderMaterial).set_shader_parameter("glow", Color(1.0, 0.66, 0.18, 0.22 * e))
 	_halo.visible = r > 0.0
@@ -370,7 +385,7 @@ static func _cached(key: String, maker: Callable) -> Mesh:
 
 static func _clay(kind: String) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
-	m.shader = load(SHADERS + "nest.gdshader")
+	m.shader = Look.shader("nest")
 	m.set_shader_parameter("tex_clay", load("res://assets/textures/tex_clay.png"))
 	m.set_shader_parameter("warm", {"nest": 0.07, "crumb": 0.16}.get(kind, 0.03))
 	return m
@@ -378,7 +393,7 @@ static func _clay(kind: String) -> ShaderMaterial:
 
 static func egg_material(speck_a: Color, speck_b: Color) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
-	m.shader = load(SHADERS + "egg.gdshader")
+	m.shader = Look.shader("egg")
 	m.set_shader_parameter("tex_clay", load("res://assets/textures/tex_clay.png"))
 	m.set_shader_parameter("speck_a", speck_a)
 	m.set_shader_parameter("speck_b", speck_b)
@@ -788,9 +803,40 @@ static func _through(p: Array, closed: bool, n := 8) -> PackedVector2Array:
 	return out
 
 
+static func _mirror(p: Array) -> Array:
+	var out: Array = []
+	for q: Vector2 in p: out.append(Vector2(-q.x, q.y))
+	return out
+
+
 ## The strokes of one part: [[points, closed], ...].
 static func _strokes(g: int) -> Array:
 	match g:
+		OF_FAMILY + Kin.EYES: return _strokes(0)
+		OF_FAMILY + Kin.LEGS: return _strokes(1)
+		OF_FAMILY + Kin.SHELL: return _strokes(2)
+		OF_FAMILY + Kin.FINS: return _strokes(3)
+		OF_FAMILY + Kin.SPIKES: return _strokes(4)
+		OF_FAMILY + Kin.FEELERS: return _strokes(5)
+		OF_FAMILY + Kin.MOUTH:        # wide lips and the teeth between them
+			var bite := PackedVector2Array([Vector2(-0.72, 0.18), Vector2(-0.48, -0.16), Vector2(-0.24, 0.24), Vector2(0.0, -0.18), Vector2(0.24, 0.24), Vector2(0.48, -0.16), Vector2(0.72, 0.18)])
+			return [[_round(0.0, 0.0, 1.06, 0.74), true], [bite, false]]
+		OF_FAMILY + Kin.ARMS:         # an arm hanging down, the hand spread
+			var half := [Vector2(-0.30, 1.04), Vector2(-0.22, 0.50), Vector2(-0.32, 0.14), Vector2(-0.66, -0.08), Vector2(-0.98, -0.30), Vector2(-0.90, -0.58),
+					Vector2(-0.62, -0.50), Vector2(-0.42, -0.42), Vector2(-0.52, -0.82), Vector2(-0.30, -1.04), Vector2(-0.12, -0.82), Vector2(0.0, -0.48)]
+			return [[_through(half, false), false], [_through(_mirror(half), false), false]]
+		OF_FAMILY + Kin.TAIL:         # curled up, with a ball at the end
+			return [[_through([Vector2(-1.02, -0.26), Vector2(-0.70, -0.20), Vector2(-0.20, -0.42), Vector2(0.18, -0.30), Vector2(0.26, 0.02), Vector2(0.08, 0.36)], false), false],
+					[_through([Vector2(-1.02, -0.82), Vector2(-0.40, -0.98), Vector2(0.28, -0.80), Vector2(0.68, -0.32), Vector2(0.62, 0.14), Vector2(0.48, 0.38)], false), false],
+					[_round(0.32, 0.72, 0.34, 0.34), true]]
+		OF_FAMILY + Kin.WINGS:        # one wing, spread
+			var wing := _through([Vector2(-1.02, -0.58), Vector2(-0.72, 0.22), Vector2(-0.10, 0.74), Vector2(1.02, 0.92)], false)
+			wing.append_array(_through([Vector2(1.02, 0.92), Vector2(0.72, 0.34), Vector2(0.88, -0.14)], false))
+			wing.append_array(_through([Vector2(0.88, -0.14), Vector2(0.46, -0.10), Vector2(0.30, -0.66)], false))
+			wing.append_array(_through([Vector2(0.30, -0.66), Vector2(-0.08, -0.42), Vector2(-0.40, -0.90)], false))
+			wing.append_array(_through([Vector2(-0.40, -0.90), Vector2(-0.60, -0.56), Vector2(-1.02, -0.58)], false))
+			return [[wing, true], [_through([Vector2(-0.50, 0.12), Vector2(-0.12, -0.10), Vector2(0.20, -0.46)], false), false],
+					[_through([Vector2(-0.34, 0.36), Vector2(0.24, 0.24), Vector2(0.70, 0.0)], false), false]]
 		0:        # two eyes, looking
 			return [[_round(-0.56, 0.02, 0.47, 0.56), true], [_round(0.56, 0.02, 0.47, 0.56), true],
 					[_round(-0.46, -0.10, 0.18, 0.20), true], [_round(0.46, -0.10, 0.18, 0.20), true]]

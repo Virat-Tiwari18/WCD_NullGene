@@ -60,6 +60,7 @@ func _build(looks: Looks) -> void:
 		mi.name = "Clay"
 		mi.mesh = _lump
 		var mat := PartToken.material(looks.base, looks.second)
+		mat.shader = Look.shader("clay_part")
 		mat.set_shader_parameter("glow", Color(looks.base.r, looks.base.g, looks.base.b, 0.08))
 		mi.material_override = mat
 		_body.add_child(mi)

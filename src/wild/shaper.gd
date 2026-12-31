@@ -78,6 +78,7 @@ var _open := false
 var _field: FleshBaker
 var _mats: Array[ShaderMaterial] = []
 var _glow: ShaderMaterial
+var _hair: ShaderMaterial            # of a furry one, null
 var _layer: CanvasLayer
 var _marks: ShaperMarks
 var _clay_balls: Array[Dictionary] = []
@@ -144,6 +145,8 @@ func open(p_kin: Kin, p_clay: int, p_missing: int, p_meat: float, p_studio: Stud
 	_glow = ShaderMaterial.new()
 	_glow.shader = shader
 	_mats[0].next_pass = _glow
+	_hair = FleshBody.fringe(_mats[0], kin.design) if kin.furry() else null
+	_glow.next_pass = _hair
 	body = FleshBody.new()
 	add_child(body)
 	body.size = 1.0
@@ -597,7 +600,9 @@ func _changed() -> void:
 	kin.grow()
 	_field = null
 	_rev += 1
-	if not _mats.is_empty(): FleshBody.paint(_mats, kin.looks, kin.has(Kin.GLANDS, false))
+	if _mats.is_empty(): return
+	FleshBody.paint(_mats, kin.looks, kin.has(Kin.GLANDS, false))
+	if _hair: FleshBody.comb(_hair, _mats[0], kin.design)
 
 
 ## Lay the eggs: hand the new generation over.
@@ -1512,9 +1517,8 @@ func _puff_out() -> void:
 	var mesh := SphereMesh.new()
 	mesh.radius = 1.0
 	mesh.height = 2.0
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = colour
-	mat.roughness = 0.75
+	var mat := _table_clay()
+	mat.set_shader_parameter("colour", colour)
 	var back := body.place(0.25, Vector3(0.0, body.flesh.box.end.y, body.flesh.nodes[0].z * 0.5))
 	for i in 6:
 		var mi := MeshInstance3D.new()
@@ -1544,6 +1548,13 @@ func _roll_puff(dt: float) -> void:
 
 # ------------------------------------------------------------------ clay: a ball for every piece the body may carry
 
+# the clay of the island, indoors: no rain, no frost, no season on it
+static func _table_clay() -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = Look.shader("clay")
+	m.set_shader_parameter("weathered", 0.0)
+	return m
+
 func _make_clay() -> void:
 	var s := SphereMesh.new()
 	s.radius = 1.0
@@ -1551,9 +1562,7 @@ func _make_clay() -> void:
 	for i in clay:
 		var mi := MeshInstance3D.new()
 		mi.mesh = s
-		var m := StandardMaterial3D.new()
-		m.roughness = 0.75
-		m.metallic_specular = 0.3
+		var m := _table_clay()
 		mi.material_override = m
 		add_child(mi)
 		_clay_balls.append({"mi": mi, "mat": m, "k": 0.0})
@@ -1584,4 +1593,4 @@ func _roll_clay(delta: float) -> void:
 		mi.position = home.lerp(to, e) + Vector3(0.0, r + sin(PI * e) * (0.0 if less_motion else 0.12), 0.0)
 		mi.scale = Vector3.ONE * r * (1.0 - smoothstep(0.82, 1.0, k))
 		mi.visible = k < 0.999
-		(c.mat as StandardMaterial3D).albedo_color = Color("#cfc3b0").lerp(colour, smoothstep(0.1, 0.7, k))
+		(c.mat as ShaderMaterial).set_shader_parameter("colour", Color("#cfc3b0").lerp(colour, smoothstep(0.1, 0.7, k)))

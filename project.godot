@@ -37,3 +37,67 @@ planet_r={
 "type": "float",
 "value": 15.0
 }
+look_sun={
+"type": "vec3",
+"value": Vector3(0.68, -0.72, -0.14)
+}
+look_shade={
+"type": "vec3",
+"value": Vector3(0.46, 0.44, 0.66)
+}
+look_sky={
+"type": "vec3",
+"value": Vector3(0.8, 0.88, 0.9)
+}
+season={
+"type": "vec4",
+"value": Vector4(1, 1, 1, 0)
+}
+look_eye={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
+look_me={
+"type": "vec3",
+"value": Vector3(0, -99, 0)
+}
+look_clouds={
+"type": "float",
+"value": 0.0
+}
+look_ember={
+"type": "float",
+"value": 0.0
+}
+look_t={
+"type": "float",
+"value": 0.0
+}
+wet={
+"type": "float",
+"value": 0.0
+}
+frost={
+"type": "float",
+"value": 0.0
+}
+look_noise={
+"type": "sampler2D",
+"value": "res://src/look/tex/look_noise.png"
+}
+look_grit={
+"type": "sampler2D",
+"value": "res://src/look/tex/look_grit.png"
+}
+look_clay={
+"type": "sampler2D",
+"value": "res://src/look/tex/look_clay.png"
+}
+look_rock={
+"type": "sampler2D",
+"value": "res://src/look/tex/look_rock.png"
+}
+look_solid={
+"type": "sampler3D",
+"value": "res://src/look/tex/look_solid.png"
+}

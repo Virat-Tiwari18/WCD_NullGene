@@ -4,7 +4,6 @@ extends Node3D
 ## distance walked, knees and elbows follow, tails and feelers trail behind. Works for any number of legs, also none (then it hops).
 ## The view sets `at`, `yaw`, `vel` and the moods, then calls step(dt).
 
-const SHADERS := "res://src/flesh/shaders/"
 const FIDGETS := {                    # seconds, weight
 	"ear": [0.42, 3.0], "tail": [0.8, 2.0], "tilt": [0.9, 2.0], "wings": [1.1, 1.5],
 	"shiver": [0.5, 1.0], "scratch": [0.7, 1.5], "yawn": [1.2, 1.0]}
@@ -113,10 +112,10 @@ var _hind: Array[int] = []           # the two rearmost feet, of an animal with 
 
 static func materials(looks: Looks, shock := false) -> Array[ShaderMaterial]:
 	var m := ShaderMaterial.new()
-	m.shader = load(SHADERS + "flesh.gdshader")
+	m.shader = Look.shader("flesh")
 	m.set_shader_parameter("tex_clay", load("res://assets/textures/tex_clay.png"))
 	var e := ShaderMaterial.new()
-	e.shader = load(SHADERS + "flesh_eye.gdshader")
+	e.shader = Look.shader("eye")
 	var out: Array[ShaderMaterial] = [m, e]
 	paint(out, looks, shock)
 	return out
@@ -132,10 +131,25 @@ static func paint(mats: Array[ShaderMaterial], looks: Looks, shock := false) -> 
 	m.set_shader_parameter("base_colour", vivid(looks.base))
 	m.set_shader_parameter("second_colour", vivid(looks.second if looks.pattern < 4 else Looks.mark(looks.base, looks.second)))
 	m.set_shader_parameter("pattern", float(looks.pattern))
+	m.set_shader_parameter("fuzz", 1.0 if looks.fur > 0.5 else 0.0)       # Kin.furry()
 	m.set_shader_parameter("pale_colour", looks.base.lerp(Color("efe0c0"), 0.80))
 	m.set_shader_parameter("paw_colour", looks.base.lerp(looks.second, 0.35).darkened(0.22))
 	m.set_shader_parameter("gland_colour", Color("ffd21f") if shock else (Color("e8327c") if absf(looks.base.h - 0.93) > 0.10 else Color("8fe02a")))
 	m.set_shader_parameter("gland_glow", 0.35 if shock else 0.0)
+
+
+## The short hair on the outline of a furry animal: a second pass over its skin `skin`. comb() gives it the skin's colours again.
+static func fringe(skin: ShaderMaterial, design: Design) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = Look.shader("fringe")
+	m.set_shader_parameter("long", 0.032)
+	comb(m, skin, design)
+	return m
+
+
+static func comb(hair: ShaderMaterial, skin: ShaderMaterial, design: Design) -> void:
+	for q: String in ["base_colour", "second_colour", "pattern"]: hair.set_shader_parameter(q, skin.get_shader_parameter(q))
+	hair.set_shader_parameter("tail_z", design.spine[design.spine.size() - 1].y if not design.spine.is_empty() else 0.62)
 
 
 func setup(f: Flesh, mats: Array[ShaderMaterial]) -> void:
@@ -796,13 +810,14 @@ func step(dt: float) -> void:
 		var full := minf(_fly / 0.7, 1.0) * calm      # 0.7 is what flying without gliding reaches
 		var beat := sin(TAU * _flap) * lerpf(0.60, 0.07, _gl) * full
 		var tip := sin(TAU * (_flap - 0.20)) * lerpf(0.45, 0.05, _gl) * full - droop
+		# at rest they stand half open on the back, their hollow side to the tail: seen from behind they are wings. In the air they lie flat
 		var fold := 1.0 - _wing
-		var up := 0.25 * held + 0.35 * stretch
-		var in1 := b * Basis(Vector3.UP, -s * 1.05 * fold) * Basis(Vector3(0, 0, 1), s * (beat + up - 0.25 * fold + 0.05 * sin(time * 1.3)))
+		var up := 0.25 * held + 0.35 * stretch + fold * (0.34 + 0.07 * calm * sin(phase * TAU * 2.0) * clampf(v * 0.3, 0.0, 1.0))
+		var in1 := b * Basis(Vector3.UP, -s * 0.50 * fold) * Basis(Vector3(0, 0, 1), s * (beat + up + 0.05 * sin(time * 1.3))) * Basis(w.way, s * 1.0 * fold)
 		var root := _att(w.u, w.at)
 		var arm: Vector3 = w.mid - w.at
 		skel.set_bone_pose(w.b[0], Transform3D(in1, root))
-		skel.set_bone_pose(w.b[1], Transform3D(in1 * Basis(Vector3.UP, -s * 0.9 * fold) * Basis(Vector3(0, 0, 1), s * tip), root + in1 * arm))
+		skel.set_bone_pose(w.b[1], Transform3D(in1 * Basis(Vector3.UP, -s * 0.45 * fold) * Basis(Vector3(0, 0, 1), s * tip), root + in1 * arm))
 	_fresh = false
 
 

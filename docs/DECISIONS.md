@@ -69,3 +69,5 @@ Shown first as pictures and a clip from a look study made of the real game (`tes
 | Table | After a genetic step the animal trots a lap on the table and shows what it is good for. |
 | Left out, on purpose | Collision of tails and tentacles, three random upgrades to pick from, full natural selection, scored decisions of every animal, a radar of numbers, flat stand-ins for far animals. |
 | Controls | Space jumps and glides. F or the right mouse button uses the special part. Tab makes you a grown young one. The old generation stays with the pack and walks past at the end. |
+| What comes out of the last nest of an island? | The part that was missing there, modelled in clay as on the table, with its dashed drawing on the egg. The pack turns to it and hops. |
+| Next (06:18) | One curated experience from the first start to the ending, then a zip with the Windows build and its documents, ready to upload. |

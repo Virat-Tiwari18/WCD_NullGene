@@ -1,6 +1,6 @@
 extends SceneTree
 ## The rules of the leader version, checked without a window. Prints PASS or FAIL per check and exits with the number of fails.
-##   godot --headless --path . --script res://tests/wild_core.gd -- [barriers|fight|young|powers|larder|answers|speed]
+##   godot --headless --path . --script res://tests/wild_core.gd -- [barriers|fight|young|powers|larder|answers|speed|sea|fish|home|rain]
 
 var _t := Tuning.new()
 var _fails := 0
@@ -14,7 +14,7 @@ func _init() -> void:
 		return
 	_bot = load("res://tests/wild_bot.gd")
 	var only := OS.get_cmdline_user_args()
-	for part: String in ["barriers", "island", "young", "fight", "powers", "larder", "answers", "speed"]:
+	for part: String in ["barriers", "island", "young", "fight", "powers", "larder", "answers", "speed", "sea", "fish", "home", "rain"]:
 		if only.is_empty() or part in only: call("_" + part)
 	print("%d fails" % _fails)
 	quit(_fails)
@@ -257,8 +257,12 @@ func _larder() -> void:
 				sim.events.clear()
 				if sim._tick % 600 == 0 and sim.time > 60.0:
 					var all := 0
-					for f in sim.food_left: all += f
-					low += float(all) / (sim.food_left.size() * 4)
+					var bushes := 0
+					for i in sim.food_left.size():
+						if sim.isl.food_kind[i] == 3: continue
+						all += sim.food_left[i]
+						bushes += 4
+					low += float(all) / bushes
 					samples += 1
 		left[count] = low / samples
 	check(left[5] > 0.25, "five grazers leave %.0f%% on the bushes" % (left[5] * 100.0))
@@ -331,7 +335,7 @@ func _speed() -> void:
 			usec += Time.get_ticks_usec() - t0
 			ticks += 1
 			sim.events.clear()
-			sim.over = ""
+			if sim.over != "": break
 	var mean := float(usec) / ticks
 	# how fast this machine calls a function right now, to read the number by
 	var t0 := Time.get_ticks_usec()
@@ -341,3 +345,267 @@ func _speed() -> void:
 
 
 func _nothing() -> void: pass
+
+
+## A bot with nothing but the body it is given tries the way round. Returns [crossed, eaten, seconds, washed back].
+func _try_round(sim: WildSim, end: float, limit: float) -> Array:
+	var bot = _bot.Bot.new(sim, 12)
+	bot.cross_only = true
+	bot.sea = true
+	bot.end = end
+	var eaten := false
+	var washed := 0
+	while sim.time < limit and not sim.crossed and sim.over == "" and not eaten and sim.leader:
+		sim.tick(bot.wish())
+		for e: Array in sim.events:
+			if e[0] == WildSim.Ev.EATEN: eaten = true
+			if e[0] == WildSim.Ev.ASHORE and sim.leader and e[1] == sim.leader.id: washed += 1
+		bot.read()
+	return [sim.crossed, eaten, sim.time, washed]
+
+
+func _sea() -> void:
+	for step: int in [1, 2]:
+		var kinds := 0
+		var all := 0
+		var eaten := 0
+		var lines := PackedStringArray()
+		for bar in Kin.GATES:
+			var good := 0
+			for seed_n in 2:
+				var sim := _sim("gate%d:%d" % [bar, seed_n], bar, _kin({Kin.FINS: step}), {"pack": 1})
+				var r := _try_round(sim, 0.0, 150.0)
+				if r[0] and not r[1]: good += 1
+				if r[1]: eaten += 1
+				if not r[0] or r[1] or r[3] > 0: lines.append("%s:%d %s%s washed %d" % [Kin.BARRIERS[bar], seed_n, "crossed" if r[0] else "stays", ", eaten" if r[1] else "", r[3]])
+			all += good
+			if good == 2: kinds += 1
+		var need := 8 if step == 1 else 10
+		check(kinds >= need, "with FINS %d a bot gets round %d of 10 kinds (%d of 20, eaten %d) %s" % [step, kinds, all, eaten, "; ".join(lines)])
+	var past := PackedStringArray()
+	for bar in Kin.GATES:
+		for seed_n in 2:
+			for end: float in [-1.0, 1.0]:
+				# the longest legs, so the deepest wading
+				var sim := _sim("gate%d:%d" % [bar, seed_n], bar, _kin({Kin.LEGS: 1} if seed_n == 0 else {}), {"pack": 1})
+				if _try_round(sim, end, 60.0)[0]: past.append("%s:%d end %d" % [Kin.BARRIERS[bar], seed_n, int(end)])
+	check(past.is_empty(), "without fins nobody gets past any %s" % ", ".join(past))
+	# the young stay out of deep water, and a breath runs out
+	var sim := _sim("gate4:0", Kin.TAIL, _kin({Kin.FINS: 1}), {"pack": 2})
+	var me := sim.leader
+	var child := sim.pack()[1]
+	child.age = 0.0
+	child.grown = false
+	var out := me.pos.normalized()
+	var w := WildSim.Wish.new()
+	me.pos = sim.isl.sea.place(Vector2(-1, 0.5), -0.8)
+	child.pos = me.pos + Vector2(0.4, 0)
+	out = me.pos.normalized()
+	sim._mark_trail(true)
+	var dip := false
+	for i in 600:
+		child.food = 1.0
+		child.age = 0.0
+		me.breath = 1.0
+		w.move = out if me.out < 5.0 else Vector2.ZERO
+		sim.tick(w)
+		dip = dip or child.swims
+		sim.events.clear()
+	check(not dip and me.swims, "the young stay out of deep water (it stands %.1f m out, the leader %.1f)" % [child.out, me.out])
+	var dry_at := me.landed
+	var hp := me.hp
+	me.breath = 0.05
+	var washed := false
+	w.move = Vector2.ZERO
+	for i in 120:
+		sim.tick(w)
+		for e: Array in sim.events:
+			if e[0] == WildSim.Ev.ASHORE and e[1] == me.id: washed = true
+		sim.events.clear()
+		if washed: break
+	check(washed and absf(hp - me.hp - 0.34) < 0.05 and me.pos.distance_to(dry_at) < 0.3 and sim.isl.sea.beyond(me.pos) < 0.0, "out of breath costs %.2f and ends on the side it came from" % (hp - me.hp))
+
+
+## Straight out from the shore on one bearing until something happens.
+func _swim_out(a: int, fins: int, run: bool) -> Dictionary:
+	var sim := _sim("fish", Kin.TAIL, _kin({Kin.FINS: fins}, "swim", 1 << Kin.FINS), {"pack": 1})
+	var dir := Vector2.from_angle(TAU * a / 36.0 + 0.04)
+	var me := sim.leader
+	me.pos = sim.isl.sea.place(dir, -0.8)
+	me.landed = me.pos
+	# where a reef lies before the shore one starts beyond it
+	for i in sim.isl.sea.reef:
+		var q := sim.isl.sea.rocks[i]
+		if Geometry2D.get_closest_point_to_segment(Vector2(q.x, q.y), me.pos, sim.isl.sea.place(dir, 3.0)).distance_to(Vector2(q.x, q.y)) < q.z + 0.3:
+			me.pos = sim.isl.sea.place(dir, 4.0)
+			break
+	var seen := PackedInt32Array()
+	var first := -1.0
+	var third := -1.0
+	var died := -1.0
+	var at := 0.0
+	var w := WildSim.Wish.new()
+	while sim.time < 60.0 and died < 0.0:
+		var side := dir.orthogonal() * (sin(sim.time * 2.0) if me.vel.length() < 0.3 else 0.0)
+		w.move = (dir + side).limit_length(1.0)
+		w.run = run
+		me.breath = 1.0
+		at = sim.isl.sea.beyond(me.pos)
+		sim.tick(w)
+		for e: Array in sim.events:
+			if e[0] == WildSim.Ev.FISH:
+				seen.append(e[1])
+				if e[1] == 1: first = sim.time
+				if e[1] == 3: third = sim.time
+			if e[0] == WildSim.Ev.EATEN: died = sim.time
+		sim.events.clear()
+	if died < 0.0: print("      bearing %d: alive at %.1f m, states %s, pos %s" % [a, at, seen, me.pos])
+	var order := seen.find(1) >= 0 and seen.find(2) > seen.find(1) and seen.find(3) > seen.find(2)
+	return {"died": died >= 0.0, "at": at, "order": order, "gap": third - first}
+
+
+func _fish() -> void:
+	for row: Array in [[1, false], [1, true], [3, true]]:
+		var lo := 99.0
+		var hi := 0.0
+		var gap := 99.0
+		var bad := 0
+		for a in 36:
+			var r := _swim_out(a, row[0], row[1])
+			if not r.died or not r.order: bad += 1
+			else:
+				lo = minf(lo, r.at)
+				hi = maxf(hi, r.at)
+				gap = minf(gap, r.gap)
+		check(bad == 0 and lo >= 10.5 and hi <= 13.05 and gap >= 3.0, "FINS %d%s swimming straight out dies at %.1f to %.1f m, %.1f s from shadow to strike at least, %d bearings wrong" % [row[0], " fast" if row[1] else "", lo, hi, gap, bad])
+	var sim := _sim("fish", Kin.TAIL, _kin({Kin.FINS: 1}), {"pack": 1})
+	var me := sim.leader
+	me.pos = sim.isl.sea.place(Vector2(-1, 0.3), 1.0)
+	var touched := false
+	for i in 3600:
+		me.food = 1.0
+		sim.tick(WildSim.Wish.new())
+		for e: Array in sim.events:
+			if e[0] == WildSim.Ev.FISH or e[0] == WildSim.Ev.EATEN: touched = true
+		sim.events.clear()
+	check(not touched and me.alive(), "standing at 1 m for a minute is never touched")
+
+
+## A sim with one hunter that has a home, and the leader alone.
+func _home_sim(extra := {}) -> WildSim:
+	var plan := {"pack": 1, "hunters": 1}
+	plan.merge(extra, true)
+	for n in 40:
+		var sim := _sim("home%d" % n, Kin.SHELL if n % 2 == 0 else Kin.TAIL, _kin({Kin.LEGS: 1}), plan)
+		if sim.homes.size() > 0 and int(sim.homes[0].id) >= 0: return sim
+	return null
+
+
+func _home() -> void:
+	var with := 0
+	for n in 40:
+		var sim := _sim("home%d" % n, Kin.SHELL if n % 2 == 0 else Kin.TAIL, _kin({}), {"hunters": 2})
+		with += sim.homes.size()
+	check(with >= 30, "hunters find a home (%d of 80)" % with)
+	for leaves: bool in [false, true]:
+		var sim := _home_sim()
+		if sim == null:
+			check(false, "an island with a home")
+			return
+		var h := sim.get_beast(int(sim.homes[0].id))
+		var mid: Vector2 = sim.homes[0].p
+		var me := sim.leader
+		var out := (Vector2.ZERO - mid).normalized()
+		me.pos = mid + out * 2.6
+		var growl := -1.0
+		var rush := -1.0
+		var ended := -1.0
+		var far := 0.0
+		var w := WildSim.Wish.new()
+		while sim.time < 20.0:
+			h.food = 1.0
+			me.food = 1.0
+			me.hp = me.full
+			if leaves and growl >= 0.0:
+				w.move = out if me.pos.distance_to(mid) < 6.0 else Vector2.ZERO
+				if me.vel.length() < 0.5: w.move = out.rotated(1.3)
+				w.run = true
+			elif rush >= 0.0:
+				w.move = out if me.pos.distance_to(mid) < 12.0 else Vector2.ZERO
+				w.run = true
+			sim.tick(w)
+			if leaves and h.mind == WildSim.Mind.RUSH and rush < 0.0: print("      rush at %.1f: leader %.1f from the middle, vel %.1f, dark %.1f" % [sim.time, me.pos.distance_to(mid), me.vel.length(), sim.dark])
+			for e: Array in sim.events:
+				if e[0] == WildSim.Ev.GROWL and growl < 0.0: growl = sim.time
+			sim.events.clear()
+			if h.mind == WildSim.Mind.RUSH:
+				if rush < 0.0: rush = sim.time
+				far = maxf(far, h.pos.distance_to(mid))
+			elif rush >= 0.0 and ended < 0.0: ended = sim.time
+		if leaves: print("      growl %.1f rush %.1f hunter %.1f leader %.1f from the middle" % [growl, rush, h.pos.distance_to(mid), me.pos.distance_to(mid)])
+		if leaves: check(growl >= 0.0 and rush < 0.0, "whoever leaves at the growl is not rushed")
+		else:
+			check(growl >= 0.0 and rush - growl >= 1.5 and rush - growl <= 2.6, "one that stands still is rushed after %.1f s" % (rush - growl))
+			check(ended > 0.0 and far <= WildSim.HOME_R + 5.0, "the chase ends %.1f m from the middle" % far)
+	var sim := _home_sim({"grazers": 9})
+	var inside := 0
+	var h := sim.get_beast(int(sim.homes[0].id))
+	sim.leader.pos = sim.isl.nest
+	while sim.time < 240.0:
+		h.food = 1.0
+		sim.leader.food = 1.0
+		sim.tick(WildSim.Wish.new())
+		sim.events.clear()
+		if sim.time < 15.0 or sim._tick % 30 != 0: continue
+		for g in sim._grazers:
+			if g.alive() and g.pos.distance_to(sim.homes[0].p) < WildSim.HOME_R - 0.2: inside += 1
+	check(inside == 0, "grazers never enter a home (%d)" % inside)
+	sim._die(h, "bite")
+	check(int(sim.homes[0].id) < 0, "a dead owner leaves a plain place")
+	sim._new_hunter()
+	check(int(sim.homes[0].id) >= 0, "a new hunter moves in")
+
+
+func _rain() -> void:
+	var total := 0.0
+	for season_n in 5:
+		var sim := _sim("rain%d" % season_n, Kin.TAIL, _kin({}), {"index": season_n, "pack": 1})
+		var began := -1.0
+		var top := 0.0
+		var top_wet := 0.0
+		var dried := false
+		var spells := 0
+		while sim.time < 600.0:
+			sim.leader.food = 1.0
+			sim.tick(WildSim.Wish.new())
+			for e: Array in sim.events:
+				if e[0] == WildSim.Ev.RAIN and e[1]:
+					spells += 1
+					if began < 0.0: began = sim.time
+			sim.events.clear()
+			top = maxf(top, sim.rain)
+			top_wet = maxf(top_wet, sim.wet)
+			dried = dried or (top_wet > 0.9 and sim.wet == 0.0)
+		total += spells
+		check(began >= 39.9 and top >= 1.0 and top_wet >= 1.0 and dried, "season %d: %d spells, the first at %.0f s, wets and dries" % [season_n, spells, began])
+	# five islands with everything on them, a hand that wanders: nothing goes to nowhere
+	var bad := 0
+	var plan := RunPlan.make("nan")
+	for i in 5:
+		var k := plan.you.copy()
+		k.set_step(Kin.FINS, 1)
+		k.grow()
+		var sim := WildSim.make(plan.island(i, _t), plan.islands[i], [k] as Array[Kin], plan.hunter, plan.grazer, 6, 2.0)
+		var w := WildSim.Wish.new()
+		for n in 9000:
+			w.move = Vector2.from_angle(n * 0.0021 + sin(n * 0.01))
+			w.run = n % 500 < 250
+			w.jump = n % 397 == 0
+			sim.tick(w)
+			sim.events.clear()
+			if sim.over != "": break
+			if n % 60 == 0:
+				for b in sim.beasts:
+					if not (b.pos.is_finite() and b.vel.is_finite() and is_finite(b.air) and is_finite(b.breath)): bad += 1
+				if not (sim.fish.p as Vector2).is_finite(): bad += 1
+	check(bad == 0, "no number goes wrong (%d)" % bad)

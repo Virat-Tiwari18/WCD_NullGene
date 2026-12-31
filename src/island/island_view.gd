@@ -3,7 +3,7 @@ extends Node3D
 ## One island as a clay model: a thick slab with a rounded lip and strata, a reveal texture that raises and colours
 ## the land where it has been seen, props pushed up out of the clay, amber bog, wind dust, the stalker.
 ##
-## Public API: build, clear_reveal, reveal, reveal_all, revealed, ground, set_wind, set_gaze, set_food, pick, built.
+## Public API: build, clear_reveal, reveal, reveal_all, revealed, ground, blank_at, set_wind, set_gaze, set_food, pick, built.
 
 signal built
 
@@ -24,11 +24,14 @@ const RISE_TIME := 0.8
 const FRAME_SIZE := 62.0
 const MODELS := "res://assets/models/island/"
 const SHADERS := "res://src/island/shaders/"
+## these are drawn by the painted-clay shaders of Look; the others are still here
+const PAINTED := {"slab": "land", "prop": "prop", "bog": "bog", "bubble": "bubble"}
 
 var isl: Island
 var tuning := Tuning.new()
 var wind_strength := 0.0
 var calm_motion := false
+var coast_tex: ImageTexture              # the reach of the shore by angle; far away on an island without a sea
 
 var _hf := PackedFloat32Array()          # real clay height, SS samples per metre
 var _coast := PackedFloat32Array()
@@ -161,14 +164,25 @@ func revealed(at: Vector2) -> float:
 ## Drawn height, including the reveal. Feet stand on this.
 func ground(at: Vector2) -> float:
 	if _hf.is_empty():
-		return BLANK_Y
+		return blank_at(at)
 	var real := _lerp_grid(_hf, at.x, at.y)
 	var s := _sample_reveal(at.x, at.y)
 	var ss := smoothstep(0.0, 1.0, s)
-	var h := lerpf(BLANK_Y, real, ss + 0.12 * sin(PI * ss))
+	var h := lerpf(blank_at(at), real, ss + 0.12 * sin(PI * ss))
 	if is_bog(at):
 		h = maxf(h, Island.BOG_Y)
 	return h
+
+
+## Height of land nobody has seen: low at the shore, so that no island stands in the sea as a block. The same numbers, and the same
+## measure of the way to the shore, as blank_at(beyond()) in look.gdshaderinc.
+func blank_at(at: Vector2) -> float:
+	var sea := isl.sea if isl else null
+	if sea == null:
+		return BLANK_Y
+	var r := sea._at(sea.rim, at)
+	var slant := (sea._at(sea.rim, at.rotated(TAU / 90.0)) - r) / maxf(TAU / 90.0 * r, 0.001)
+	return lerpf(0.24, BLANK_Y, smoothstep(0.1, 3.2, -(at.length() - r) / sqrt(1.0 + slant * slant)))
 
 
 func is_bog(at: Vector2) -> bool:
@@ -383,6 +397,13 @@ func _soften_cliffs() -> void:
 
 
 func _prepare_fields() -> void:
+	var rim := PackedFloat32Array()
+	if isl.sea:
+		rim = isl.sea.rim
+	else:
+		rim.resize(NA)
+		rim.fill(1000.0)
+	coast_tex = SeaView.coast_texture(rim)
 	_hf = _upsample(isl.h)
 	_soften_cliffs()
 	_coast = _upsample(isl.coast)
@@ -506,7 +527,7 @@ func _tex(name: String) -> Texture2D:
 
 
 func _shader(name: String) -> Shader:
-	return load(SHADERS + name + ".gdshader")
+	return Look.shader(PAINTED[name]) if PAINTED.has(name) else load(SHADERS + name + ".gdshader")
 
 
 func _common(m: ShaderMaterial) -> void:
@@ -515,6 +536,7 @@ func _common(m: ShaderMaterial) -> void:
 	m.set_shader_parameter("heights", _hf_tex)
 	m.set_shader_parameter("grid", Vector2(Island.NX, Island.NZ))
 	m.set_shader_parameter("blank_y", BLANK_Y)
+	m.set_shader_parameter("coast_r", coast_tex)
 	m.set_shader_parameter("tex_clay", _tex("tex_clay"))
 
 
@@ -740,10 +762,14 @@ func _build_slab() -> void:
 	m.set_shader_parameter("tex_bog", _tex("tex_bog"))
 	m.set_shader_parameter("tex_ash", _tex("tex_ash"))
 	mi.material_override = m
+	mi.layers = 1 | Prints.LAYER
 	add_child(mi)
 
 
+## The soft shadow on the table. A sea has no table under it.
 func _build_contact() -> void:
+	if isl.sea:
+		return
 	var rows := 9
 	var verts := PackedVector3Array()
 	var cols := PackedColorArray()
@@ -897,6 +923,7 @@ func _build_props() -> void:
 		groups[k].append(Transform3D(basis, Vector3(b.x, y, b.y)))
 		gc[k].append(Color(r.randf(), 0, 0.0, 0))
 	var rock_mat := _prop_mat(Color(0.58, 0.50, 0.43), Color(0.78, 0.71, 0.62), 0.0, true, 0.78, 0.04)
+	rock_mat.set_shader_parameter("rocky", 1.0)
 	rock_mat.set_shader_parameter("tint_wind", Vector3(0.78, 0.98, 0.98))
 	rock_mat.set_shader_parameter("tint_bog", Vector3(1.05, 0.88, 0.62))
 	rock_mat.set_shader_parameter("tint_ash", Vector3(0.62, 0.50, 0.55))
@@ -984,6 +1011,9 @@ func _build_props() -> void:
 		xf.assign(tf[kd])
 		cu.assign(cf[kd])
 		var mat := _prop_mat(d[0], d[1], d[2], true, 0.7, 0.04)
+		mat.set_shader_parameter("thin", 1.0)
+		mat.set_shader_parameter("turns", 1.0)
+		mat.set_shader_parameter("ducks", 1.0)
 		_mm_node(kd.capitalize() + "s", _mesh(kd, d[3]), xf, cu, mat)
 
 
@@ -1008,6 +1038,7 @@ func _build_food() -> void:
 	if xf.is_empty():
 		return
 	var mat := _prop_mat(Color(0.88, 0.26, 0.32), Color(0.46, 0.62, 0.26), 0.0, true, 0.45, 0.025)
+	mat.set_shader_parameter("turns", 0.0)
 	var mi := _mm_node("Food", _mesh("berry", _stand_in(0.13, 0.26)), xf, cu, mat)
 	_food_mm = mi.multimesh
 
@@ -1021,13 +1052,16 @@ func _build_nest_goal() -> void:
 		nest.position = Vector3(isl.nest.x, BLANK_Y, isl.nest.y)
 		nest.rotation.y = r.randf() * TAU
 		nest.scale = Vector3(1.35, 1.35, 1.35)
-		nest.material_override = _prop_mat(Color(0.80, 0.60, 0.44), Color(0.92, 0.80, 0.66), 0.0, false, 0.76, 0.05)
+		var clay := _prop_mat(Color(0.80, 0.60, 0.44), Color(0.92, 0.80, 0.66), 0.0, false, 0.76, 0.05)
+		clay.set_shader_parameter("turns", 0.0)
+		nest.material_override = clay
 		add_child(nest)
 
 	# the goal: a big woven nest, the missing part in it as an egg (it stands on the flat ground like the old piece did)
 	var goal := GoalView.make(goal_gene, goal_looks)
 	goal.position = Vector3(isl.goal.x, BLANK_Y, isl.goal.y)
 	goal.rotation.y = _view_yaw              # the drawing on the egg faces the camera
+	if isl.barrier >= 0: goal.rotation.y = atan2(isl.nest.x - isl.goal.x, isl.nest.y - isl.goal.y)      # or whoever comes from the first nest
 	add_child(goal)
 
 

@@ -23,7 +23,7 @@ func setup(ground: Callable) -> void:
 	for i in mm.instance_count: mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ZERO), Vector3.ZERO))
 	multimesh = mm
 	var m := ShaderMaterial.new()
-	m.shader = load("res://src/wild/shaders/splat.gdshader")
+	m.shader = Look.shader("splat")
 	material_override = m
 	custom_aabb = AABB(Vector3(-26, -4, -20), Vector3(52, 16, 40))
 

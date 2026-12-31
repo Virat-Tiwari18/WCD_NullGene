@@ -1,11 +1,12 @@
 class_name Settings
 extends CanvasLayer
-## Esc opens one plain column on the paper colour: Back, Less motion, Sound, Music, Full screen, Gentle islands, Controls, Back to the table, Back to title. No box.
+## Esc opens one plain column on the paper colour: Back, Less motion, Sound, Music, Full screen, Picture, Gentle islands, Controls, Back to the table, Back to title. No box.
 ## Controls turns the column into a list of what the mouse and the keys do; any click, Enter or Esc turns it back.
 ## Up and Down choose, Left and Right change, Enter confirms; the mouse does the same (click a line; click left or right half of a
 ## number to lower or raise it). Kept in user://settings.cfg (path set in the constructor, so tests use their own).
 ##
-## Signals: changed(key, value) for "less_motion" (bool), "sound" (0..10), "music" (0..10), "fullscreen" (bool);
+## Signals: changed(key, value) for "less_motion" (bool), "sound" (0..10), "music" (0..10), "fullscreen" (bool),
+## "picture" (-1 by itself, 0 light, 1 plain, 2 full);
 ## opened, closed (Back or Esc), title_requested (the line "Back to title").
 ## The owner pauses playback on opened and resumes on closed. Esc anywhere is the owner's call: it calls toggle().
 ## F11 is handled here whether or not the column is open.
@@ -43,8 +44,10 @@ const HELP := [
 	["Esc", "Pause, settings"],
 	["F11", "Full screen"],
 ]
+const PICTURES: Array[int] = [-1, 2, 1, 0]          # by itself, full, plain, light: the order Left and Right go through
+const PICTURE_SAYS := {-1: "by itself", 2: "full", 1: "plain", 0: "light"}
 const DIM := Color(0.17, 0.17, 0.18, 0.8)
-const ROWS := ["back", "less_motion", "sound", "music", "fullscreen", "gentle", "controls", "table", "title"]
+const ROWS := ["back", "less_motion", "sound", "music", "fullscreen", "picture", "gentle", "controls", "table", "title"]
 
 var path := "user://settings.cfg"
 var less_motion := false
@@ -52,6 +55,7 @@ var gentle := false                     # the islands have no beats: only the bu
 var sound := 8
 var music := 6
 var fullscreen := true
+var picture := -1                       # Look.Q, or -1: full, and it steps down by itself when the machine cannot follow
 var is_open := false
 var apply_display := true               # false in tests
 var show_table := false                 # the owner shows "Back to the table" while there is a table to go back to
@@ -169,6 +173,7 @@ func load_file() -> void:
 	sound = clampi(int(c.get_value("game", "sound", sound)), 0, 10)
 	music = clampi(int(c.get_value("game", "music", music)), 0, 10)
 	fullscreen = bool(c.get_value("game", "fullscreen", fullscreen)) if c.get_value("game", "fullscreen", true) is bool else true
+	picture = clampi(int(c.get_value("game", "picture", picture)), -1, 2)
 
 
 func save_file() -> bool:
@@ -178,6 +183,7 @@ func save_file() -> bool:
 	c.set_value("game", "sound", sound)
 	c.set_value("game", "music", music)
 	c.set_value("game", "fullscreen", fullscreen)
+	c.set_value("game", "picture", picture)
 	return c.save(path) == OK
 
 
@@ -225,6 +231,11 @@ func set_value(key: String, value: Variant) -> void:
 			fullscreen = bool(value)
 			if apply_display:
 				_apply_fullscreen()
+		"picture":
+			var v := clampi(int(value), -1, 2)
+			if v == picture:
+				return
+			picture = v
 		_:
 			return
 	save_file()
@@ -239,6 +250,7 @@ func text_of(row: String) -> String:
 		"sound": return "-  Sound: %d  +" % sound
 		"music": return "-  Music: %d  +" % music
 		"fullscreen": return "Full screen: %s" % ("on" if fullscreen else "off")
+		"picture": return "Picture: %s" % PICTURE_SAYS[picture]
 		"gentle": return "Gentle islands: %s" % ("on" if gentle else "off")
 		"controls": return "Controls"
 		"table": return "Back to the table"
@@ -303,6 +315,7 @@ func _change(row: String, dir: int) -> void:
 		"sound": set_value("sound", sound + dir)
 		"music": set_value("music", music + dir)
 		"fullscreen": set_value("fullscreen", not fullscreen)
+		"picture": set_value("picture", PICTURES[posmod(PICTURES.find(picture) + dir, PICTURES.size())])
 
 
 func _confirm(row: String) -> void:

@@ -38,7 +38,7 @@ func setup(p_isl: Island, p_ground: Callable, land: IslandView = null) -> void:
 	if _meshes.is_empty(): _meshes = [_stone(), _pair()]
 	var mat := BigFish._marks_mat(false)
 	var wet := BigFish._marks_mat(false)
-	wet.set_shader_parameter("rough", 0.34)
+	wet.set_shader_parameter("shine", 0.6)
 	if land:
 		HomeMarks.rises(mat, land)
 		HomeMarks.rises(wet, land)

@@ -12,14 +12,14 @@ const BERRIES := 4
 const CRUMBS := 48
 const LITTER_TILE := 7.0
 const PUFFS := 14
-const NIGHT_PAPER := Color("#3d3a52")
 const WATER_RINGS := 16                    # rings on the sea at once
 const WATER_BODIES := 8
+const PAINTED := ["eye_night", "splat", "marks", "fish", "ripple", "drape"]   # these come from Look, the rest from SHADERS
+const PAW := 0.105                          # metres a footprint is wide, for an animal of size 1
 const INK := Color("#2b2622")
 const DASH := 0.040                        # metres of a dash and of the gap after it
 const GAP := 0.028
-## IslandView's six old parts for the egg of the far nest, by the family of thirteen; the others get the pebble
-const EGG_PART := {Kin.EYES: 0, Kin.LEGS: 1, Kin.SHELL: 2, Kin.FINS: 3, Kin.SPIKES: 4, Kin.FEELERS: 5}
+const OPENS := 3.0                         # seconds the far egg takes to open
 
 var less_motion := false
 var goal_override := -99                   # set before setup() to say what lies in the far egg (-1 none)
@@ -47,6 +47,8 @@ var ways: Array[Vector2] = []              # and which way each of them goes
 var _fish: BigFish
 var _homes: HomeMarks
 var _sea_life: SeaLife
+var _sea: SeaView
+var _prints: Prints
 var _growl := -1                           # the home whose owner has just growled
 # food
 var _berry_mm: Array[MultiMesh] = []       # per food kind
@@ -80,7 +82,6 @@ var _heat := 0.0
 var _heat_pass: ShaderMaterial
 var _pale_pass: ShaderMaterial
 var _faint_pass: ShaderMaterial
-var _base_table := {}
 var _seen_at := Vector2.INF
 var _seen_next := 0.0
 var _win := -1.0
@@ -113,6 +114,7 @@ class Rec:
 	var sunk := 0.0                         # how far it has come down since the rules stopped
 	var hit_from := Vector2.INF             # where the last blow came from, if anybody knows
 	var drip := 0.0                         # seconds on dry land until it shakes the sea off
+	var joy := 0.0                          # seconds since it began to hop
 	var mats: Array[ShaderMaterial] = []
 
 
@@ -122,11 +124,17 @@ func setup(p_sim: WildSim, p_studio: Studio) -> void:
 	sim = p_sim
 	studio = p_studio
 	land = IslandView.new()
-	land.goal_gene = goal_override if goal_override != -99 else int(EGG_PART.get(sim.isl.barrier, -2))
+	land.goal_gene = goal_override if goal_override != -99 else (GoalView.OF_FAMILY + sim.isl.barrier if sim.isl.barrier >= 0 else GoalView.PEBBLE)
 	land.goal_looks = sim.kins[sim.kins.size() - 1].looks
 	land.calm_motion = less_motion
 	add_child(land)
 	land.build(sim.isl)
+	_prints = Prints.new()
+	add_child(_prints)
+	if sim.isl.sea:
+		_sea = SeaView.new()
+		add_child(_sea)
+		_sea.setup(sim.isl, land, studio.look, studio.rig.camera)
 	barrier = BarrierView.new()
 	barrier.less_motion = less_motion
 	add_child(barrier)
@@ -153,6 +161,7 @@ func setup(p_sim: WildSim, p_studio: Studio) -> void:
 	_fish = BigFish.new()
 	add_child(_fish)
 	_fish.setup(ground_at, less_motion)
+	_fish.own_shadow = _sea == null              # the water draws it
 	_fish.burst.connect(_fish_bursts)
 	_homes = HomeMarks.new()
 	_homes.less_motion = less_motion
@@ -161,7 +170,8 @@ func setup(p_sim: WildSim, p_studio: Studio) -> void:
 	_sea_life = SeaLife.new()
 	add_child(_sea_life)
 	_sea_life.setup(sim.isl, _bed_at, land)
-	_hour_setup()
+	studio.look.place(Look.Place.LAND)
+	_hour(10.0)
 	if sim.leader:
 		land.reveal(sim.leader.pos, maxf(sim.leader.kin.sight * 1.8, 9.0))
 		_seen_at = sim.leader.pos
@@ -172,7 +182,7 @@ func setup(p_sim: WildSim, p_studio: Studio) -> void:
 
 func _exit_tree() -> void:
 	bank.drain()
-	_hour_restore()
+	if studio and is_instance_valid(studio.look): studio.look.place(Look.Place.TABLE)
 
 
 func _process(_dt: float) -> void:
@@ -185,13 +195,21 @@ func _process(_dt: float) -> void:
 
 func _shader_mat(name: String) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
-	m.shader = load(SHADERS + name + ".gdshader")
+	m.shader = Look.shader(name) if name in PAINTED else load(SHADERS + name + ".gdshader")
 	return m
 
 
 func _clay_mat(base: Color, second: Color, rough := 0.7) -> ShaderMaterial:
 	var m := land.make_prop_mat(base, second, rough)
 	m.set_shader_parameter("pop", true)
+	return m
+
+
+## Leaves and grass: the light comes through them and the season stains them all the way.
+func _leaf_mat(base: Color, second: Color) -> ShaderMaterial:
+	var m := _clay_mat(base, second)
+	m.set_shader_parameter("thin", 1.0)
+	m.set_shader_parameter("turns", 1.0)
 	return m
 
 
@@ -395,7 +413,14 @@ func step(dt: float) -> void:
 	if _win >= 0.0:
 		_win += dt
 		var goal := land.get_node_or_null("Goal") as GoalView
-		if goal: goal.hatch(clampf(_win / 3.0, 0.0, 1.0))
+		if goal:
+			goal.watched = studio.rig.camera.global_position
+			goal.hatch(clampf(_win / OPENS, 0.0, 1.0))
+
+
+## The ground under the far nest.
+func goal_at() -> Vector3:
+	return Vector3(sim.isl.goal.x, ground_at(sim.isl.goal), sim.isl.goal.y)
 
 
 func _see(dt: float) -> void:
@@ -435,6 +460,7 @@ func _mats_for(kin: Kin, role: int) -> Array[ShaderMaterial]:
 	if not _role_mats.has(key):
 		var out: Array[ShaderMaterial] = [base[0].duplicate(), base[1].duplicate()]
 		if role == WildSim.Role.HUNTER: out[1] = _shader_mat("eye_night")
+		if kin.furry(): out.append(FleshBody.fringe(base[0], bank.flesh(kin).design))
 		_role_mats[key] = out
 	return _role_mats[key]
 
@@ -524,10 +550,12 @@ func _animate(r: Rec, b: WildSim.Beast, dt: float, cam: Camera3D) -> void:
 		if r.hop > 0.55:
 			r.hop = -1.0
 			body.poke(-2.0)
+	if b.swims: at.y += SeaView.level(r.pos, b.out, studio.look.clock) - Sea.LEVEL        # it rides the swell
 	body.at = at - Vector3(0, b.sink * 0.35, 0)
-	body.air = air
 	body.yaw = b.yaw
+	if _win >= 0.0 and b.role == WildSim.Role.PACK and b.do != WildSim.Do.OLD: air += _joy(r, b, step_dt)
 	body.vel = Vector2.ZERO if still else b.vel          # nobody walks on the spot
+	body.air = air
 	body.crouch = b.crouch
 	body.glide = 1.0 if b.glide and not still else 0.0
 	body.chew = 1.0 if b.do == WildSim.Do.EAT else 0.0
@@ -557,6 +585,20 @@ func _animate(r: Rec, b: WildSim.Beast, dt: float, cam: Camera3D) -> void:
 		body.mi.set_instance_shader_parameter("dark", dim)
 
 
+## The egg opens: everybody turns to it, and when the part is out they hop, each in its own time. Returns the height of the hop.
+func _joy(r: Rec, b: WildSim.Beast, dt: float) -> float:
+	var to := sim.isl.goal - b.pos
+	r.body.yaw = lerp_angle(b.yaw, atan2(-to.x, -to.y), smoothstep(0.0, 0.7, _win - 0.08 * (b.id % 5)))
+	r.body.wag = clampf(_win - 1.2, 0.0, 1.0)
+	if less_motion or _win < OPENS * 0.62: return 0.0
+	r.joy += dt
+	var beat := 0.52 + 0.05 * (b.id % 4)
+	var t := fposmod(r.joy + 0.31 * (b.id % 7), beat * 2.6)          # a hop, then a breath
+	if t > beat: return 0.0
+	if t + dt > beat: r.body.poke(-1.6)
+	return sin(PI * t / beat) * (0.16 + 0.05 * (b.id % 3))
+
+
 ## Where a blow without a known sender came from: the nearest stranger, or straight ahead.
 func _blow_from(b: WildSim.Beast) -> Vector2:
 	var best := b.pos + Vector2(-sin(b.yaw), -cos(b.yaw))
@@ -568,10 +610,14 @@ func _blow_from(b: WildSim.Beast) -> Vector2:
 	return best
 
 
-## A foot has landed: in the water that makes a ring.
+## A foot has landed: on dry clay it leaves a print, in the water it makes a ring.
 func _steps_on(at: Vector3, _limb: int, strength: float, r: Rec) -> void:
 	var b := sim.get_beast(r.id)
-	if b == null or b.wade < 0.06 or b.up: return
+	if b == null or b.up: return
+	if b.wade < 0.03 and studio.look.level > Look.Q.LIGHT:
+		var n := sim.isl.node_at(at.x, at.z)
+		if sim.isl.rock[n] == 0 and not land.is_bog(Vector2(at.x, at.z)): _prints.press(at, b.yaw, PAW * b.size * r.scale, strength)
+	if b.wade < 0.06: return
 	ring(Vector2(at.x, at.z), clampf(strength * 0.45, 0.12, 0.6))
 	if strength > 0.7: splash(Vector2(at.x, at.z), 3, 0.9, 0.4)
 
@@ -587,6 +633,8 @@ func _head(id: int) -> Vector3:
 
 
 func _look(r: Rec, b: WildSim.Beast, cam: Camera3D) -> Vector3:
+	if _win >= 0.0 and r.role == WildSim.Role.PACK:                       # the egg, then what comes out of it
+		return goal_at() + Vector3.UP * lerpf(1.1, GoalView.RISE_TO, smoothstep(OPENS * 0.45, OPENS * 0.85, _win))
 	match r.role:
 		WildSim.Role.HUNTER:
 			return _head(b.prey) if b.prey >= 0 and b.mind in [WildSim.Mind.STALK, WildSim.Mind.RUSH, WildSim.Mind.GUARD] else Vector3.INF
@@ -707,13 +755,14 @@ func _build_bushes() -> void:
 		_berry_slot[i] = count[kind]
 		count[kind] += 1
 	var leaf_mats: Array[ShaderMaterial] = [
-		_clay_mat(Color(0.28, 0.55, 0.30), Color(0.56, 0.74, 0.30)),
-		_clay_mat(Color(0.30, 0.52, 0.24), Color(0.60, 0.72, 0.28)),
-		_clay_mat(Color(0.52, 0.56, 0.22), Color(0.74, 0.66, 0.28))]
+		_leaf_mat(Color(0.28, 0.55, 0.30), Color(0.56, 0.74, 0.30)),
+		_leaf_mat(Color(0.30, 0.52, 0.24), Color(0.60, 0.72, 0.28)),
+		_leaf_mat(Color(0.52, 0.56, 0.22), Color(0.74, 0.66, 0.28))]
 	_berry_mat = [
 		_clay_mat(Color(0.90, 0.24, 0.32), Color(0.46, 0.62, 0.26), 0.42),
 		_clay_mat(Color(0.58, 0.20, 0.62), Color(0.46, 0.62, 0.26), 0.42),
 		_clay_mat(Color(0.63, 0.40, 0.21), Color(0.33, 0.19, 0.12), 0.55)]
+	for m in _berry_mat: m.set_shader_parameter("turns", 0.0)
 	var meshes: Array[Mesh] = [land.load_mesh("berry", fallback), land.load_mesh("berry", fallback), _nut()]
 	var leaves: Array[MultiMesh] = []
 	_berry_mm.clear()
@@ -831,8 +880,9 @@ func _build_litter() -> void:
 	var mats: Array[ShaderMaterial] = []
 	for def: Array in defs:
 		meshes.append((def[0] as BirdView.Clay).mesh())
-		var mat := _clay_mat(def[1], def[2])
+		var mat := _leaf_mat(def[1], def[2]) if def[3] > 0.0 else _clay_mat(def[1], def[2])
 		mat.set_shader_parameter("bend", def[3])
+		if def[0] != pebble: mat.set_shader_parameter("ducks", 1.0)
 		mats.append(mat)
 	for tile: Vector3i in put:
 		var list: Array = put[tile]
@@ -881,6 +931,7 @@ func _build_things() -> void:
 		meat.ball(Vector3(0.25, 0.07, s * 0.028), 0.038, Color(1, 0, 0), Vector2.ZERO, 2)
 	_meat_mesh = meat.mesh()
 	_meat_mat = _clay_mat(Color(0.95, 0.67, 0.62), Color(0.97, 0.93, 0.83), 0.55)
+	_meat_mat.set_shader_parameter("turns", 0.0)
 
 
 func _stuff(dt: float) -> void:
@@ -978,6 +1029,7 @@ func _build_sites() -> void:
 	ink.render_priority = 1
 	_nest_mesh = _woven()
 	_nest_mat = _clay_mat(Color(0.72, 0.50, 0.34), Color(0.93, 0.78, 0.55), 0.76)
+	for m: ShaderMaterial in [mat, _nest_mat]: m.set_shader_parameter("turns", 0.0)
 	_nest_node(sim.isl.nest, -1, 0.6)
 	for i in sim.isl.sites.size():
 		var p := sim.isl.sites[i]
@@ -1248,6 +1300,8 @@ func _water(dt: float) -> void:
 	_homes.show_at(dt, sim.homes, _growl)
 	_growl = -1
 	_sea_life.show_at(dt, sim.food_left)
+	_prints.step(dt, sim.wet, studio.look.bend <= 0.001 and studio.look.level > Look.Q.LIGHT)
+	if _sea: _sea.step(dt, rings, bodies, ways, _fish.shade())
 
 
 func _fish_bursts(p: Vector2, strength: float) -> void:
@@ -1257,69 +1311,18 @@ func _fish_bursts(p: Vector2, strength: float) -> void:
 
 # ------------------------------------------------------------------ day, night and heat
 
-func _hour_setup() -> void:
-	var m := studio.table.material_override as ShaderMaterial
-	_base_table = {"gain": m.get_shader_parameter("gain"), "paper": m.get_shader_parameter("paper")}
-	var env := studio.env
-	env.fog_enabled = true
-	env.fog_mode = Environment.FOG_MODE_DEPTH
-	env.fog_depth_begin = 14.0
-	env.fog_depth_end = 44.0
-	env.fog_density = 0.9
-	env.fog_sky_affect = 0.0
-	studio.key.directional_shadow_max_distance = 40.0
-	_hour(10.0)
-
-
-func _hour_restore() -> void:
-	if studio == null or not is_instance_valid(studio.table): return
-	var env := studio.env
-	env.fog_enabled = false
-	env.background_color = Studio.PAPER_IN
-	env.background_energy_multiplier = Studio.PAPER_BOOST
-	env.ambient_light_color = Color(0.93, 0.90, 0.86)
-	env.ambient_light_energy = 0.62
-	studio.key.light_color = Color(1.0, 0.96, 0.90)
-	studio.key.light_energy = 1.25
-	var m := studio.table.material_override as ShaderMaterial
-	for k: String in _base_table: m.set_shader_parameter(k, _base_table[k])
-
-
+## The hour and the weather go to the look (studio.look), which owns the lamp, the sky and the air. What stays here is what shows through hills.
 func _hour(dt: float) -> void:
 	var was_heat := _heat
 	_heat = move_toward(_heat, 1.0 if sim.heat > 0.0 else 0.0, dt * 3.0)
 	_dark = move_toward(_dark, sim.dark, dt * 0.6) if dt < 5.0 else sim.dark
-	var env := studio.env
 	# the haze starts behind the leader however far the camera has gone
-	if sim.leader and studio.rig and studio.rig.camera:
-		var back := maxf(studio.rig.camera.global_position.distance_to(Vector3(sim.leader.pos.x, 0.0, sim.leader.pos.y)) - 3.0, 0.0)
-		env.fog_depth_begin = 15.0 + back * 1.5
-		env.fog_depth_end = 48.0 + back * 3.0
-	var low := smoothstep(0.0, 0.42, _dark)
+	var back := 0.0
+	if sim.leader: back = maxf(studio.rig.camera.global_position.distance_to(Vector3(sim.leader.pos.x, 0.0, sim.leader.pos.y)) - 3.0, 0.0)
+	studio.look.weather(sim.rain, sim.wet, sim.season())
+	studio.look.hour(_dark, sim.sun(), _heat, back)
+	studio.look.focus = Vector3(sim.leader.pos.x, ground_at(sim.leader.pos) + 0.2, sim.leader.pos.y) if sim.leader and sim.leader.alive() else Vector3(0, -99, 0)
 	var night := smoothstep(0.55, 1.0, _dark)
-	var key := Color(1.0, 0.96, 0.90).lerp(Color(1.0, 0.60, 0.30), low).lerp(Color(0.66, 0.74, 1.0), night)
-	var power := lerpf(lerpf(1.25, 1.15, low), 0.60, night)
-	var ambient := Color(0.93, 0.90, 0.86).lerp(Color(0.95, 0.70, 0.62), low).lerp(Color(0.66, 0.66, 0.86), night)
-	var amount := lerpf(lerpf(0.62, 0.55, low), 0.56, night)
-	var paper := Studio.PAPER_IN.lerp(Color(0.95, 0.66, 0.48), low * (1.0 - night)).lerp(NIGHT_PAPER, night)
-	var boost := lerpf(Studio.PAPER_BOOST, 1.15, smoothstep(0.2, 1.0, _dark))
-	key = key.lerp(Color(0.25, 0.35, 0.95), _heat)
-	power = lerpf(power, 0.22, _heat)
-	ambient = ambient.lerp(Color(0.16, 0.24, 0.75), _heat)
-	amount = lerpf(amount, 0.55, _heat)
-	paper = paper.lerp(Color(0.07, 0.10, 0.28), _heat)
-	boost = lerpf(boost, 1.0, _heat)
-	studio.key.light_color = key
-	studio.key.light_energy = power
-	env.ambient_light_color = ambient
-	env.ambient_light_energy = amount
-	env.background_color = paper
-	env.background_energy_multiplier = boost
-	env.fog_light_color = paper
-	env.fog_light_energy = boost
-	var m := studio.table.material_override as ShaderMaterial
-	m.set_shader_parameter("paper", paper)
-	m.set_shader_parameter("gain", boost)
 	# what shows through hills: warmth burns, the echo and the nose draw pale outlines
 	var echo := sim.echo > 0.0
 	var smells := sim.leader != null and sim.leader.kin.has(Kin.NOSE, true)
@@ -1330,7 +1333,9 @@ func _hour(dt: float) -> void:
 		elif role != WildSim.Role.PACK and echo: next = _pale_pass
 		elif role == WildSim.Role.GRAZER and smells: next = _faint_pass
 		var mats: Array[ShaderMaterial] = _role_mats[k]
-		for mat in mats: mat.next_pass = next
+		# the skin takes the fringe when nothing shows through hills; a weak machine has no fur
+		mats[0].next_pass = next if next or mats.size() < 3 or studio.look.level == Look.Q.LIGHT else mats[2]
+		mats[1].next_pass = next
 		if role == WildSim.Role.HUNTER: mats[1].set_shader_parameter("shine", night * 0.85)
 	if _heat != was_heat:
 		for mat in _berry_mat: mat.next_pass = _heat_pass if sim.heat > 0.0 else null
@@ -1541,9 +1546,5 @@ func _ghost_lines(body: FleshBody, ghost: Flesh, g: int) -> Array[PackedVector3A
 
 ## The studio table is opened (true): it has its own light, whatever the hour is out there. False: the island's light comes back.
 func studio_light(on: bool) -> void:
-	if on:
-		_hour_restore()
-		return
-	studio.env.fog_enabled = true
-	studio.key.directional_shadow_max_distance = 40.0
-	_hour(10.0)
+	studio.look.place(Look.Place.TABLE if on else Look.Place.LAND)
+	if not on: _hour(10.0)

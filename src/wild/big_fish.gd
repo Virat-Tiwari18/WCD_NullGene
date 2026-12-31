@@ -75,7 +75,7 @@ func setup(p_ground: Callable, p_less_motion := false) -> void:
 	if _body: return
 	if _meshes.is_empty(): bake()
 	_mat = ShaderMaterial.new()
-	_mat.shader = load("res://src/wild/shaders/fish.gdshader")
+	_mat.shader = Look.shader("fish")
 	_mat.set_shader_parameter("tex_clay", load("res://assets/textures/tex_clay.png"))
 	_body = Node3D.new()
 	add_child(_body)
@@ -96,6 +96,7 @@ func setup(p_ground: Callable, p_less_motion := false) -> void:
 	_shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 	var marks := _marks_mat(false)
+	marks.set_shader_parameter("shine", 0.8)                  # foam and drops are wet
 	var dome := BirdView.Clay.new()
 	dome.ball(Vector3.ZERO, 1.0, _paint(WATER), Vector2.ZERO, 3)
 	_bulge = _piece(dome.mesh(), marks, self)
@@ -420,7 +421,7 @@ static func _piece(mesh: Mesh, mat: Material, parent: Node3D) -> MeshInstance3D:
 
 static func _marks_mat(ring: bool) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
-	m.shader = load("res://src/wild/shaders/marks.gdshader")
+	m.shader = Look.shader("marks")
 	m.set_shader_parameter("tex_clay", load("res://assets/textures/tex_clay.png"))
 	m.set_shader_parameter("ring", ring)
 	return m

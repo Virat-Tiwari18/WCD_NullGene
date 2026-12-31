@@ -284,6 +284,7 @@ func _step_hedge() -> void:
 
 func _build_stones() -> void:
 	var mat := _clay_mat(Color(0.55, 0.45, 0.40), Color(0.78, 0.68, 0.58), 0.8)
+	mat.set_shader_parameter("rocky", 1.0)
 	var n := sim.wall_at.size()
 	for k in 3:
 		var fallback := SphereMesh.new()
@@ -362,7 +363,7 @@ func _build_drape(u0: float, u1: float, mode: int) -> void:
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
 	var m := land.make_ground_mat("gaze")
-	m.shader = load(SHADERS + "drape.gdshader")
+	m.shader = Look.shader("drape")
 	m.set_shader_parameter("mode", mode)
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
@@ -438,7 +439,8 @@ func _build_lake() -> void:
 	arrays[Mesh.ARRAY_INDEX] = idx
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	var m := _shader_mat("ripple")
+	var m := ShaderMaterial.new()
+	m.shader = Look.shader("ripple")
 	m.render_priority = 1                          # over the bog's own skin
 	m.set_shader_parameter("calm", 1.0 if less_motion else 0.0)
 	var mi := MeshInstance3D.new()
@@ -452,7 +454,10 @@ func _build_lake() -> void:
 	pad.bottom_radius = 0.9
 	pad.height = 0.22
 	pad.radial_segments = 18
-	var pads := _mm(pad, 46, _clay_mat(Color(0.30, 0.58, 0.26), Color(0.60, 0.74, 0.30), 0.55), false)
+	var leaf := _clay_mat(Color(0.30, 0.58, 0.26), Color(0.60, 0.74, 0.30), 0.55)
+	leaf.set_shader_parameter("thin", 1.0)
+	leaf.set_shader_parameter("turns", 1.0)
+	var pads := _mm(pad, 46, leaf, false)
 	var at := 0
 	for k in 400:
 		if at >= 46: break
@@ -473,6 +478,8 @@ func _build_grass() -> void:
 	_grass = land.make_prop_mat(Color(0.58, 0.66, 0.30), Color(0.94, 0.86, 0.48), 0.7)
 	_grass.set_shader_parameter("pop", true)
 	_grass.set_shader_parameter("bend", 1.0)
+	_grass.set_shader_parameter("thin", 1.0)
+	_grass.set_shader_parameter("turns", 1.0)
 	var mm := _mm(land.load_mesh("tuft", fallback), 420, _grass, false)
 	var at := 0
 	for k in 1600:

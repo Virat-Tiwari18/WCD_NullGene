@@ -69,6 +69,9 @@ class Beast:
 	var sea_t := 0.0                   # seconds of swimming, runs back twice as fast
 	var landed := Vector2.ZERO         # the last dry place it stood on
 	var leash := false                 # a hunter that only clears its home
+	var brisk := false                 # it wants to swim fast
+	var den := -1                      # the home a hunter has settled, an index in homes
+	var balk := 0.0                    # how long it has not got on; below 0 it is trying round the side
 	func alive() -> bool: return do != Do.DEAD
 	func young() -> bool: return age < 1.0
 
@@ -125,6 +128,20 @@ var homes: Array[Dictionary] = []    # {p, r, id: the owner or -1, warn: seconds
 var rain := 0.0                      # 0..1, falling now
 var wet := 0.0                       # 0..1, how wet the clay is; dries slowly
 var by_sea := false                  # the leader passed the barrier through the water
+const HOME_R := 3.8
+const FISH_WAIT: Array[float] = [12.0, 11.0, 10.0, 9.0, 8.0]   # seconds of swimming until it is sure, by island; gentle +3
+const DUSK: Array[float] = [118.0, 126.0, 118.0, 108.0, 104.0]  # when dusk begins in the 190 s day, by season
+const GROWTH: Array[float] = [1.25, 1.0, 1.0, 0.95, 0.8]        # how fast bushes grow, by season
+const DRY: Array[float] = [1.0, 2.2, 1.5, 0.6, 1.4]             # how long it stays dry, by season
+var _fish_since := 0.0               # seconds since the fish showed itself
+var _fish_round := 0.0               # where on its circle it is
+var _deep_t := 0.0                   # the leader has pushed outwards this long
+var _deep_quiet := 0.0
+var _home_food := PackedInt32Array() # per food spot: the home it lies in, or -1
+var _sea_cols: Array[PackedInt32Array] = []    # sea rocks that stand in the way, by x column
+var _rain_r := RandomNumberGenerator.new()     # its own stream, so the weather disturbs nothing else
+var _rain_t := 0.0                   # seconds until the rain begins or ends
+var _raining := false
 var gaze := 0.0
 var gaze_on := -1
 var _gaze_t := 0.0
@@ -174,7 +191,11 @@ static func make(island: Island, p_plan: Dictionary, you: Array[Kin], p_hunter: 
 	s._r.seed = (str(p_plan.get("seed", "x")) + ":life").hash()
 	s.food_left.resize(island.food.size())
 	s.food_grow.resize(island.food.size())
-	for i in island.food.size(): s.food_left[i] = 3 if s._r.randf() < 0.75 else 1
+	for i in island.food.size(): s.food_left[i] = 3 if island.food_kind[i] == 3 or s._r.randf() < 0.75 else 1
+	s._home_food.resize(island.food.size())
+	s._home_food.fill(-1)
+	s._rain_r.seed = (str(p_plan.get("seed", "x")) + ":rain").hash()
+	s._rain_t = maxf(40.0, s._rain_r.randf_range(45.0, 95.0) * DRY[s.season()])
 	for q in island.things: s.things.append({"p": Vector2(q.x, q.y), "z": 0.0, "v": Vector2.ZERO, "vz": 0.0, "kind": int(q.z), "by": -1})
 	s.wall_at = island.wall.duplicate()
 	s.wall_hp.resize(island.wall.size())
@@ -205,6 +226,7 @@ func _add(role: int, kin: Kin, at: Vector2) -> Beast:
 	b.gen = kin.generation
 	b.pos = at
 	b.home = at
+	b.landed = at
 	b.seed = _r.randf() * 100.0
 	b.full = most_hp(b)
 	b.hp = b.full
@@ -230,6 +252,14 @@ func _bucket() -> void:
 		for x in range(clampi(int(q.x - reach + Island.HX), 0, Island.NX - 1), clampi(int(q.x + reach + Island.HX), 0, Island.NX - 1) + 1): _rock_cols[x].append(i)
 	_pit_rows = _rows(isl.pits)
 	_wall_rows = _rows(wall_at)
+	_sea_cols.clear()
+	for x in Island.NX: _sea_cols.append(PackedInt32Array())
+	if isl.sea:
+		for i in isl.sea.rocks.size():
+			var q := isl.sea.rocks[i]
+			if not Sea.in_the_way(q): continue
+			var reach := q.z + 0.6
+			for x in range(clampi(int(q.x - reach + Island.HX), 0, Island.NX - 1), clampi(int(q.x + reach + Island.HX), 0, Island.NX - 1) + 1): _sea_cols[x].append(i)
 
 
 static func _rows(at: PackedVector2Array) -> Array[PackedInt32Array]:
@@ -254,10 +284,11 @@ func _index() -> void:
 
 
 func _new_grazer() -> Beast:
+	var bushes := isl.food.size() - (isl.sea.mussels.size() if isl.sea else 0)
 	for k in 60:
-		var f := isl.food[_r.randi_range(0, isl.food.size() - 1)]
+		var f := isl.food[_r.randi_range(0, bushes - 1)]
 		var p := f + Vector2.from_angle(_r.randf() * TAU) * 1.4
-		if p.distance_to(leader.pos if leader else isl.nest) < 7.0 or not dry(p): continue
+		if p.distance_to(leader.pos if leader else isl.nest) < 7.0 or not dry(p) or home_at(p) >= 0: continue
 		var b := _add(Role.GRAZER, grazer, p)
 		b.age = 1.0
 		return b
@@ -270,8 +301,67 @@ func _new_hunter() -> Beast:
 		if p.distance_to(leader.pos if leader else isl.nest) < 11.0 or not dry(p) or isl.band(p.x, p.y) > 0.0: continue
 		var b := _add(Role.HUNTER, hunter, p)
 		b.food = 0.4 + 0.4 * _r.randf()
+		_settle(b)
 		return b
 	return null
+
+
+## The ground a hunter keeps: an empty home, or a new one. None fits: it roams.
+func _settle(b: Beast) -> void:
+	var at := -1
+	for i in homes.size():
+		if int(homes[i].id) < 0:
+			at = i
+			break
+	if at < 0:
+		var spot := _home_spot(-1 if homes.size() < 2 else 1)
+		if not spot.is_finite(): return
+		at = homes.size()
+		homes.append({"p": spot, "r": HOME_R, "id": -1, "warn": 0.0, "calm": 0.0, "kin": b.kin})
+		for i in isl.food.size():
+			if isl.food_kind[i] != 3 and isl.food[i].distance_to(spot) < HOME_R: _home_food[i] = at
+	var h := homes[at]
+	h.id = b.id
+	h.kin = b.kin
+	h.warn = 0.0
+	b.den = at
+	b.home = h.p
+	for i in _home_food.size():
+		if _home_food[i] == at: food_left[i] = 4
+	# never out of nowhere next to you: then it walks there
+	if leader == null or (h.p as Vector2).distance_to(leader.pos) > 9.0: b.pos = h.p
+
+
+## A bush far from everything you need: the near side of the barrier or the far one.
+func _home_spot(side: int) -> Vector2:
+	var way := PackedVector2Array([isl.nest])
+	for q in isl.sites:
+		if isl.side_of(q) < 0: way.append(q)
+	if isl.barrier >= 0: way.append(Vector2(isl.band_x(0.0) - Island.BAND_HALF[isl.barrier], 0.0))
+	var fit: Array[Vector2] = []
+	for i in isl.food.size():
+		if isl.food_kind[i] == 3: continue
+		var p := isl.food[i]
+		if isl.side_of(p) != side or p.distance_to(isl.nest) <= 9.5 or p.distance_to(isl.goal) < 6.0: continue
+		var n := isl.node_at(p.x, p.y)
+		if isl.coast[n] <= 2.2 or not dry(p): continue
+		if isl.barrier >= 0 and absf(p.x - isl.band_x(p.y)) - Island.BAND_HALF[isl.barrier] < 4.5: continue
+		var ok := true
+		for q in isl.sites: if q.distance_to(p) < 5.0: ok = false
+		for f in finds: if (f.p as Vector2).distance_to(p) < 5.0: ok = false
+		for h in homes: if (h.p as Vector2).distance_to(p) < 9.0: ok = false
+		if side < 0:
+			for k in way.size() - 1:
+				if Geometry2D.get_closest_point_to_segment(p, way[k], way[k + 1]).distance_to(p) < 3.9: ok = false
+		if ok: fit.append(p)
+	return Vector2.INF if fit.is_empty() else fit[_r.randi_range(0, fit.size() - 1)]
+
+
+## The index of the home with a living owner that this place lies in, or -1.
+func home_at(p: Vector2) -> int:
+	for i in homes.size():
+		if int(homes[i].id) >= 0 and p.distance_to(homes[i].p) < float(homes[i].r): return i
+	return -1
 
 
 # --------------------------------------------------------------------- asking about the land
@@ -282,6 +372,10 @@ func ground(p: Vector2) -> float:
 	var fx := clampf(p.x + Island.HX, 0.0, Island.NX - 1.001)
 	var fz := clampf(p.y + Island.HZ, 0.0, Island.NZ - 1.001)
 	var n := int(fz) * Island.NX + int(fx)
+	# the land bends down into the sea, and swimmers do not go to the bed
+	if isl.coast[n] < 3.0 and isl.sea:
+		var d := isl.sea.beyond(p)
+		if d > -Sea.LIP: return maxf(isl.sea.floor_at(p, d), Sea.LEVEL - 0.18)
 	fx -= int(fx)
 	fz -= int(fz)
 	var top := surf[n] + (surf[n + 1] - surf[n]) * fx
@@ -294,10 +388,50 @@ func dry(p: Vector2) -> bool:
 	return isl.coast[n] > 1.0 and isl.bog[n] < 0.05 and isl.rock[n] == 0 and isl.steep[n] < 0.9
 
 
-func depth(p: Vector2) -> float: return isl.bog[isl.node_at(p.x, p.y)]
+func depth(p: Vector2) -> float:
+	var deep := isl.bog[isl.node_at(p.x, p.y)]
+	return 0.0 if deep > 0.0 and at_sea(p) else deep
 
 
-func in_band(p: Vector2) -> bool: return isl.barrier >= 0 and isl.band(p.x, p.y) > 0.5
+func in_band(p: Vector2) -> bool: return isl.barrier >= 0 and isl.band(p.x, p.y) > 0.5 and not at_sea(p)
+
+
+func at_sea(p: Vector2) -> bool:
+	return isl.sea != null and isl.coast[isl.node_at(p.x, p.y)] < 1.2 and isl.sea.beyond(p) > -0.1
+
+
+## How many steps of FINS it swims with: none for the young, at least one with hollow bones.
+func _fins(b: Beast) -> int:
+	if b.young(): return 0
+	var f := b.kin.step(Kin.FINS)
+	return maxi(f, 1) if Odd.has(b.kin.odd, Odd.HOLLOW) else f
+
+
+## Whether this kind gets through the water once grown.
+func _finned(k: Kin) -> bool:
+	return k.step(Kin.FINS) > 0 or Odd.has(k.odd, Odd.HOLLOW)
+
+
+func _stand(b: Beast) -> float:
+	return 0.46 * b.kin.tall * b.size
+
+
+## How far beyond the shore it can go, metres.
+func _limit(b: Beast) -> float:
+	if b.up: return Sea.OUT
+	if b.role == Role.GRAZER: return -0.7
+	if b.role == Role.HUNTER: return 0.9
+	if _fins(b) > 0: return Sea.OUT
+	# never so far that it gets round the reefs on its toes
+	return minf(Sea.reach(_stand(b)), 2.6)
+
+
+## The place itself, or where the same way out ends for this one.
+func _reachable(b: Beast, p: Vector2) -> Vector2:
+	if isl.sea == null or isl.coast[isl.node_at(p.x, p.y)] >= 2.0: return p
+	var lim := _limit(b) - 0.2
+	if _fins(b) > 0 and b.role == Role.PACK and not b.swims and b.breath < 0.9: lim = minf(lim, Sea.reach(_stand(b)) - 0.2)
+	return isl.sea.place(p, lim) if isl.sea.beyond(p) > lim else p
 
 
 func pack(grown := false) -> Array[Beast]:
@@ -370,6 +504,7 @@ func price_brood() -> float: return 3.0 if gentle else 4.0
 func offers() -> String:
 	if leader == null or not leader.alive() or leader.do == Do.HELD: return ""
 	if leader.stone >= 0 or leader.hold >= 0: return "drop"
+	if leader.swims: return ""
 	if near_nest() >= 0: return "breed"
 	for f in finds:
 		if not f.taken and leader.pos.distance_to(f.p) < 0.9: return "find"
@@ -405,6 +540,7 @@ func tick(w: Wish) -> void:
 	_tick += 1
 	_index()
 	_day()
+	_rain()
 	_weather()
 	_larder()
 	_lead(w)
@@ -417,6 +553,7 @@ func tick(w: Wish) -> void:
 	if _tick % 2 == 0: _crowd()
 	for b in beasts:
 		if b.alive(): _body(b)
+	_fish()
 	_stare()
 	_carried()
 	_eggs()
@@ -435,7 +572,8 @@ func tick(w: Wish) -> void:
 func _day() -> void:
 	var cyc := fposmod(time + 10.0, 190.0)
 	var was := dark
-	dark = smoothstep(118.0, 134.0, cyc) * (1.0 - smoothstep(172.0, 188.0, cyc))
+	var dusk := DUSK[season()]
+	dark = smoothstep(dusk, dusk + 16.0, cyc) * (1.0 - smoothstep(172.0, 188.0, cyc))
 	if (was < 0.5) != (dark < 0.5): events.append([Ev.NIGHT, dark > 0.5])
 	heat = maxf(heat - DT, 0.0)
 	lure = maxf(lure - DT, 0.0)
@@ -452,15 +590,29 @@ func season() -> int:
 
 ## Where the sun stands: 0 it rises, 1 it sets, from 1 to 2 it is night.
 func sun() -> float:
-	var day := 126.0 + 10.0                                       # from the middle of dawn to the middle of dusk
+	var day := DUSK[season()] + 18.0                              # from the middle of dawn to the middle of dusk
 	var d := fposmod(time + 10.0 - 180.0, 190.0)
 	return d / day if d < day else 1.0 + (d - day) / (190.0 - day)
 
 
+## Spells of rain. The clay gets wet fast and dries slowly.
+func _rain() -> void:
+	_rain_t -= DT
+	if _rain_t <= 0.0:
+		_raining = not _raining
+		_rain_t = _rain_r.randf_range(28.0, 45.0) if _raining else _rain_r.randf_range(45.0, 95.0) * DRY[season()]
+		events.append([Ev.RAIN, _raining])
+	rain = move_toward(rain, 1.0 if _raining else 0.0, DT / 3.0)
+	wet = minf(wet + DT / 10.0, 1.0) if rain > 0.3 else maxf(wet - DT / 40.0, 0.0)
+
+
 func _larder() -> void:
+	var grow := GROWTH[season()] * (1.0 + 0.4 * rain) * DT
+	for h in homes: h.calm = maxf(float(h.calm) - DT, 0.0)
 	for i in food_left.size():
 		if food_left[i] >= 4: continue
-		food_grow[i] += DT
+		var den := _home_food[i]
+		food_grow[i] += grow * (2.0 if den >= 0 and int(homes[den].id) >= 0 else 1.0)
 		if food_grow[i] > (36.0 if gentle else 46.0):
 			food_grow[i] = 0.0
 			food_left[i] += 1
@@ -506,7 +658,10 @@ func _lead(w: Wish) -> void:
 		return
 	if w.grab: _hand(b)
 	if w.special: _special(b)
-	var act := w.act and b.cool <= 0.0
+	var act := w.act and b.cool <= 0.0 and not b.swims
+	if b.swims and b.stone >= 0:
+		b.stone = -1
+		_wall_rows = _rows(wall_at)
 	if b.do == Do.EAT:
 		if w.move.length() > 0.3 or w.jump: b.do = Do.GO
 		elif _eat(b): return
@@ -517,7 +672,7 @@ func _lead(w: Wish) -> void:
 		elif not b.up and _bite_wall(b): pass
 		elif not b.up and _start_eat(b): return
 		else: _start_pounce(b, _aim_at(b))
-	if w.jump and not b.up and b.stone < 0: _jump(b, w)
+	if w.jump and not b.up and b.stone < 0 and not b.swims: _jump(b, w)
 	b.glide = b.up and w.jump_held and b.kin.step(Kin.WINGS) >= 2 and b.vy < 0.6
 	if b.dash > 0.0 and b.kin.has(Kin.SHELL, true): _ram(b)
 	var want := w.move
@@ -526,8 +681,17 @@ func _lead(w: Wish) -> void:
 	if w.crouch: v *= 0.45
 	if b.stone >= 0: v *= 0.45
 	if b.winded: v *= 0.75
-	if fast and want.length() > 0.3 and not b.up: b.breath -= DT * 0.13 / b.kin.lungs
+	if fast and want.length() > 0.3 and not b.up and not b.swims: b.breath -= DT * 0.13 / b.kin.lungs
 	_steer(b, want * v)
+	if isl.barrier >= 0 and isl.side_of(b.pos) == 0: by_sea = at_sea(b.pos)
+	# it wants deeper and has no webs
+	_deep_quiet -= DT
+	if _fins(b) == 0 and not b.up and b.out > -0.3 and b.out > _limit(b) - 0.15 and want.dot(b.pos.normalized()) > 0.5: _deep_t += DT
+	else: _deep_t = 0.0
+	if _deep_t > 0.8 and _deep_quiet <= 0.0:
+		_deep_t = 0.0
+		_deep_quiet = 25.0
+		events.append([Ev.DEEP, b.id])
 
 
 ## Whoever stands in the way of a charge is knocked down.
@@ -707,7 +871,8 @@ func _start_eat(b: Beast) -> bool:
 	var s := _bush_near(b, 0.95)
 	if s < 0: return false
 	if not can_eat(b.kin, s):
-		events.append([Ev.BLOCKED, "high" if isl.food_kind[s] == 1 else "nut"])
+		var why: String = ["high", "high", "nut", "shell"][isl.food_kind[s]]
+		events.append([Ev.BLOCKED, why])
 		return false
 	b.do = Do.EAT
 	b.spot = s
@@ -719,13 +884,17 @@ func can_eat(k: Kin, s: int) -> bool:
 	match isl.food_kind[s]:
 		1: return k.step(Kin.ARMS) >= 1 or k.tall > 0.56 or k.step(Kin.WINGS) >= 2 or k.has(Kin.NOSE, false)
 		2: return k.step(Kin.MOUTH) >= 2
+		3: return k.step(Kin.MOUTH) >= 1
 	return true
 
 
 func _bush_near(b: Beast, r: float) -> int:
 	var best := -1
+	var grazing := b.role == Role.GRAZER
 	for i in isl.food.size():
 		if food_left[i] <= 0: continue
+		# grazers know no mussels, and keep out of a hunter's home
+		if grazing and (isl.food_kind[i] == 3 or (_home_food[i] >= 0 and int(homes[_home_food[i]].id) >= 0)): continue
 		var dd := isl.food[i].distance_to(b.pos)
 		if dd < r:
 			r = dd
@@ -751,7 +920,7 @@ func _eat(b: Beast) -> bool:
 	if b.spot < 0 or food_left[b.spot] <= 0: return false
 	food_left[b.spot] -= 1
 	food_grow[b.spot] = 0.0
-	var worth: float = [0.24, 0.30, 0.42][isl.food_kind[b.spot]]
+	var worth: float = [0.24, 0.30, 0.42, 0.34][isl.food_kind[b.spot]]
 	if b.kin.has(Kin.MOUTH, false): worth *= 1.9
 	_fill(b, worth)
 	# the leader shares: crumbs for everybody close by
@@ -760,7 +929,8 @@ func _eat(b: Beast) -> bool:
 			if m != b and m.alive() and m.pos.distance_to(b.pos) < 2.8: _fill(m, worth * 0.55)
 	if b.role == Role.PACK: plants_eaten += 1.0
 	elif b.role == Role.GRAZER: _grazer_food += 1.0
-	events.append([Ev.ATE, b.id, isl.food[b.spot], isl.food_kind[b.spot]])
+	# 3 means meat in this event, so a mussel is 4
+	events.append([Ev.ATE, b.id, isl.food[b.spot], 4 if isl.food_kind[b.spot] == 3 else isl.food_kind[b.spot]])
 	return b.food < 0.98 and food_left[b.spot] > 0
 
 
@@ -787,7 +957,7 @@ func _aim_at(b: Beast) -> Beast:
 
 
 func _start_pounce(b: Beast, q: Beast) -> void:
-	if b.up and b != leader: return
+	if b.swims or (b.up and b != leader): return
 	if b == leader:
 		if b.breath < 0.10 or b.winded:
 			events.append([Ev.TIRED, b.id])
@@ -916,6 +1086,11 @@ func _die(q: Beast, how: String, by: Beast = null) -> void:
 		for m in beasts: if m.alive() and m.role == q.role: left = true
 		if not left: events.append([Ev.GONE, q.role])
 		if q.role == Role.HUNTER: _hunter_food = 0.0
+	if q.den >= 0:
+		# the home is a plain place now, and somebody else may take it
+		homes[q.den].id = -1
+		homes[q.den].warn = 0.0
+		q.den = -1
 
 
 func _next_leader() -> void:
@@ -1058,6 +1233,7 @@ func _follow(b: Beast) -> void:
 		b.glide = b.vy < 0.6 and b.kin.step(Kin.WINGS) >= 2
 		return
 	if (_tick + b.id) % 3 == 0: _follow_think(b)
+	b.brisk = false
 	if b.do == Do.GO: _steer(b, b.want)
 
 
@@ -1101,9 +1277,15 @@ func _follow_think(b: Beast) -> void:
 			b.prey = -1
 	# something to eat on the way
 	var starving := b.food < 0.35
+	# out of puff in the water: the nearest shore
+	if b.swims and b.breath < 0.25:
+		b.want = (isl.sea.place(b.pos, -0.8) - b.pos).normalized() * b.kin.speed
+		return
 	if b.food < 0.8 and b.cool <= 0.0 and b.fear < 0.5 and (starving or leader.vel.length() < 1.0 and b.pos.distance_to(leader.pos) < 4.5) and not in_band(b.pos):
 		var s := _bush_near(b, 4.5 if starving else 2.6)
 		if s >= 0 and isl.side_of(isl.food[s]) != isl.side_of(b.pos): s = -1
+		# not into a hunter's larder on their own: only starving, or because you are in there
+		if s >= 0 and _home_food[s] >= 0 and b.food > 0.2 and int(homes[_home_food[s]].id) >= 0 and home_at(leader.pos) != _home_food[s]: s = -1
 		if s >= 0 and can_eat(b.kin, s):
 			if b.pos.distance_to(isl.food[s]) < 0.85:
 				b.do = Do.EAT
@@ -1125,7 +1307,7 @@ func _follow_think(b: Beast) -> void:
 		b.sink = minf(b.sink, 0.6)
 		return
 	# who cannot get through waits in front of it
-	var shy := not can_pass(b.kin) and isl.side_of(b.pos) < 0 and isl.side_of(leader.pos) >= 0
+	var shy := not can_pass(b.kin) and not (by_sea and _finned(b.kin)) and isl.side_of(b.pos) < 0 and isl.side_of(leader.pos) >= 0
 	if shy and b.pos.x > isl.band_x(b.pos.y) - Island.BAND_HALF[isl.barrier] - 0.8:
 		b.want = Vector2.ZERO
 		return
@@ -1144,25 +1326,27 @@ func _follow_think(b: Beast) -> void:
 	var v := 0.0
 	if young and anchor != leader and b.pos.distance_to(anchor.pos) < 6.0:
 		var back := Vector2(sin(anchor.yaw), cos(anchor.yaw))
-		var goal := anchor.pos + back * (0.15 if b.fear > 0.5 else 0.5)
+		var goal := _reachable(b, anchor.pos + back * (0.15 if b.fear > 0.5 else 0.5))
 		to = goal - b.pos
 		v = clampf(to.length() * 2.6, 0.0, b.kin.run)
 		if to.length() < 0.14: v = 0.0
 	# close and in the open: a loose bunch behind and beside the leader. Else: walk where the leader walked
-	elif gap < 3.2 and not in_band(b.pos) and not in_band(leader.pos) and depth(leader.pos) < 0.05:
+	elif gap < 3.2 and not in_band(b.pos) and not in_band(leader.pos) and depth(leader.pos) < 0.05 and not b.swims and not leader.swims:
 		b.trail = last
 		var a := leader.yaw + PI + ((b.rank % 2) * 2 - 1) * (0.35 + 0.28 * (b.rank % 5)) * (1.0 if b.rank > 0 else 0.0)
 		var goal := leader.pos + Vector2(-sin(a), -cos(a)) * (0.62 + 0.24 * (b.rank / 2))
 		if leader.vel.length() < 0.2: goal = leader.pos + (b.pos - leader.pos).normalized() * clampf(gap, 0.6 + 0.12 * b.rank, 1.0 + 0.16 * b.rank)
 		if young and b.fear > 0.5: goal = leader.pos + Vector2(sin(leader.yaw), cos(leader.yaw)) * 0.15
-		to = goal - b.pos
+		# at the far nest they all come in, however far back their place in the bunch is
+		if leader.pos.distance_to(isl.goal) < 1.5: goal = isl.goal + (b.pos - isl.goal).limit_length(1.2)
+		to = _reachable(b, goal) - b.pos
 		v = clampf(to.length() * 2.6, 0.0, b.kin.run)
 		if to.length() < 0.14: v = 0.0
 	else:
 		if gap > 4.5 and b.pos.distance_to(trail[b.trail]) > 2.4: b.trail = _trail_near(b.pos)
-		while b.trail < slot and b.pos.distance_to(trail[b.trail]) < 0.34: b.trail += 1
-		if b.trail < slot and b.trail + 2 < trail.size() and b.pos.distance_to(trail[b.trail + 2]) < 0.45: b.trail += 1
-		to = trail[b.trail] - b.pos
+		while b.trail < slot and b.pos.distance_to(_reachable(b, trail[b.trail])) < 0.34: b.trail += 1
+		if b.trail < slot and b.trail + 2 < trail.size() and b.pos.distance_to(_reachable(b, trail[b.trail + 2])) < 0.45: b.trail += 1
+		to = _reachable(b, trail[b.trail]) - b.pos
 		v = b.kin.run if gap > 2.6 else b.kin.speed
 		if b.trail >= slot and to.length() < 0.25: v = 0.0
 		if trail_jump[b.trail] == 1 and not b.up and to.length() < 0.5 and b.breath > 0.1 and v > 0.0 and not canyon:
@@ -1172,6 +1356,14 @@ func _follow_think(b: Beast) -> void:
 	if young: v *= 0.85
 	if b.food < 0.12: v *= 0.72
 	var dir := to.normalized() * v
+	# something is in its way: round the side for a moment, this side and then the other
+	if b.balk < 0.0:
+		b.balk = minf(b.balk + DT * 3.0, 0.0)
+		dir = dir.rotated(1.5 if int(time / 5.0) % 2 == 0 else -1.5)
+	elif v > 0.0 and not b.up and b.vel.length_squared() < 0.09:
+		b.balk += DT * 3.0
+		if b.balk > 1.2: b.balk = -1.2
+	else: b.balk = 0.0
 	# what it cannot do it will not do
 	if v > 0.0 and not b.up:
 		var ahead := b.pos + dir.normalized() * 0.55
@@ -1204,6 +1396,7 @@ func _hop(b: Beast) -> void:
 
 func _see(b: Beast, q: Beast) -> bool:
 	var r := (5.5 + 1.2 * b.kin.step(Kin.EYES)) * (1.0 + 0.35 * dark * (1.0 if b.role == Role.HUNTER else -0.6))
+	if b.role == Role.HUNTER: r *= 1.0 - 0.3 * rain
 	if q.crouch > 0.5: r *= 0.55
 	if q.hidden > 0.0: r *= 0.3
 	if q.kin.has(Kin.FINS, false) and depth(q.pos) > 0.2: r *= 0.2
@@ -1254,7 +1447,49 @@ func _chasing() -> int:
 	return n
 
 
+## Whoever stands in its home is warned, then rushed until it is out. True while it is busy with that.
+func _guard(b: Beast) -> bool:
+	var h := homes[b.den]
+	var mid: Vector2 = h.p
+	var who: Beast = null
+	if b.pos.distance_to(mid) < float(h.r) + 3.0:
+		var best := 1e9
+		for m in _pack:
+			if not m.alive() or m.hidden > 0.0 or m.out >= 0.0: continue
+			var r := float(h.r) * (1.25 if dark > 0.5 else 1.0) * (0.55 if m.crouch > 0.5 else 1.0)
+			var d := m.pos.distance_to(mid)
+			if d < r and d < best:
+				best = d
+				who = m
+	if who == null:
+		if b.mind == Mind.GUARD:
+			b.mind = Mind.ROAM
+			b.mind_t = 2.0
+			b.prey = -1
+		h.warn = 0.0
+		return false
+	if b.mind != Mind.GUARD:
+		b.mind = Mind.GUARD
+		h.warn = 2.4 if gentle else 1.6
+		if float(h.calm) <= 0.0:
+			h.calm = 5.0
+			events.append([Ev.GROWL, b.id, who.id])
+	else: h.warn = float(h.warn) - DT * 6.0
+	b.prey = who.id
+	var to := who.pos - b.pos
+	b.want = to.normalized() * b.kin.speed * (0.35 if to.length() > 1.3 else 0.01)
+	if float(h.warn) <= 0.0:
+		h.warn = 0.0
+		b.mind = Mind.RUSH
+		b.mind_t = 5.0
+		b.leash = true
+		events.append([Ev.WARN, "hunter", who.kin.feel, b.id])
+	return true
+
+
 func _hunt_think(b: Beast) -> void:
+	if b.mind != Mind.RUSH: b.leash = false
+	if b.den >= 0 and b.do == Do.GO and (b.mind == Mind.ROAM or b.mind == Mind.REST or b.mind == Mind.GUARD) and _guard(b): return
 	var rest_mind := b.mind == Mind.ROAM or b.mind == Mind.REST
 	if rest_mind: b.hp = minf(b.hp + DT * 6.0 * 0.012, most_hp(b))
 	match b.mind:
@@ -1285,9 +1520,15 @@ func _hunt_think(b: Beast) -> void:
 				b.mind_t = 4.0 + dark * 2.0
 		Mind.RUSH:
 			var q := get_beast(b.prey)
-			if q == null or not q.alive() or q.do == Do.OLD or b.mind_t <= 0.0:
+			if q == null or not q.alive() or q.do == Do.OLD or b.mind_t <= 0.0 or (q.swims and q.out > 1.6):
 				b.mind = Mind.REST
 				b.mind_t = 10.0 if not gentle else 20.0
+				b.want = Vector2.ZERO
+				return
+			# it only clears its home
+			if b.leash and b.den >= 0 and (q.pos.distance_to(homes[b.den].p) > HOME_R + 3.5 or b.pos.distance_to(homes[b.den].p) > HOME_R + 4.0):
+				b.mind = Mind.REST
+				b.mind_t = 4.0
 				b.want = Vector2.ZERO
 				return
 			# a whole crowd makes it think twice
@@ -1329,7 +1570,7 @@ func _pick_prey(b: Beast) -> Beast:
 	var bs := 1e9
 	for list: Array[Beast] in [_pack, _grazers]:
 		for q in list:
-			if not q.alive() or not _see(b, q) or in_band(q.pos) or isl.side_of(q.pos) != isl.side_of(b.pos): continue
+			if not q.alive() or q.swims or not _see(b, q) or in_band(q.pos) or isl.side_of(q.pos) != isl.side_of(b.pos): continue
 			var near := 0
 			for m in list:
 				if m != q and absf(m.pos.x - q.pos.x) < 1.5 and absf(m.pos.y - q.pos.y) < 1.5: near += 1
@@ -1373,9 +1614,21 @@ func _graze_think(b: Beast) -> void:
 	if lure > 0.0 and leader and b.pos.distance_to(leader.pos) < 11.0 and b.pos.distance_to(leader.pos) > 1.0:
 		b.want = (leader.pos - b.pos).normalized() * b.kin.speed
 		return
+	# it rains and nobody is hungry: the lee of a boulder
+	if rain > 0.3 and b.food >= 0.75:
+		var near := 8.0
+		var lee := Vector2.INF
+		for q in isl.boulders:
+			var p := Vector2(q.x, q.y) + isl.wind_dir * (q.z + 0.35)
+			if p.distance_to(b.pos) < near and dry(p) and isl.side_of(p) == isl.side_of(b.pos) and home_at(p) < 0:
+				near = p.distance_to(b.pos)
+				lee = p
+		if lee.is_finite():
+			b.want = (lee - b.pos).normalized() * b.kin.speed * 0.7 if near > 0.3 else Vector2.ZERO
+			return
 	if b.food < 0.75:
 		var s := b.spot
-		if s < 0 or s >= food_left.size() or food_left[s] <= 0 or not can_eat(b.kin, s): s = _bush_near(b, 16.0)
+		if s < 0 or s >= food_left.size() or food_left[s] <= 0 or not can_eat(b.kin, s) or (_home_food[s] >= 0 and int(homes[_home_food[s]].id) >= 0): s = _bush_near(b, 16.0)
 		if s >= 0 and (not can_eat(b.kin, s) or isl.side_of(isl.food[s]) != isl.side_of(b.pos)): s = -1
 		b.spot = s
 		if s >= 0:
@@ -1415,7 +1668,9 @@ func _scare(b: Beast) -> bool:
 func _wander(b: Beast, r: float) -> Vector2:
 	for k in 12:
 		var p := b.pos + Vector2.from_angle(_r.randf() * TAU) * _r.randf_range(r * 0.4, r)
+		if b.den >= 0: p = b.home + Vector2.from_angle(_r.randf() * TAU) * _r.randf_range(0.5, 3.0)
 		if b.role == Role.GRAZER and p.distance_to(b.home) > 9.0: p = b.home
+		if b.role == Role.GRAZER and home_at(p) >= 0: continue
 		if dry(p) and isl.band(p.x, p.y) < 0.1 and isl.side_of(p) == isl.side_of(b.pos): return p
 	return b.home
 
@@ -1432,13 +1687,25 @@ func _steer(b: Beast, want: Vector2) -> void:
 	else:
 		var hold := 11.0
 		if isl.barrier == Kin.TAIL and in_band(b.pos) and b.kin.step(Kin.TAIL) < 2: hold = 0.9 if b.kin.step(Kin.TAIL) == 0 else 1.2
+		var turn := b.kin.turn
+		b.brisk = false
+		if b.swims:
+			b.brisk = want.length() > b.kin.speed * 1.2
+			var f := mini(_fins(b), 3)
+			var share: float = [0.0, 0.50, 0.62, 0.68][f]
+			want = want.limit_length(minf(b.kin.run, 2.7) * share * (1.35 if b.brisk else 1.0))
+			hold = 3.0
+			turn *= 0.7
+		elif b.wade > 0.0:
+			want *= 1.0 - 0.45 * b.wade * (0.4 if _fins(b) >= 1 else 1.0)
+			hold = minf(hold, 7.0)
 		if b.dash > 0.0:
 			b.dash -= DT
 			want = Vector2(-sin(b.yaw), -cos(b.yaw)) * b.kin.run * 2.0
 		if want.length() > 0.05:
 			var a := atan2(-want.x, -want.y)
 			var d := wrapf(a - b.yaw, -PI, PI)
-			b.yaw = wrapf(b.yaw + clampf(d, -b.kin.turn * DT, b.kin.turn * DT), -PI, PI)
+			b.yaw = wrapf(b.yaw + clampf(d, -turn * DT, turn * DT), -PI, PI)
 			want *= clampf(1.15 - absf(d) * 0.32, 0.35, 1.0)
 		b.vel = b.vel.lerp(want, 1.0 - exp(-hold * DT))
 
@@ -1463,16 +1730,43 @@ func _body(b: Beast) -> void:
 					b.want = (b.goal - b.pos).normalized() * b.kin.run
 	b.size = 1.0 if b.age >= 1.0 else lerpf(0.45, 1.0, smoothstep(0.0, 1.0, b.age))
 	var moving := b.vel.length()
+	var n := isl.node_at(b.pos.x, b.pos.y)
+	# the sea: how far out, how deep, on its feet or not
+	var was_wet := b.wade
+	var was_swimming := b.swims
+	b.out = isl.sea.beyond(b.pos) if isl.coast[n] < 2.0 and isl.sea else -9.0
+	b.wade = 0.0
+	b.swims = false
+	if b.out > -0.3 and not b.up:
+		var over := Sea.depth(b.out)
+		if over > 0.0:
+			var stand := _stand(b)
+			b.wade = clampf(over / stand, 0.0, 1.0)
+			b.swims = over > stand and b.role == Role.PACK and b.do != Do.OLD and _fins(b) > 0
+			if b == leader:
+				if b.wade > 0.05 and was_wet <= 0.05: events.append([Ev.WADE, b.id])
+				if b.swims and not was_swimming: events.append([Ev.SWIM, b.id])
+	if b.swims:
+		b.sea_t += DT
+		var f := mini(_fins(b), 3)
+		var cost: float = [0.0, 0.055, 0.035, 0.030][f]
+		b.breath -= DT * cost / b.kin.lungs * (1.7 if b.brisk else 1.0) * (1.0 if b == leader else 0.75)
+	else:
+		b.sea_t = maxf(b.sea_t - DT * 2.0, 0.0)
+		if b.out < -0.2 and not b.up and isl.bog[n] < 0.12: b.landed = b.pos
 	# breath
 	var rest := 0.30 if moving < 0.2 else (0.17 if moving < b.kin.speed * 1.1 else 0.0)
-	b.breath = minf(b.breath + rest * DT, 1.0)
+	if not b.swims: b.breath = minf(b.breath + rest * DT, 1.0)
 	if b.breath <= 0.0 and not b.winded:
 		b.winded = true
 		b.breath = 0.0
 		if b == leader: events.append([Ev.GASP, b.id])
 	if b.winded and b.breath > 0.4: b.winded = false
+	if b.swims and b.breath <= 0.0:
+		_ashore(b)
+		return
 	if b.role == Role.PACK and b.do != Do.OLD:
-		b.food -= DT * b.kin.hunger * (0.5 if b.young() else 1.0) * (0.7 if gentle else 1.0) * 0.45
+		b.food -= DT * b.kin.hunger * (0.5 if b.young() else 1.0) * (0.7 if gentle else 1.0) * 0.45 * (1.15 if season() == 4 and not b.kin.furry() else 1.0)
 		if b.young():
 			b.age = minf(b.age + DT / 85.0, 1.0)
 		if not b.grown and b.age >= 1.0:
@@ -1489,24 +1783,28 @@ func _body(b: Beast) -> void:
 		b.vel = Vector2.ZERO
 		return
 	# shoved over the lip by the others: it scrabbles back
-	if isl.barrier == Kin.WINGS and b != leader and not b.up and in_band(b.pos) and ground(b.pos) < 0.8:
+	if isl.barrier == Kin.WINGS and b != leader and not b.up and b.out < -0.2 and in_band(b.pos) and ground(b.pos) < 0.8:
 		var at := isl.band_x(b.pos.y)
 		b.pos.x = at + (-2.0 if b.pos.x < at else 2.0)
 		b.vel = Vector2.ZERO
-	var n := isl.node_at(b.pos.x, b.pos.y)
 	# wind
 	var w := 0.0
-	if gust > 0.05 or isl.barrier == Kin.SPIKES: w = _wind(b, n)
+	if b.out <= 0.0 and (gust > 0.05 or isl.barrier == Kin.SPIKES): w = _wind(b, n)
 	if w > 0.0 and not b.up:
 		b.vel += isl.wind_dir * w * 7.5 * DT
 		if w > 0.75 and b.do != Do.TUMBLE and b.do != Do.HELD:
 			_throw_back(b, isl.wind_dir * (2.6 + w), 1.5)
 			if b == leader and in_band(b.pos) and isl.barrier == Kin.SPIKES: _fail(b, "The wind has other plans.")
 	# slopes
-	var g := Vector2(isl.gx[n], isl.gz[n])
+	var g := Vector2(isl.gx[n], isl.gz[n]) if b.out <= 0.3 else Vector2.ZERO
 	if not b.up:
 		var up := g.dot(b.vel.normalized()) if moving > 0.05 else 0.0
-		if up > b.kin.climb and not (isl.barrier == Kin.WINGS and absf(b.pos.x - isl.band_x(b.pos.y)) < 2.6):   # the lip of the crack is no wall
+		var climb := b.kin.climb
+		# wet clay is slippery
+		if wet > 0.3 and not in_band(b.pos) and g.length_squared() > 0.0625 and b.kin.step(Kin.TAIL) < 2 and not b.kin.has(Kin.LEGS, true):
+			b.vel -= g * 3.0 * wet * DT
+			climb *= 0.9
+		if up > climb and not (isl.barrier == Kin.WINGS and absf(b.pos.x - isl.band_x(b.pos.y)) < 2.6):   # the lip of the crack is no wall
 			var gn := g.normalized()
 			b.vel -= gn * maxf(b.vel.dot(gn), 0.0)
 			b.vel -= gn * 0.9
@@ -1525,7 +1823,7 @@ func _body(b: Beast) -> void:
 					b.burn = -2.0
 					_fail(b, "It is glazed.")
 	# water
-	var deep := isl.bog[n]
+	var deep := isl.bog[n] if b.out <= -0.1 or isl.coast[n] >= 1.2 else 0.0
 	if deep > 0.12 and not b.up:
 		var f := b.kin.step(Kin.FINS)
 		if Odd.has(b.kin.odd, Odd.HOLLOW): f = maxi(f, 1)
@@ -1573,13 +1871,19 @@ func _body(b: Beast) -> void:
 			b.glide = false
 			events.append([Ev.LAND, b.id, -b.vy])
 			b.vy = 0.0
+			# no webs, and it came down where nobody can stand
+			if b.role == Role.PACK and isl.sea and _fins(b) == 0 and isl.coast[isl.node_at(to.x, to.y)] < 2.0 and isl.sea.beyond(to) > _limit(b) + 0.5:
+				b.pos = to
+				b.out = isl.sea.beyond(to)
+				_ashore(b)
+				return
 	elif was - now > 0.16:                                    # off an edge
 		b.up = true
 		b.air = was - now
 		b.vy = 0.0
 	b.pos = to
 	_hazards(b, n)
-	if b.alive() and isl.barrier == Kin.WINGS and not b.up and now < -0.45:
+	if b.alive() and isl.barrier == Kin.WINGS and not b.up and now < -0.45 and b.out < -0.2:
 		events.append([Ev.FELL, b.id, b.pos])
 		if b == leader:
 			b.hp -= 0.3
@@ -1608,6 +1912,26 @@ func _shore(p: Vector2) -> Vector2:
 	return isl.nest
 
 
+## Out of breath: the sea puts it back where it last stood, the worse for it.
+func _ashore(b: Beast) -> void:
+	b.hp -= 0.34 * (0.65 if gentle else 1.0)
+	b.hurt = 1.0
+	events.append([Ev.ASHORE, b.id, b.pos, b.landed])
+	b.pos = b.landed
+	b.vel = Vector2.ZERO
+	b.do = Do.GO
+	b.up = false
+	b.air = 0.0
+	b.vy = 0.0
+	b.breath = 0.2
+	b.winded = true
+	b.swims = false
+	b.wade = 0.0
+	b.out = -9.0
+	if b.hp <= 0.0: _die(b, "sunk")
+	elif b == leader: _mark_trail(true)
+
+
 ## Stones, bushes and the coast push back.
 func _walls(b: Beast, to: Vector2) -> Vector2:
 	var r := 0.17 * b.size * pow(b.kin.bulk, 0.3)
@@ -1633,11 +1957,30 @@ func _walls(b: Beast, to: Vector2) -> Vector2:
 						b.burn = 0.0
 						if missing < 0: _fail(b, "Thorns, all of it." if isl.barrier == Kin.MOUTH else "They will not budge.")
 	var n := isl.node_at(to.x, to.y)
-	if isl.coast[n] < 0.55:
-		var inn := -to.normalized()
-		to = b.pos + inn * 0.05
-		b.vel = b.vel.slide(inn) * 0.6 if b.vel.length() > 0.1 else b.vel
-	if isl.barrier == Kin.WINGS and b != leader and not b.up and ground(to) < (1.1 if b.role == Role.PACK and _can_cross(b.kin) and absf(to.x - isl.band_x(to.y)) < 2.2 else -0.35):
+	if isl.sea and isl.coast[n] < 2.0:
+		# the rocks in the water are as solid as boulders
+		if b.out > -1.2 and b.air < 0.75:
+			for i in _sea_cols[clampi(int(to.x + Island.HX), 0, Island.NX - 1)]:
+				var q := isl.sea.rocks[i]
+				var d := to - Vector2(q.x, q.y)
+				var m := q.z * 0.86 + r
+				if absf(d.x) < m and absf(d.y) < m and d.length() < m: to = Vector2(q.x, q.y) + d.normalized() * m
+		# and there is only so far out: one slides along
+		var out := isl.sea.beyond(to)
+		var lim := _limit(b)
+		if out > lim:
+			to = isl.sea.place(to, maxf(lim, minf(out, b.out - 0.02)))
+			var way := to.normalized()
+			b.vel -= way * maxf(b.vel.dot(way), 0.0)
+	if b.role == Role.GRAZER:
+		for h in homes:
+			if int(h.id) < 0: continue
+			var mid: Vector2 = h.p
+			var near := to.distance_to(mid)
+			if near < float(h.r):
+				var had := minf(b.pos.distance_to(mid), float(h.r))
+				if near < had: to = mid + (to - mid).normalized() * had
+	if isl.barrier == Kin.WINGS and b != leader and not b.up and b.out < -0.2 and ground(to) < (1.1 if b.role == Role.PACK and _can_cross(b.kin) and absf(to.x - isl.band_x(to.y)) < 2.2 else -0.35):
 		# nobody but you walks into the crack: it jumps across or it stays
 		if b.role == Role.PACK and _can_cross(b.kin) and absf(b.vel.x) > 0.3 and ground(b.pos) >= 0.8:
 			_hop(b)
@@ -1648,7 +1991,7 @@ func _walls(b: Beast, to: Vector2) -> Vector2:
 				to = b.pos
 				b.vel = Vector2.ZERO
 	# nor into water it would drown in
-	if b != leader and not b.up and isl.bog[isl.node_at(to.x, to.y)] > 0.35 and isl.bog[isl.node_at(b.pos.x, b.pos.y)] <= 0.35 and b.kin.step(Kin.FINS) < 2 and not Odd.has(b.kin.odd, Odd.HOLLOW):
+	if b != leader and not b.up and b.out < -0.2 and isl.bog[isl.node_at(to.x, to.y)] > 0.35 and isl.bog[isl.node_at(b.pos.x, b.pos.y)] <= 0.35 and b.kin.step(Kin.FINS) < 2 and not Odd.has(b.kin.odd, Odd.HOLLOW):
 		to = b.pos
 		b.vel = Vector2.ZERO
 	if isl.watcher and watch_off(to): to = b.pos
@@ -1748,7 +2091,80 @@ func _weather() -> void:
 func _calm() -> void:
 	beat.kind = ""
 	gust = 0.0
-	_next_beat = time + _r.randf_range(26.0, 48.0) * (1.4 if gentle else 1.0)
+	_next_beat = time + _r.randf_range(26.0, 48.0) * (1.4 if gentle else 1.0) * (0.75 if season() == 2 else 1.0)
+
+
+## The big fish. It takes whoever swims too far out, or too long, and it shows itself first.
+func _fish() -> void:
+	var sea := isl.sea
+	if sea == null: return
+	fish.full = maxf(float(fish.full) - DT, 0.0)
+	var state := int(fish.state)
+	var wait := FISH_WAIT[season()] + (3.0 if gentle else 0.0)
+	var most := 0.0
+	var who: Beast = null
+	for m in _pack:
+		if not m.alive() or m.do == Do.OLD or not (m.swims or (m.up and m.air < 1.3 and m.out > 3.0)): continue
+		var far := clampf((m.out - 4.5) / 7.0, 0.0, 1.0)
+		var long := 0.0 if float(fish.full) > 0.0 else m.sea_t / wait
+		var v := maxf(maxf(far, long), 0.001)
+		if v > most:
+			most = v
+			who = m
+	fish.near = move_toward(float(fish.near), minf(most, 1.0), 1.2 * DT)
+	if state == 0 and most <= 0.45: return
+	fish.t = float(fish.t) + DT
+	_fish_since += DT
+	var p: Vector2 = fish.p
+	var was := p
+	match state:
+		0:
+			p = sea.place(who.pos, maxf(who.out + 5.0, 3.4))
+			was = p
+			_fish_since = 0.0
+			_fish_state(1, p)
+		1:
+			if who:
+				var target := sea.place(who.pos + who.pos.normalized() * 2.4, maxf(who.out + 2.4, 3.2))
+				p = p.move_toward(target, 2.4 * DT)
+			if most > 0.72:
+				_fish_round = (p - who.pos).angle()
+				_fish_state(2, p)
+			elif most < 0.25: _fish_state(4, p)
+		2:
+			if who:
+				_fish_round += 1.4 * DT
+				var target := who.pos + Vector2.from_angle(_fish_round) * 2.0
+				if sea.beyond(target) < 3.2: target = sea.place(target, 3.2)
+				p = p.move_toward(target, 2.8 * DT)
+			if most >= 1.0 and float(fish.t) >= 1.5 and _fish_since >= 3.0:
+				p = who.pos + who.vel * 0.35
+				p = sea.place(p, clampf(sea.beyond(p), 3.4, Sea.OUT))
+				fish.id = who.id
+				_fish_state(3, p)
+			elif most < 0.55: _fish_state(1, p)
+		3:
+			if float(fish.t) >= FISH_BITE:
+				for m: Beast in _pack.duplicate():
+					if not m.alive() or m.do == Do.OLD or m.pos.distance_to(p) > FISH_JAW or m.out <= 0.3 or m.air >= 1.3: continue
+					events.append([Ev.EATEN, m.id, m.pos])
+					_die(m, "fish")
+				fish.full = 25.0
+				_fish_state(4, p)
+		4:
+			if float(fish.t) >= 3.0:
+				fish.state = 0
+				fish.id = -1
+	if int(fish.state) != 3 and state != 3 and sea.beyond(p) < 3.2: p = sea.place(p, 3.2)
+	if p.distance_squared_to(was) > 0.000001: fish.dir = atan2(-(p.x - was.x), -(p.y - was.y))
+	fish.p = p
+
+
+func _fish_state(state: int, p: Vector2) -> void:
+	fish.state = state
+	fish.t = 0.0
+	fish.p = p
+	if state < 4: events.append([Ev.FISH, state, p])
 
 
 func _pack_middle() -> Vector2:
@@ -1921,11 +2337,14 @@ func again() -> bool:
 	elif hearts >= price: hearts -= price
 	else: return false
 	over = ""
+	fish.state = 0
+	fish.near = 0.0
 	var c: Vector2 = nests[home_nest].p
 	# whoever ate the last pack has had its fill
 	for h in _hunters:
 		h.mind = Mind.REST
 		h.mind_t = 30.0
+		h.leash = false
 		h.want = Vector2.ZERO
 	var k := kins[kins.size() - 1]
 	for n in 3:
@@ -1990,7 +2409,7 @@ func _ends() -> void:
 			over = "gone"
 			events.append([Ev.OVER])
 		return
-	if not crossed and isl.side_of(leader.pos) == 1 and not leader.up and leader.pos.x > isl.band_x(leader.pos.y) + Island.BAND_HALF[isl.barrier] + 0.6:
+	if not crossed and isl.side_of(leader.pos) == 1 and not leader.up and leader.out < -0.3 and leader.pos.x > isl.band_x(leader.pos.y) + Island.BAND_HALF[isl.barrier] + 0.6:
 		crossed = true
 		_wait_old = 7.0
 	if _wait_old > 0.0:
@@ -1998,7 +2417,7 @@ func _ends() -> void:
 		if _wait_old <= 0.0:
 			# whoever cannot follow sits down for good
 			for b in pack():
-				if b != leader and isl.side_of(b.pos) < 1 and not can_pass(b.kin):
+				if b != leader and isl.side_of(b.pos) < 1 and not can_pass(b.kin) and not (by_sea and _finned(b.kin)):
 					b.do = Do.OLD
 					events.append([Ev.OLD, b.id])
 	var all := pack()

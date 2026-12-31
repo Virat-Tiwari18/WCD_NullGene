@@ -59,7 +59,7 @@ func set_curl(p_k: float, centre: Vector3) -> void:
 	_widen(k > 0.0005)
 	if _ball == null:
 		return
-	_ball.visible = k > 0.03
+	_ball.visible = k > 0.03 and get_tree().get_first_node_in_group(SeaView.GROUP) == null      # an island with a sea is a ball of water
 	if not _ball.visible:
 		return
 	var r := RADIUS / k

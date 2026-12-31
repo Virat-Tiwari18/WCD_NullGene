@@ -1,6 +1,6 @@
 extends Node
 ## Pictures of the lap on the table: six of each of four families, through a click on its picture.
-##   python tools/gpu_run.py --timeout 70 -- res://tests/look_lap.tscn
+##   python tools/gpu_run.py --timeout 70 -- res://tests/look_lap.tscn [-- family ... plan=6]
 const OUT := "res://.local/shots/T/"
 
 var st: Studio
@@ -25,6 +25,10 @@ func _ready() -> void:
 
 func _family(f: int) -> void:
 	var kin := Kin.roll("lap:%d" % f, [Kin.EYES, Kin.LEGS] as Array[int])
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("plan="):
+			kin.design = Design.roll("lap:%d" % f, int(a.trim_prefix("plan=")))
+			for g: int in [Kin.EYES, Kin.LEGS]: kin.design.sprout(g, "lap")
 	kin.steps[kin.null_gene] = 0
 	if kin.null_gene == f: kin.null_gene = Kin.EARS
 	kin.set_step(f, 1 if f == Kin.LEGS else 0)

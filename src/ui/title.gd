@@ -164,20 +164,8 @@ func asking() -> bool:
 	return _confirm != null
 
 
-var _old_angular := -1.0
-
-
-func _exit_tree() -> void:
-	if _old_angular >= 0.0 and rig and is_instance_valid(rig) and rig.key:
-		rig.key.light_angular_distance = _old_angular
-
-
 func begin() -> void:
 	_went = false
-	# far from the camera a wide soft light makes the contact shadow grainy; a tighter one reads clean at this distance
-	if rig.key and _old_angular < 0.0:
-		_old_angular = rig.key.light_angular_distance
-		rig.key.light_angular_distance = 0.7
 	var ball := to_global(Vector3(0, 0.55, 0))
 	rig.frame(ball + Vector3(0, 1.0, 0), 10.9, 0.0, 24.0, 0.0)
 
