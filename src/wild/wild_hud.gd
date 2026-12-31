@@ -9,6 +9,9 @@ const CORAL := Color("#e9756b")
 const GREY := Color("#6f6873")
 const AIR := Color("#7f95a8")
 const DOT := 6.0                              # radius of a grown animal's dot at 1080p
+const RING := 9.6                             # the ring round the leader's dot: inside the paper of the next dot, 21 away
+const RING_WIDE := 2.8
+const RING_STAYS := 2.0
 const LINE_SIZE := 24
 const HINT_SIZE := 23
 const NAME_SIZE := 22
@@ -53,6 +56,8 @@ var _fed := 0.0                               # 1 just after a mouthful: the foo
 var _red := 0.0                               # 1 just after a blow: the edges go red
 var _red_from := Vector2.ZERO                 # the side it came from, on the screen (x right, y down)
 var _hp_was := 1.0                            # the leader's health as a share
+var _ring_a := 0.0                            # the ring of health round the leader's dot: there while it is hurt
+var _ring_full := 0.0                         # seconds since it was full again
 var _struck := 0                              # which one that was
 var _hint_shown := ""
 var _hint_a := 0.0
@@ -343,6 +348,7 @@ func step(dt: float) -> void:
 				if _clock - float(q.asked) < 9.0 or int(q.pri) >= IMPORTANT: _now = q      # old small talk is dropped
 	_step_hint(dt)
 	_hurt_step(dt)
+	_ring_step(dt)
 	_mind_t = maxf(_mind_t - dt, 0.0)
 	_mind_a = move_toward(_mind_a, 1.0 if _mind_t > 0.0 and not quiet else 0.0, dt * 5.0)
 	_me_t = maxf(_me_t - dt, 0.0)
@@ -426,6 +432,30 @@ func _hurt_step(dt: float) -> void:
 			_red_from = Vector2(to.dot(Vector2(b.x.x, b.x.z).normalized()), to.dot(Vector2(b.z.x, b.z.z).normalized()))
 	_struck = l.id
 	_hp_was = hp
+
+
+## The ring is hidden at full health, so the corner stays quiet. It comes with the first bite, stays while the leader is hurt and
+## goes two seconds after it is whole again.
+func _ring_step(dt: float) -> void:
+	var l := sim.leader
+	if l == null or not l.alive():
+		_ring_a = 0.0
+		_ring_full = RING_STAYS
+		return
+	if health_of(l) < 0.999: _ring_full = 0.0
+	else: _ring_full = minf(_ring_full + dt, RING_STAYS)
+	_ring_a = move_toward(_ring_a, 1.0 if _ring_full < RING_STAYS else 0.0, dt * 4.0)
+
+
+static func health_of(b: WildSim.Beast) -> float: return clampf(b.hp / maxf(b.full, 0.01), 0.0, 1.0)
+
+
+## Dark under it, and in coral what is left, from the top clockwise.
+func _paint_health(at: Vector2, k: float) -> void:
+	if _ring_a <= 0.01: return
+	var hp := health_of(sim.leader)
+	_page.draw_arc(at, RING * k, 0.0, TAU, 40, Color(INK, _ring_a), RING_WIDE * k, true)
+	if hp > 0.0: _page.draw_arc(at, RING * k, -PI * 0.5, -PI * 0.5 + TAU * hp, 40, Color(CORAL, _ring_a), RING_WIDE * k, true)
 
 
 ## A soft warm red coming in from the edges. A slow faint breath of it while health is low.
@@ -817,6 +847,7 @@ func _paint_pack(k: float) -> void:
 	for b in sim.beasts:
 		if b.role == WildSim.Role.PACK and b.alive(): newest = maxi(newest, b.gen)
 	var n := 0
+	var lead_at := Vector2.INF
 	for b in sim.beasts:
 		if b.role != WildSim.Role.PACK or not b.alive() or b.do == WildSim.Do.OLD: continue
 		var at := Vector2(45.0 + 21.0 * (n % 12), 91.0 + 21.0 * (n / 12)) * k
@@ -835,6 +866,8 @@ func _paint_pack(k: float) -> void:
 		_page.draw_arc(at, r, 0.0, TAU, 20, Color(INK, 0.75 if b.hurt < 0.3 else 0.2), 1.1 * k, true)
 		if young:
 			_page.draw_arc(at, r + 3.0 * k, -PI * 0.5, -PI * 0.5 + TAU * clampf(b.age, 0.02, 1.0), 20, Color(INK, 0.7), 1.2 * k, true)
+		if b == sim.leader: lead_at = at
+	if lead_at.is_finite(): _paint_health(lead_at, k)       # last, so that no neighbour lies over it
 
 
 func _fill_dot(at: Vector2, r: float, part: float, col: Color) -> void:

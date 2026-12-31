@@ -18,7 +18,7 @@ func _initialize() -> void:
 func _run() -> void:
 	await process_frame
 	var only := OS.get_cmdline_user_args()
-	for part: String in ["restart", "window", "skips", "version", "pad", "keys", "small", "look"]:
+	for part: String in ["restart", "window", "skips", "version", "pad", "keys", "small", "look", "ring"]:
 		if only.is_empty() or part in only: await call("_" + part)
 	print("%d fails" % _bad)
 	quit(_bad)
@@ -264,6 +264,29 @@ func _look() -> void:
 		var edge: float = (float(f[1]) + float(f[3])) * TaskCard.KEY * k
 		var arrow: float = TaskCard.look_mouse(k).position.x - (8.0 + 7.0 + 15.0) * k
 		ok(arrow > edge + 2.0 * k, "at %.2f the left arrow ends at %.0f, the F key at %.0f" % [k, arrow, edge])
+
+
+## The ring of health: nothing while whole, there from the first bite, gone two seconds after it is whole again. Read from the beast.
+func _ring() -> void:
+	var sim := _sim()
+	var hud := WildHud.new()
+	hud.sim = sim
+	var l := sim.leader
+	var run := func(seconds: float) -> void:
+		for i in roundi(seconds * 60.0): hud._ring_step(1.0 / 60.0)
+	hud._ring_full = WildHud.RING_STAYS
+	run.call(1.0)
+	ok(hud._ring_a == 0.0, "no ring at full health")
+	l.hp = l.full * 0.4
+	run.call(1.0)
+	ok(hud._ring_a == 1.0 and is_equal_approx(WildHud.health_of(l), 0.4), "there once bitten, at what is left")
+	l.hp = l.full
+	run.call(1.5)
+	ok(hud._ring_a == 1.0, "it stays a moment after healing")
+	run.call(1.0)
+	ok(hud._ring_a == 0.0, "and is gone two seconds later")
+	ok(WildHud.RING + WildHud.RING_WIDE * 0.5 <= 21.0 - (WildHud.DOT + 2.2), "it stops short of the next dot")
+	hud.free()
 
 
 ## The name on the title follows the window.
