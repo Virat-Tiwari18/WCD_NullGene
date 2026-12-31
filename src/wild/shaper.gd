@@ -1654,7 +1654,7 @@ func _free_round(r: float) -> Vector2:
 	var cam := _cam()
 	var was := cam.global_transform
 	var view := get_viewport().get_visible_rect().size
-	var u := view.y / 1080.0
+	var u := minf(view.x / 1920.0, view.y / 1080.0)
 	var free := clay - mini(used_clay(), clay)
 	var balls := Rect2(Vector2(70.0, 728.0) * u, Vector2(290.0, 50.0 * ceilf(free / 6.0)) * u)
 	var dir := Vector3(sin(_cam_yaw) * cos(_cam_pitch), sin(_cam_pitch), -cos(_cam_yaw) * cos(_cam_pitch))
@@ -1907,7 +1907,7 @@ func _make_clay() -> void:
 func _roll_clay(delta: float) -> void:
 	var cam := _cam()
 	var view := get_viewport().get_visible_rect().size
-	var s := view.y / 1080.0
+	var s := minf(view.x / 1920.0, view.y / 1080.0)
 	var half := tan(deg_to_rad(CameraRig.FOV) * 0.5)
 	var free := clay - mini(used_clay(), clay)
 	var colour := FleshBody.vivid(kin.looks.base)

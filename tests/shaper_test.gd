@@ -116,7 +116,25 @@ func _by_hand() -> void:
 	check(t.kin.design.parts.size() <= Design.MAX_PARTS and room < 40, "there is an end to the parts")
 
 
+## On every shape of screen the row of parts ends before the eggs and no picture lies on the Back button.
+func _fits() -> void:
+	for size: Vector2i in [Vector2i(1920, 1080), Vector2i(1920, 1200), Vector2i(1920, 1440), Vector2i(2580, 1080)]:
+		var screen := SubViewport.new()
+		screen.size = size
+		root.add_child(screen)
+		var m := ShaperMarks.new()
+		screen.add_child(m)
+		await process_frame
+		var back := m.back_rect()
+		var clear := true
+		for f in Kin.COUNT: clear = clear and not m.slot_rect(f).intersects(back)
+		check(clear and m.slot_rect(12).end.x < m.eggs_rect(0).position.x - 34.0 * m.unit(), "%s: the parts end at %.0f, the eggs begin at %.0f" % [str(size), m.slot_rect(12).end.x, m.eggs_rect(0).position.x])
+		screen.queue_free()
+
+
 func _initialize() -> void:
+	await process_frame
+	await _fits()
 	var made := _make("shaper-a", 12)
 	var s: Shaper = made[0]
 	var parent: Kin = made[1]

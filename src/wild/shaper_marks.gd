@@ -24,9 +24,9 @@ func span() -> Vector2:
 	return get_viewport_rect().size
 
 
-## 1 at 1080 lines.
+## 1 at 1920 x 1080. On a narrower picture, 16:10 or 4:3, the width decides: the row of parts must not run under the eggs.
 func unit() -> float:
-	return span().y / 1080.0
+	return minf(span().x / 1920.0, span().y / 1080.0)
 
 
 ## The place of the picture of family f.
