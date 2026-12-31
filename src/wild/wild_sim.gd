@@ -166,6 +166,7 @@ var heat := 0.0                      # seconds of heat sight left
 var lure := 0.0
 var echo := 0.0                      # seconds the echo still shows what hides
 var clouds: Array[Dictionary] = []   # {p, t}: stink
+var _act_t := 0.0                    # seconds the last click still counts
 var known := {}                      # pits somebody fell into
 var fails := 0
 var missing := -1                    # the family you have found out you need
@@ -563,18 +564,36 @@ func price_nest() -> float: return 3.0
 func price_brood() -> float: return 3.0 if gentle else 4.0
 
 
-## What E would do here, for the hint: "", "nest", "breed", "find", "grab", "drag", "drop".
+## What E would do here, for the hint: "", "nest", "breed", "find", "grab", "drag", "drop", "eat".
 func offers() -> String:
 	if leader == null or not leader.alive() or leader.do == Do.HELD: return ""
 	if leader.stone >= 0 or leader.hold >= 0: return "drop"
 	if leader.swims: return ""
-	if near_nest() >= 0: return "breed"
+	var meal := _meal(leader)
+	# a nest only wins over food when the hearts for it are there
+	if near_nest() >= 0: return "eat" if meal and hearts < price_brood() else "breed"
 	for f in finds:
 		if not f.taken and leader.pos.distance_to(f.p) < 0.9: return "find"
-	if near_site() >= 0: return "nest"
+	if near_site() >= 0: return "eat" if meal and hearts < price_nest() else "nest"
 	if _wall_near(1.15) >= 0 and isl.barrier == Kin.ARMS and leader.kin.passes(Kin.ARMS) != 2: return "drag"
+	if meal: return "eat"
 	if _thing_near() >= 0: return "grab"
 	return ""
+
+
+## Whether it is hungry or hurt and food it can eat is in reach.
+func _meal(b: Beast) -> bool:
+	if b.up or (b.food >= 0.98 and b.hp >= b.full): return false
+	for m in meats:
+		if m.p.distance_to(b.pos) < 0.75: return true
+	var s := _bush_near(b, 0.95)
+	return s >= 0 and can_eat(b.kin, s)
+
+
+## The mouth: into what lies or grows here. Says why not when it cannot.
+func _mouth(b: Beast) -> void:
+	if b.up or b.swims or b.do == Do.EAT: return
+	_start_eat(b)
 
 
 func _thing_near() -> int:
@@ -712,6 +731,7 @@ func _lead(w: Wish) -> void:
 	if b == null or not b.alive(): return
 	b.t += DT
 	b.cool = maxf(b.cool - DT, 0.0)
+	_act_t = 0.3 if w.act else maxf(_act_t - DT, 0.0)      # a click that comes a little early waits its turn
 	if w.call: _call(b)
 	if b.do == Do.HELD:
 		if b.t > 0.0: b.do = Do.GO
@@ -724,7 +744,8 @@ func _lead(w: Wish) -> void:
 		return
 	if w.grab: _hand(b)
 	if w.special: _special(b)
-	var act := w.act and b.cool <= 0.0 and not b.swims
+	var act := _act_t > 0.0 and b.cool <= 0.0 and not b.swims
+	if act: _act_t = 0.0
 	if b.swims and b.stone >= 0:
 		b.stone = -1
 		_wall_rows = _rows(wall_at)
@@ -736,7 +757,6 @@ func _lead(w: Wish) -> void:
 	if act:
 		if b.hold >= 0 and int(things[b.hold].kind) == 0: _throw(b)
 		elif not b.up and _bite_wall(b): pass
-		elif not b.up and _start_eat(b): return
 		else: _start_pounce(b, _aim_at(b))
 	if w.jump and not b.up and b.stone < 0 and not b.swims: _jump(b, w)
 	b.glide = b.up and w.jump_held and b.kin.step(Kin.WINGS) >= 2 and b.vy < 0.6
@@ -787,6 +807,7 @@ func _call(b: Beast) -> void:
 ## The key for hands: build, take, grab, drag, drop.
 func _hand(b: Beast) -> void:
 	match offers():
+		"eat", "": _mouth(b)
 		"drop":
 			if b.stone >= 0:
 				events.append([Ev.DROP, b.id])
@@ -1059,7 +1080,9 @@ func _start_pounce(b: Beast, q: Beast) -> void:
 
 func _pounce(b: Beast) -> void:
 	var ln := 0.42 if b.kin.has(Kin.LEGS, true) else 0.34
-	b.vel = b.aim * b.kin.run * (1.75 if b.kin.has(Kin.LEGS, true) else 1.45) * (1.0 - 0.4 * b.t / ln)
+	# a snap at nothing only goes a little way, so that a click never throws you across the grass
+	var go := 0.4 if b == leader and b.prey < 0 else 1.0
+	b.vel = b.aim * b.kin.run * (1.75 if b.kin.has(Kin.LEGS, true) else 1.45) * (1.0 - 0.4 * b.t / ln) * go
 	if not b.hit:
 		for q in beasts:
 			if q.role == b.role or (q.role == Role.PACK) == (b.role == Role.PACK) or not q.alive(): continue
@@ -1130,6 +1153,11 @@ func _harm(q: Beast, x: float, by: Beast, how: String) -> void:
 		q.mind = Mind.RUSH
 		q.prey = by.id
 		q.mind_t = maxf(q.mind_t, 4.0)
+
+
+## The cliff is under it, and it is too steep for this one.
+func _wall(b: Beast, g: Vector2) -> bool:
+	return isl.barrier == Kin.LEGS and b.out <= 0.3 and g.length() > b.kin.climb and isl.band(b.pos.x, b.pos.y) > 0.2
 
 
 func _throw_back(q: Beast, v: Vector2, high: float) -> void:
@@ -1919,6 +1947,7 @@ func _body(b: Beast) -> void:
 			if b == leader and in_band(b.pos) and isl.barrier == Kin.SPIKES: _fail(b, "The wind has other plans.")
 	# slopes
 	var g := Vector2(isl.gx[n], isl.gz[n]) if b.out <= 0.3 else Vector2.ZERO
+	if b.up and _wall(b, g): b.vel -= g.normalized() * maxf(b.vel.dot(g.normalized()), 0.0)      # nor does anybody get up it in small jumps
 	if not b.up:
 		var up := g.dot(b.vel.normalized()) if moving > 0.05 else 0.0
 		var climb := b.kin.climb
@@ -1926,6 +1955,7 @@ func _body(b: Beast) -> void:
 		if wet > 0.3 and not in_band(b.pos) and g.length_squared() > 0.0625 and not _steady(b.kin):
 			b.vel -= g * 3.0 * wet * DT
 			climb *= 0.9
+		if _wall(b, g): up = g.length() if b.vel.dot(g) > -0.05 else up      # slantwise it is as steep as straight up, and nobody stands on it
 		if up > climb and not (isl.barrier == Kin.WINGS and absf(b.pos.x - isl.band_x(b.pos.y)) < 3.0):   # the lip of the crack is no wall
 			var gn := g.normalized()
 			b.vel -= gn * maxf(b.vel.dot(gn), 0.0)

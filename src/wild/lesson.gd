@@ -1,7 +1,7 @@
 class_name Lesson
 extends TaskCard
-## The practice island: one small calm island with one cliff, and one thing to do at a time. Each task stands at the top of the screen until
-## it is done, and a mark shows where to go. It also keeps the island kind: hearts come in when they are needed, the young grow fast, and
+## The practice island: one small calm island with one cliff, and one thing to do at a time. A mark shows where to go, and the task stands at the
+## top of the screen only when somebody is stuck at it. It also keeps the island kind: hearts come in when they are needed, the young grow fast, and
 ## the one hunter comes when it is its turn and goes again.
 ## `fresh` before setup(): for somebody who has never played, smaller tasks and the drawing of the keys.
 ## setup(); every frame take() the events of the ticks and step(); table() while the studio table is open. `skipped` when Enter was held.
@@ -13,7 +13,7 @@ const SAYS := {
 	"walk": ["Walk around", "[WASD] to walk. [Mouse] to look around.", "[Left stick] to walk. [Right stick] to look around."],
 	"jump": ["Run and jump", "Hold [Shift] to run. Press [Space] to jump.", "Press [L3] to run. Press [A] to jump."],
 	"call": ["Call your pack", "Press [Q]. If you die, you carry on as the next one in the pack.", "Press [LB]. If you die, you carry on as the next one in the pack."],
-	"eat": ["Eat some berries", "Stand next to the marked bush and [click].", "Stand next to the marked bush and press [X]."],
+	"eat": ["Eat some berries", "Stand next to the marked bush and press [E].", "Stand next to the marked bush and press [B]."],
 	"hearts": ["Collect three hearts", "A fed pack makes hearts. The counter is at the top left.", "A fed pack makes hearts. The counter is at the top left."],
 	"nest": ["Build a nest", "Go to the marked spot and press [E]. If everyone dies, you start again here.", "Go to the marked spot and press [B]. If everyone dies, you start again here."],
 	"hunter": ["Fight off the hunter", "The red stroke points at it. Get close and [click] to pounce.", "The red stroke points at it. Get close and press [X] to pounce."],
@@ -22,9 +22,9 @@ const SAYS := {
 	"hatch": ["Wait for the eggs", "They hatch and grow up quickly here.", "They hatch and grow up quickly here."],
 	"young": ["Switch to the young one", "Press [Tab]. The old ones can't climb, so they stay behind.", "Press [Back]. The old ones can't climb, so they stay behind."],
 	"climb": ["Reach the egg", "Climb the cliff with at least three of you. The egg marker shows the way.", "Climb the cliff with at least three of you. The egg marker shows the way."],
-	"legs": ["Pick one of the two", "Legs walk up the cliff, arms climb it. [Click] a picture in a dashed ring.", "Legs walk up the cliff, arms climb it. Move to a dashed ring and press [A]."],
-	"eggs": ["Lay the eggs", "Two strong ones [1] or five small ones [2]. You can drag the body into shape first.", "Two strong ones or five small ones. You can reshape the body first."],
-	"again": ["They still can't climb", "Press [E] at the nest again and pick legs or arms.", "Press [B] at the nest again and pick legs or arms."],
+	"legs": ["Put on legs or arms", "Both get you up the cliff. Drag one of the dashed rings onto the body.", "Both get you up the cliff. Move to a dashed ring and press [A]."],
+	"eggs": ["Lay the eggs", "Two strong ones [1] or five small ones [2]. You can paint and reshape the body first.", "Two strong ones or five small ones. You can paint and reshape the body first."],
+	"again": ["They still can't climb", "Press [E] at the nest again and put on legs or arms.", "Press [B] at the nest again and put on legs or arms."],
 	"done": ["Tutorial complete", "Every island needs a different part. Your first journey starts now.", "Every island needs a different part. Your first journey starts now."],
 }
 
@@ -37,7 +37,7 @@ const SAYS_FRESH := {
 	"jump": ["Jump", "Press [Space], the long key at the bottom.", "Press [A].", ["Space"]],
 	"run": ["Run", "Hold down [Shift] and [W] at the same time.", "Press the [left stick] in and push it up.", ["Shift", "W"]],
 	"call": ["Call the others", "Press [Q]. Your pack comes to you.\nIf you die, you carry on as one of them.", "Press [LB]. Your pack comes to you.\nIf you die, you carry on as one of them.", ["Q"]],
-	"eat": ["Eat some berries", "Walk to the bush with the arrow.\nThen press the [left mouse button].", "Walk to the bush with the arrow.\nThen press [X].", ["W", "Click"]],
+	"eat": ["Eat some berries", "Walk to the bush with the arrow.\nThen press [E].", "Walk to the bush with the arrow.\nThen press [B].", ["W", "E"]],
 	"hearts": ["Collect three hearts", "They appear by themselves when your pack has eaten.\nThe number is at the top left.", "They appear by themselves when your pack has eaten.\nThe number is at the top left."],
 	"nest": ["Build a nest", "Walk to the arrow. Then press [E].", "Walk to the arrow. Then press [B].", ["W", "E"]],
 	"hunter": ["Chase the hunter away", "Walk up to it and press the [left mouse button]\na few times.", "Walk up to it and press [X] a few times.", ["W", "Click"]],
@@ -46,9 +46,9 @@ const SAYS_FRESH := {
 	"hatch": ["Wait for the eggs", "They hatch by themselves, and the young grow up quickly here.", "They hatch by themselves, and the young grow up quickly here."],
 	"young": ["Become the young one", "Press [Tab], at the left edge of the keyboard.\nThis one can climb.", "Press [Back].\nThis one can climb.", ["Tab"]],
 	"climb": ["Climb up to the egg", "Walk to the arrow. The young ones follow you.\nAt least three of you have to get there.", "Walk to the arrow. The young ones follow you.\nAt least three of you have to get there.", ["W", "Mouse"]],
-	"legs": ["Pick one of the two", "Legs walk up the cliff, arms climb it. Click one.", "Legs walk up the cliff, arms climb it. Move to one and press [A]."],
+	"legs": ["Put on legs or arms", "Hold the left mouse button on a picture with an arrow and pull it onto the body.", "Move to a picture with an arrow and press [A]."],
 	"eggs": ["Now lay the eggs", "Two strong ones or five small ones? Click one at the bottom right.", "Two strong ones or five small ones? Move to one and press [A]."],
-	"again": ["They still can't climb", "Go back to the nest, press [E]\nand pick legs or arms.", "Go back to the nest, press [B]\nand pick legs or arms.", ["W", "E"]],
+	"again": ["They still can't climb", "Go back to the nest, press [E]\nand put on legs or arms.", "Go back to the nest, press [B]\nand put on legs or arms.", ["W", "E"]],
 	"done": ["Tutorial complete", "Every island needs a different part.\nThe card at the top always tells you what to do next.", "Every island needs a different part.\nThe card at the top always tells you what to do next."],
 	"good": ["", "", ""],
 }
@@ -62,7 +62,7 @@ const SHOWS := {
 	"jump": [["Space"], []],
 	"run": [["Shift", "W"], []],
 	"call": [["Q"], ["pack"]],
-	"eat": [["Click"], ["berries"]],
+	"eat": [["E"], ["berries"]],
 	"hearts": [[], ["pack", "heart:1", "heart:2", "heart:3"]],
 	"nest": [["E"], ["nest"]],
 	"hunter": [["Click"], ["hunter"]],
@@ -77,6 +77,10 @@ const SHOWS := {
 	"done": [[], ["tick"]],
 	"good": [[], ["tick"]],
 }
+
+## how long somebody may be at a step without getting anywhere before its card comes
+const PATIENCE_OF := {"look": 3.0, "walk": 3.0, "fwd": 3.0, "steer": 7.0, "jump": 5.0, "run": 5.0, "call": 5.0, "eat": 8.0, "hearts": 12.0,
+	"nest": 9.0, "hunter": 5.0, "wall": 9.0, "lay": 9.0, "hatch": 12.0, "young": 5.0, "climb": 12.0}
 
 var sim: WildSim
 var view: WildView
@@ -96,6 +100,8 @@ var _bush := -1
 var _look_t := 0.0
 var _quiet := true
 var _wrong := false
+var _ever := {}                       # what has been done at any time: such a task is passed when its turn comes
+var _walk_mark := 0.0
 
 
 func setup(p_sim: WildSim, p_hud: WildHud, p_view: WildView, p_input: WildInput, p_shaper: Shaper) -> void:
@@ -136,14 +142,31 @@ func take(events: Array) -> void:
 	for e: Array in events:
 		var mine: bool = sim.leader != null and e.size() > 1 and typeof(e[1]) == TYPE_INT and int(e[1]) == sim.leader.id
 		match int(e[0]):
-			WildSim.Ev.JUMP: if mine: _seen["jump"] = true
-			WildSim.Ev.CALL: if mine: _seen["call"] = true
-			WildSim.Ev.ATE: if mine: _seen["eat"] = true
-			WildSim.Ev.NEST: _seen["nest"] = true
+			WildSim.Ev.JUMP: if mine: _did("jump")
+			WildSim.Ev.CALL: if mine: _did("call")
+			WildSim.Ev.ATE:
+				if mine:
+					_did("eat")
+					if now() == "hearts": progress()
+			WildSim.Ev.HEART: if now() == "hearts": progress()
+			WildSim.Ev.NEST: _did("nest")
 			WildSim.Ev.FAILED, WildSim.Ev.MISSING: _seen["wall"] = true
 			WildSim.Ev.EGGS:
 				_seen["eggs"] = true
 				_wrong = not sim.can_pass(sim.kins[sim.kins.size() - 1])
+
+
+func _did(what: String) -> void:
+	_seen[what] = true
+	_ever[what] = true
+
+
+func _already() -> bool:
+	match now():
+		"look": return _looked > 1.2
+		"run": return _ran > 0.7
+		"jump", "call", "eat", "nest": return _ever.has(now())
+	return false
 
 
 ## A tick of the lesson, after the ticks of the rules. `quiet`: a glimpse, a flight, a win.
@@ -168,7 +191,25 @@ func step(dt: float, quiet := false) -> void:
 	var want := {"hearts": 3.0, "nest": sim.price_nest(), "lay": sim.price_brood()}
 	if want.has(now()) and sim.hearts < want[now()]: sim.hearts = minf(sim.hearts + dt * 0.6, want[now()] + 0.01)
 	if l and l.alive() and step_t > 1.0 and _done(): _next()
+	_struggle(dt)
 	_mark(dt)
+
+
+## Whether this task is getting anywhere.
+func _struggle(dt: float) -> void:
+	var n := "again" if now() == "lay" and _wrong else now()
+	if n != _step: _walk_mark = _walked
+	wait(n, PATIENCE_OF.get(now(), 8.0), dt)
+	var l := sim.leader
+	if l == null or not l.alive(): return
+	near(sim.isl.goal if now() == "climb" else where(), l.pos)
+	if now() in ["walk", "fwd"] and _walked - _walk_mark > 0.6:
+		_walk_mark = _walked
+		progress()
+	var h := sim.get_beast(_hunter)
+	var wall := 0.0
+	for hp in sim.wall_hp: wall += maxf(hp, 0.0)
+	bites(h.hp if h else -1.0, wall)
 
 
 func _done() -> bool:
@@ -201,12 +242,12 @@ func _heir() -> WildSim.Beast:
 
 
 func _next() -> void:
+	_good = 0.9 if _was_out else 0.0            # no praise for what nobody had to be told
 	at += 1
+	while at < steps.size() and _already(): at += 1
 	step_t = 0.0
 	_seen.clear()
 	_walked = 0.0
-	_ran = 0.0
-	_good = 0.9
 	_wrong = false
 	if now() == "hunter": _bring_hunter()
 	if hud: hud.show_egg = at >= steps.find("climb") and not fresh
@@ -313,7 +354,7 @@ func _wanted() -> String:
 
 
 func _words(key: String) -> Array:
-	var w: Array = SAYS_FRESH[key] if fresh else SAYS.get(key, SAYS_FRESH[key])
+	var w: Array = SAYS[key] if not fresh and SAYS.has(key) else SAYS_FRESH[key]
 	var show: Array = SHOWS[key]
 	if key == "jump" and not fresh: return [w[0], w[1], w[2], ["Shift", "Space"], []]
 	return [w[0], w[1], w[2], _reach(show[0]) if key in ["eat", "nest", "hunter", "lay", "again"] else show[0], show[1]]
@@ -328,7 +369,7 @@ func _dots() -> Vector2i: return Vector2i(at, steps.size()) if _says not in ["do
 func speaks() -> bool: return _says != "good" and super()
 
 
-func _foot() -> String: return "Hold [Enter] to skip" if not _quiet and now() != "done" and input and input.device == "keys" else ""
+func _foot() -> String: return "Hold [Enter] to skip" if not _quiet and now() != "done" and (_age < 8.0 or _says not in ["", "good"]) and input and input.device == "keys" else ""
 
 
 func _process(dt: float) -> void:

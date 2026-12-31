@@ -31,6 +31,8 @@ const CROSS_OTHER: Array = [
 	["Press [F]. While the cloud is around you,\nthe snappers stay shut. Then walk to the arrow.", "Press [Y]. While the cloud is around you,\nthe snappers stay shut. Then walk to the arrow.", ["F", "W"]],
 ]
 const HOLD := 1.4                             # seconds a task stays at least, so that nothing flickers
+## how long somebody may be at a task without getting anywhere before its card comes
+const PATIENCE_OF := {"hungry": 8.0, "hunter": 4.0, "home": 4.0, "find": 15.0, "hearts": 15.0, "lay": 10.0, "grow": 15.0, "young": 8.0, "cross": 10.0, "egg": 15.0, "gather": 8.0}
 
 var sim: WildSim
 var view: WildView
@@ -39,6 +41,8 @@ var _held := 0.0
 var _quiet := true
 var _t := 0.0
 var _bush := -1
+var _food := -1.0
+var _hearts := -1.0
 
 
 func setup(p_sim: WildSim, p_hud: WildHud, p_view: WildView, p_input: WildInput, p_shaper: Shaper) -> void:
@@ -59,6 +63,7 @@ func step(dt: float, quiet := false) -> void:
 	_quiet = quiet
 	if sim == null or quiet: return
 	_held += dt
+	_struggle(dt)
 	_t -= dt
 	if _t > 0.0: return
 	_t = 0.15
@@ -72,6 +77,21 @@ func step(dt: float, quiet := false) -> void:
 	if hud:
 		if sim.leader and sim.leader.alive(): _point(where(), view, sim.leader.pos, 2.4 if now == "egg" else 1.05)
 		else: hud.target = Vector3.INF
+
+
+## Whether the task is getting anywhere: closer to the place, fed, a heart more, or a bite that lands.
+func _struggle(dt: float) -> void:
+	wait(now, PATIENCE_OF.get(now, 10.0), dt)
+	var l := sim.leader
+	if l == null or not l.alive(): return
+	near(where(), l.pos)
+	if now in ["hungry", "hearts", "grow"] and (_food >= 0.0 and l.food > _food + 0.01 or now == "hearts" and _hearts >= 0.0 and sim.hearts > _hearts + 0.01): progress()
+	_food = l.food
+	_hearts = sim.hearts
+	var h := _hunter()
+	var wall := 0.0
+	for hp in sim.wall_hp: wall += maxf(hp, 0.0)
+	bites(h.hp if h else -1.0, wall)
 
 
 ## Which prompt at the bottom fits what the card says. The key itself works all the same.
@@ -190,7 +210,7 @@ func _wanted() -> String:
 	return "" if _quiet else now
 
 
-func _foot() -> String: return "[Esc] to take a break" if not _quiet and _keys() else ""
+func _foot() -> String: return "[Esc] to take a break" if not _quiet and _keys() and (_age < 8.0 or _says != "") else ""
 
 
 ## The two parts that help here, as words: "jaws or a shell".
@@ -208,7 +228,7 @@ func sim_leader() -> WildSim.Beast: return sim.leader if sim else null
 ## [title, line with keys, line with a pad, the keys, the pictures]
 func _words(key: String) -> Array:
 	match key:
-		"hungry": return ["Eat something", "Walk to the bush with the arrow.\nThen press the [left mouse button].", "Walk to the bush with the arrow.\nThen press [X].", _reach(["W", "Click"]), ["berries"]]
+		"hungry": return ["Eat something", "Walk to the bush with the arrow.\nThen press [E].", "Walk to the bush with the arrow.\nThen press [B].", _reach(["W", "E"]), ["berries"]]
 		"hunter": return ["A hunter is coming", "Walk up to it and press the [left mouse button],\nor run away with [Shift] and [W].", "Walk up to it and press [X],\nor run away.", ["Click", "Shift", "W"], ["hunter"]]
 		"home": return ["Get away from here", "This is a hunter's home. Turn around and run.", "This is a hunter's home. Turn around and run.", ["Shift", "W", "Mouse"], ["hunter"]]
 		"find": return ["See what is in the way", "Walk to the arrow and try to get past.", "Walk to the arrow and try to get past.", ["W"], []]
@@ -216,15 +236,15 @@ func _words(key: String) -> Array:
 			var n := int(sim.price_brood())
 			var hearts: Array = ["berries"]
 			for i in n: hearts.append("heart:%d" % (i + 1))
-			return ["Collect %s hearts" % WildWords.number(n), "Your pack makes them when it has eaten.\nEat berries with the [left mouse button].", "Your pack makes them when it has eaten.\nEat berries with [X].", _reach(["W", "Click"]), hearts]
+			return ["Collect %s hearts" % WildWords.number(n), "Your pack makes them when it has eaten.\nEat berries with [E].", "Your pack makes them when it has eaten.\nEat berries with [B].", _reach(["W", "E"]), hearts]
 		"lay": return ["Go to the nest", "Your young need %s.\nWalk to the arrow and press [E]." % _parts(), "Your young need %s.\nWalk to the arrow and press [B]." % _parts(), _reach(["W", "E"]), ["nest", "eggs"]]
-		"grow": return ["Wait for the young ones", "They have to grow up first.\nEat berries while you wait.", "They have to grow up first.\nEat berries while you wait.", _reach(["W", "Click"]), ["berries", "young"]]
+		"grow": return ["Wait for the young ones", "They have to grow up first.\nEat berries while you wait.", "They have to grow up first.\nEat berries while you wait.", _reach(["W", "E"]), ["berries", "young"]]
 		"young": return ["Become the young one", "It can get across. Press [Tab],\nat the left edge of the keyboard.", "It can get across. Press [Back].", ["Tab"], ["young"]]
 		"cross":
 			var c: Array = CROSS_OTHER[sim.isl.barrier] if sim.leader and sim.leader.kin.passes(sim.isl.barrier) == 2 else CROSS[sim.isl.barrier]
 			return ["Go to the egg", c[0], c[1] if c[1] != "" else c[0], c[2], ["far"]]
 		"egg": return ["Go to the egg", "You made it across. Walk to the arrow.\nAt least three of you have to get there.", "You made it across. Walk to the arrow.\nAt least three of you have to get there.", ["W"], ["pack", "far"]]
 		"gather": return ["Call the others", "At least three of you have to be at the nest.\nPress [Q] and wait for them.", "At least three of you have to be at the nest.\nPress [LB] and wait for them.", ["Q"], ["pack", "far"]]
-		"part": return ["Pick one", "%s. Click a picture with an arrow." % _parts().capitalize().replace(" Or ", " or ").replace(" A ", " a "), "%s. Move to a picture with an arrow and press [A]." % _parts().capitalize().replace(" Or ", " or ").replace(" A ", " a "), [], []]
+		"part": return ["Put on %s" % _parts(), "Hold the left mouse button on a picture with an arrow and pull it onto the body.", "Move to a picture with an arrow and press [A].", [], []]
 		"eggs": return ["Now lay the eggs", "Two strong ones or five small ones? Click one at the bottom right.", "Two strong ones or five small ones? Move to one and press [A].", [], []]
 	return []

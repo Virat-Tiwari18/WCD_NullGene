@@ -522,7 +522,7 @@ class _Word extends Control:
 			var moved := PackedVector2Array()
 			for p in poly:
 				moved.append(p + at)
-			_dash_loop(moved, ink, 8.0, 6.0, 3.4)
+			_dash_loop(moved, Color(ink, 0.7), 7.0, 6.0, 2.2)
 
 	func _circle(c: Vector2, r: float) -> PackedVector2Array:
 		var out := PackedVector2Array()

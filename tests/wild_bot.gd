@@ -376,7 +376,7 @@ class Bot:
 				best = i
 		for m in s.meats:
 			if m.left > 0 and l.pos.distance_to(m.p) < 4.0:
-				if l.pos.distance_to(m.p) < 0.7: w.act = l.cool <= 0.0
+				if l.pos.distance_to(m.p) < 0.7: w.grab = l.cool <= 0.0
 				else: w.move = go(m.p)
 				return
 		if best < 0:
@@ -385,7 +385,7 @@ class Bot:
 		var to := s.isl.food[best]
 		if l.pos.distance_to(to) < 0.85:
 			# eating shares crumbs: wait until the others are round the bush
-			if l.food < 0.98: w.act = l.cool <= 0.0
+			if l.food < 0.98: w.grab = l.cool <= 0.0
 			return
 		w.move = go(to)
 
@@ -393,9 +393,10 @@ class Bot:
 		var k: Kin = s.kins[s.kins.size() - 1].copy()
 		if g < 0 or g == k.null_gene: return
 		k.generation += 1
-		k.set_step(g, k.step(g) + 1)
-		k.design.grow_up()
 		var bar := s.isl.barrier
+		# what answers the island comes as strong as it has to be, everything else one step at a time
+		k.set_step(g, maxi(k.step(g) + 1, Kin.need(bar, g) if g in k.answers(bar) and k.passes(bar) == 0 else 0))
+		k.design.grow_up()
 		if g == int(Kin.OTHER[bar][0]) and k.step(g) == 3:
 			k.branch = k.branch | (1 << g) if int(Kin.OTHER[bar][2]) == 1 else k.branch & ~(1 << g)
 		while k.clay() > clay:

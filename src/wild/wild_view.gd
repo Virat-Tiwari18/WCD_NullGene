@@ -9,7 +9,7 @@ signal shook(amount: float)                # something heavy hit the water: the 
 const SHADERS := "res://src/wild/shaders/"
 const EGG_HIGH := 0.30                     # metres
 const BERRIES := 4
-const CRUMBS := 48
+const CRUMBS := 128
 const LITTER_TILE := 7.0
 const PUFFS := 14
 const WATER_RINGS := 16                    # rings on the sea at once
@@ -17,8 +17,8 @@ const WATER_BODIES := 8
 const PAINTED := ["eye_night", "splat", "marks", "fish", "ripple", "drape"]   # these come from Look, the rest from SHADERS
 const PAW := 0.105                          # metres a footprint is wide, for an animal of size 1
 const INK := Color("#2b2622")
-const DASH := 0.040                        # metres of a dash and of the gap after it
-const GAP := 0.028
+const DASH := 0.030                        # metres of a dash and of the gap after it
+const GAP := 0.030
 const OPENS := 3.0                         # seconds the far egg takes to open
 
 var less_motion := false
@@ -58,6 +58,10 @@ var _berry_mat: Array[ShaderMaterial] = []
 var _berry_slot := PackedInt32Array()      # per spot: its number among the spots of its kind
 var _berry_s := PackedFloat32Array()       # per spot and berry: how swollen
 var _berry_base: Array[Transform3D] = []
+const SWAY := 0.45                          # seconds a bush sways after a bite
+var _leaf_mm: Array[MultiMesh] = []
+var _leaf_base := {}                        # spot -> where its leaves stand
+var _bush_shake := {}                       # spot -> seconds left
 # things, meat, nests, eggs, finds
 var _things: Array[Node3D] = []
 var _meats := {}                           # key -> Node3D
@@ -73,6 +77,8 @@ var _shells: Array[Dictionary] = []
 var _finds: Array[FindView] = []
 # small things that move
 var _crumbs: MultiMesh
+const SWIPE := 0.24                         # seconds the crescent of a bite is seen
+var _swipes: Array[Dictionary] = []        # {node, id, t}
 var _crumb_list: Array[Dictionary] = []
 var _puffs: MultiMesh
 var _echo: MeshInstance3D
@@ -122,6 +128,10 @@ class Rec:
 	var drip := 0.0                         # seconds on dry land until it shakes the sea off
 	var joy := 0.0                          # seconds since it began to hop
 	var mats: Array[ShaderMaterial] = []
+	var turned := false                     # it has been faced once, from then on it turns round
+	var flash := 0.0                        # seconds of the red double flash left
+	var eating := false
+	var glee := 0.0                         # full: seconds until its happy hop
 
 
 # ------------------------------------------------------------------ setting up
@@ -315,15 +325,21 @@ func take(events: Array) -> void:
 				var r := _rec_of(int(e[1]))
 				if r: r.hop = 0.0
 			WildSim.Ev.ATE:
-				_speak(int(e[1]), 0.12)
+				var r := _rec_of(int(e[1]))
+				if r and r.body: r.body.munch()
 				_crumbs_from(e[2], int(e[3]), int(e[1]))
 			WildSim.Ev.POUNCE:
 				var r := _rec_of(int(e[1]))
-				if r and r.body and r.scale > 0.0: r.body.bite()
+				if r and r.body and r.scale > 0.0:
+					r.body.bite()
+					_swipe(int(e[1]))
 			WildSim.Ev.BITE:
 				var r := _rec_of(int(e[2]))
 				var q := sim.get_beast(int(e[1]))
 				if r and q: r.hit_from = q.pos
+				var by := body_of(int(e[1]))
+				if by: by.snap()
+				if sim.leader and (int(e[1]) == sim.leader.id or int(e[2]) == sim.leader.id): shook.emit(1.1)
 			WildSim.Ev.LAND:
 				var b := body_of(int(e[1]))
 				var q := sim.get_beast(int(e[1]))
@@ -563,7 +579,9 @@ func _animate(r: Rec, b: WildSim.Beast, dt: float, cam: Camera3D) -> void:
 			body.poke(-2.0)
 	if b.swims: at.y += SeaView.level(r.pos, b.out, studio.look.clock) - Sea.LEVEL        # it rides the swell
 	body.at = at - Vector3(0, b.sink * 0.35, 0)
-	body.yaw = b.yaw
+	# round fast, but never in one frame
+	body.yaw = lerp_angle(body.yaw, b.yaw, 1.0 - exp(-22.0 * step_dt)) if r.turned else b.yaw
+	r.turned = true
 	if _win >= 0.0 and b.role == WildSim.Role.PACK and b.do != WildSim.Do.OLD: air += _joy(r, b, step_dt)
 	body.vel = Vector2.ZERO if still else b.moved        # what it really covers: nobody walks on the spot or slides
 	if place.is_finite() and r.pos.distance_to(place) > 0.06: body.vel = (place - r.pos).normalized() * 1.7
@@ -579,15 +597,32 @@ func _animate(r: Rec, b: WildSim.Beast, dt: float, cam: Camera3D) -> void:
 	body.hold = 1.0 if b.hold >= 0 else 0.0
 	body.look = Vector3.INF if old else _look(r, b, cam)
 	if b.hurt > r.hurt_was + 0.25:
-		body.flinch((r.hit_from if r.hit_from.is_finite() else _blow_from(b)) - b.pos)
+		var from := (r.hit_from if r.hit_from.is_finite() else _blow_from(b)) - b.pos
+		body.flinch(from, 1.7)
+		body.poke(-2.0 if less_motion else -4.5)
+		r.flash = 0.44
+		_burst(b, -from.normalized(), 12 if leader else 9)
+		if leader: shook.emit(1.6)
 		r.hit_from = Vector2.INF
 	r.hurt_was = b.hurt
+	# full after eating: one small hop
+	var eats := b.do == WildSim.Do.EAT
+	if r.eating and not eats and b.food >= 0.98 and not less_motion: r.glee = 0.55
+	r.eating = eats
+	if r.glee > 0.0:
+		r.glee -= step_dt
+		if r.glee <= 0.0 and r.hop < 0.0: r.hop = 0.0
 	if b.swims: r.drip = 0.6
 	elif r.drip > 0.0 and b.out < -0.2 and not b.up:
 		r.drip -= step_dt
 		if r.drip <= 0.0: body.shake_off()
 	body.step(step_dt)
 	var hurt := snappedf(b.hurt, 0.05)
+	# two hard blinks of red; above 1 the skin goes further towards it
+	if r.flash > 0.0:
+		r.flash -= step_dt
+		if less_motion: hurt = maxf(hurt, 0.9 if r.flash > 0.22 else 0.0)
+		else: hurt = 1.6 if r.flash > 0.32 or (r.flash < 0.22 and r.flash > 0.08) else 0.1
 	if hurt != r.hurt:
 		r.hurt = hurt
 		body.mi.set_instance_shader_parameter("hurt", hurt)
@@ -807,10 +842,13 @@ func _build_bushes() -> void:
 	for m in _berry_mat: m.set_shader_parameter("turns", 0.0)
 	var meshes: Array[Mesh] = [land.load_mesh("berry", fallback), land.load_mesh("berry", fallback), _nut()]
 	var leaves: Array[MultiMesh] = []
+	_leaf_base.clear()
+	_bush_shake.clear()
 	_berry_mm.clear()
 	for kind in 3:
 		leaves.append(_mm(_leaves(kind), maxi(count[kind], 1), leaf_mats[kind]))
 		_berry_mm.append(_mm(meshes[kind], maxi(count[kind], 1) * BERRIES, _berry_mat[kind]))
+	_leaf_mm = leaves
 	_berry_s.resize(n * BERRIES)
 	_berry_base.resize(n * BERRIES)
 	for i in n:
@@ -819,7 +857,8 @@ func _build_bushes() -> void:
 		var p := sim.isl.food[i]
 		var y := land.real_ground(p)
 		var turn := i * 1.7
-		leaves[kind].set_instance_transform(_berry_slot[i], Transform3D(Basis(Vector3.UP, turn).scaled(Vector3.ONE * 0.92), Vector3(p.x, y - 0.01, p.y)))
+		_leaf_base[i] = Transform3D(Basis(Vector3.UP, turn).scaled(Vector3.ONE * 0.92), Vector3(p.x, y - 0.01, p.y))
+		leaves[kind].set_instance_transform(_berry_slot[i], _leaf_base[i])
 		for k in BERRIES:
 			var sc := 0.66 if kind < 2 else 1.05
 			var at := Vector3(p.x, y, p.y) + _berry_at(kind, k, turn + 0.6)
@@ -831,16 +870,30 @@ func _bushes(dt: float) -> void:
 	for i in sim.isl.food.size():
 		if sim.isl.food_kind[i] > 2: continue
 		var left := sim.food_left[i]
+		# pulled at, it sways to and fro
+		var shaking := _bush_shake.has(i)
+		var lean := Basis()
+		var foot := Vector3.ZERO
+		if shaking:
+			var t: float = float(_bush_shake[i]) - dt
+			_bush_shake[i] = t
+			var amp := maxf(t, 0.0) / SWAY * (0.09 if less_motion else 0.26)
+			lean = Basis(Vector3(1, 0, 0.6).normalized(), sin(t * 38.0) * amp)
+			foot = _leaf_base[i].origin
+			var at := Transform3D(lean * _leaf_base[i].basis, foot)
+			_leaf_mm[sim.isl.food_kind[i]].set_instance_transform(_berry_slot[i], at)
+			if t <= 0.0: _bush_shake.erase(i)
 		for k in BERRIES:
 			var j := i * BERRIES + k
 			var want := 1.0 if k < left else 0.0
 			var s := _berry_s[j]
-			if s == want: continue
+			if s == want and not shaking: continue
 			# eaten ones pop off at once, new ones swell back
 			s = want if s < 0.0 or want == 0.0 else move_toward(s, want, dt * 0.8)
 			_berry_s[j] = s
 			var t := _berry_base[j]
 			t.basis = t.basis.scaled(Vector3.ONE * s)
+			if shaking: t = Transform3D(lean * t.basis, foot + lean * (t.origin - foot))
 			_berry_mm[sim.isl.food_kind[i]].set_instance_transform(_berry_slot[i] * BERRIES + k, t)
 
 
@@ -848,10 +901,33 @@ func _crumbs_from(from: Vector2, kind: int, id: int) -> void:
 	# low berries, high ones, nuts, meat, mussels
 	var colour: Color = [Color(0.90, 0.24, 0.32), Color(0.58, 0.20, 0.62), Color(0.63, 0.40, 0.21), Color(0.92, 0.62, 0.58), Color(0.93, 0.66, 0.42)][clampi(kind, 0, 4)]
 	var high: float = [0.3, 0.6, 0.08, 0.1, 0.14][clampi(kind, 0, 4)]
-	for k in 5:
-		if _crumb_list.size() >= CRUMBS: _crumb_list.pop_front()
+	for i in sim.isl.food.size():
+		if kind != 3 and sim.isl.food_kind[i] <= 2 and sim.isl.food[i].distance_squared_to(from) < 0.0001:
+			_bush_shake[i] = SWAY
+			break
+	# one big berry or bite into the mouth, and when the jaws have shut a few bits fall out of it
+	var at := Vector3(from.x, ground_at(from) + high + 0.06, from.y)
+	_crumb({"from": at, "id": id, "t": -0.04, "life": 0.30, "size": 0.075, "up": 0.30, "colour": colour.srgb_to_linear()})
+	for k in 3:
 		var a := randf() * TAU
-		_crumb_list.append({"from": Vector3(from.x + cos(a) * 0.15, ground_at(from) + high, from.y + sin(a) * 0.15), "id": id, "t": -0.05 * k, "colour": colour, "up": randf_range(0.15, 0.35)})
+		_crumb({"from": Vector3.INF, "id": id, "t": -0.30 - 0.04 * k, "life": 0.4, "size": 0.042, "vel": Vector3(cos(a) * 0.9, randf_range(1.3, 1.8), sin(a) * 0.9), "colour": colour.srgb_to_linear()})
+
+
+## Clay knocked out of whoever was hit, in its own colour, away from the blow.
+func _burst(b: WildSim.Beast, way: Vector2, count: int) -> void:
+	var body := body_of(b.id)
+	if body == null: return
+	var colour := FleshBody.vivid(b.kin.looks.base).srgb_to_linear()
+	var at := body.at + Vector3(0, body.air + maxf(body.size * 0.6, 0.12), 0)
+	for k in count:
+		var a := randf_range(-1.3, 1.3)
+		var v := way.rotated(a) * randf_range(0.7, 1.9)
+		_crumb({"from": at, "t": 0.0, "life": randf_range(0.35, 0.55), "size": randf_range(0.03, 0.055), "vel": Vector3(v.x, randf_range(0.7, 1.8), v.y), "colour": colour})
+
+
+func _crumb(c: Dictionary) -> void:
+	if _crumb_list.size() >= CRUMBS: _crumb_list.pop_front()
+	_crumb_list.append(c)
 
 
 # ------------------------------------------------------------------ small growth
@@ -1033,12 +1109,12 @@ func _dashed_circle(at: Vector2, radius: float) -> ArrayMesh:
 	var v := PackedVector3Array()
 	var c := PackedColorArray()
 	var y0 := land.real_ground(at)
-	const DASHES := 18
+	const DASHES := 24
 	for pass_k in 2:
 		# a groove pressed into the clay: a soft shadow and the light on its outer edge
-		var half := 0.010 if pass_k == 0 else 0.013
-		var off := 0.022 if pass_k == 0 else 0.0
-		var colour := Color(1.0, 0.96, 0.88, 0.34) if pass_k == 0 else Color(0.27, 0.17, 0.13, 0.40)
+		var half := 0.005 if pass_k == 0 else 0.007
+		var off := 0.012 if pass_k == 0 else 0.0
+		var colour := Color(1.0, 0.96, 0.88, 0.24) if pass_k == 0 else Color(0.27, 0.17, 0.13, 0.30)
 		for d in DASHES:
 			for s in 5:
 				var quad: Array[Vector3] = []
@@ -1317,6 +1393,14 @@ func _build_small() -> void:
 	_echo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_echo.custom_aabb = AABB(Vector3(-15, -4, -15), Vector3(30, 14, 30))
 	_echo.visible = false
+	var pale := _shader_mat("ring")
+	pale.render_priority = 3
+	var arc := _crescent()
+	for k in 5:
+		var node := _part(arc, pale)
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.visible = false
+		_swipes.append({"node": node, "id": -1, "t": 9.0})
 	_dash_node = MeshInstance3D.new()
 	_dash_node.mesh = _dash_mesh
 	_dash_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -1327,22 +1411,82 @@ func _build_small() -> void:
 		_dash_mats.append(m)
 
 
+## A bite cuts a pale crescent through the air in front of the mouth, so that it can be seen from behind as well.
+func _swipe(id: int) -> void:
+	var s: Dictionary = _swipes[0]
+	for q in _swipes: if float(q.t) > float(s.t): s = q
+	s.id = id
+	s.t = -0.05
+
+
+func _swiping(dt: float) -> void:
+	for s in _swipes:
+		s.t = float(s.t) + dt
+		var u := float(s.t) / SWIPE
+		var body := body_of(int(s.id))
+		var node: MeshInstance3D = s.node
+		node.visible = u > 0.0 and u < 1.0 and body != null and body.flesh != null
+		if not node.visible: continue
+		var mouth := body.mouth_at()
+		var long := Vector2(mouth.x - body.at.x, mouth.z - body.at.z).length() + 0.16 + 0.14 * body.size
+		var out := 1.0 - pow(1.0 - u, 3.0)
+		var tilt := Basis(Vector3.UP, body.yaw) * Basis(Vector3.RIGHT, 0.35)
+		node.transform = Transform3D(tilt.scaled(Vector3.ONE * long * lerpf(0.75, 1.12, out)), Vector3(body.at.x, lerpf(body.at.y, mouth.y, 0.9), body.at.z))
+		node.set_instance_shader_parameter("clear", (1.0 - smoothstep(0.5, 1.0, u)) * (1.0 if sim.leader and int(s.id) == sim.leader.id else 0.55))
+
+
+# of radius 1, thick in the middle, open towards the back
+static func _crescent() -> ArrayMesh:
+	var v := PackedVector3Array()
+	var c := PackedColorArray()
+	const N := 22
+	for i in N:
+		var quad: Array[Vector3] = []
+		var tint: Array[Color] = []
+		for q in 2:
+			var a := lerpf(-1.05, 1.05, float(i + q) / N)
+			var thick := cos(a / 1.05 * PI * 0.5)
+			for side in 2:
+				quad.append(Vector3(sin(a), 0.0, -cos(a)) * (1.0 - side * 0.34 * thick))
+				tint.append(Color(1.0, 0.98, 0.93, smoothstep(0.0, 0.35, thick) * (1.0 if side == 0 else 0.12)))
+		for k: int in [0, 1, 2, 2, 1, 3]:
+			v.append(quad[k])
+			c.append(tint[k])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = v
+	arrays[Mesh.ARRAY_COLOR] = c
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+
 func _small(dt: float) -> void:
+	_swiping(dt)
 	for i in CRUMBS:
 		var colour := Color(1, 1, 1, 0)
 		var at := Transform3D(Basis().scaled(Vector3.ZERO), Vector3.ZERO)
 		if i < _crumb_list.size():
 			var c := _crumb_list[i]
 			c.t = float(c.t) + dt
-			var u := clampf(float(c.t) / 0.38, 0.0, 1.0)
-			var b := body_of(int(c.id))
-			if b and b.flesh and u < 1.0 and float(c.t) > 0.0:
-				var p: Vector3 = (c.from as Vector3).lerp(b.mouth_at(), u) + Vector3(0, sin(PI * u) * float(c.up), 0)
-				at = Transform3D(Basis().scaled(Vector3.ONE * (0.025 - 0.010 * u)), p)
-				colour = c.colour
+			var t: float = c.t
+			var u := clampf(t / float(c.life), 0.0, 1.0)
+			var b := body_of(int(c.id)) if c.has("id") else null
+			if t > 0.0 and u < 1.0:
+				var p := Vector3.INF
+				if not c.has("vel"):
+					# into the mouth, in an arc
+					if b and b.flesh: p = (c.from as Vector3).lerp(b.mouth_at(), u) + Vector3(0, sin(PI * u) * float(c.up), 0)
+				else:
+					if not (c.from as Vector3).is_finite() and b and b.flesh: c.from = b.mouth_at() + Vector3(0, 0.09, 0)
+					if (c.from as Vector3).is_finite(): p = (c.from as Vector3) + (c.vel as Vector3) * t + Vector3(0, -4.0 * t * t, 0)
+				if p.is_finite():
+					at = Transform3D(Basis().scaled(Vector3.ONE * float(c.size) * (1.0 - 0.5 * u * u)), p)
+					colour = c.colour
 		_crumbs.set_instance_transform(i, at)
 		_crumbs.set_instance_color(i, colour)
-	while not _crumb_list.is_empty() and float(_crumb_list[0].t) > 0.4: _crumb_list.pop_front()
+	for i in range(_crumb_list.size() - 1, -1, -1):
+		if float(_crumb_list[i].t) >= float(_crumb_list[i].life): _crumb_list.remove_at(i)
 
 	var to := sim.scent()
 	for i in PUFFS:
@@ -1490,7 +1634,7 @@ func _dashed(dt: float) -> void:
 	if g < 0 or l == null or not l.alive() or l.kin.passes(g) > 0: return
 	# clear for a moment after the try and where a nest can be made, else no more than a trace
 	_ghost_t = maxf(_ghost_t - dt, 0.0)
-	var strong := 1.0 if _ghost_t > 0.0 or sim.near_site() >= 0 or sim.nests.any(func(n: Dictionary) -> bool: return l.pos.distance_to(n.p) < 2.0) else 0.30
+	var strong := 1.0 if _ghost_t > 0.0 or sim.near_site() >= 0 or sim.nests.any(func(n: Dictionary) -> bool: return l.pos.distance_to(n.p) < 2.0) else 0.24
 	_ghost_a = move_toward(_ghost_a, strong, dt * 0.9)
 	var body := leader_body()
 	if body == null or body.flesh == null: return
@@ -1513,8 +1657,8 @@ func _dashed(dt: float) -> void:
 	var cam := studio.rig.camera.global_position
 	for pass_k in 2:
 		_dash_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES, _dash_mats[pass_k])
-		var half := 0.0062 if pass_k == 0 else 0.0026
-		var colour := Color(1.0, 0.97, 0.90, 0.38 * _ghost_a) if pass_k == 0 else Color(0.24, 0.16, 0.15, 0.62 * _ghost_a)
+		var half := 0.0036 if pass_k == 0 else 0.0016
+		var colour := Color(1.0, 0.97, 0.90, 0.24 * _ghost_a) if pass_k == 0 else Color(0.24, 0.16, 0.15, 0.50 * _ghost_a)
 		for line: PackedVector3Array in lines: _dash_line(line, half, colour, cam)
 		_dash_mesh.surface_end()
 

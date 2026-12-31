@@ -7,7 +7,12 @@ const SHADERS := "res://src/wild/shaders/"
 const STREAKS := 90
 const HEDGE_VARIANTS := 3
 
-var _bent := {}                         # bushes somebody is pushing through
+var _bent := {}                         # bush -> {lean, vel, to, hold}: the ones somebody has pushed aside
+var _shaking := {}                      # bush or stone -> seconds of shaking left
+var _hp_was := PackedFloat32Array()
+var _bits: MultiMesh                    # what a bush or a stone breaks into
+var _bit: Array[Dictionary] = []        # {at, vel, t, size, spin}
+var _next_bit := 0
 var _stone_left := {}                   # how much of every stone is left
 var sim: WildSim
 var land: IslandView
@@ -76,8 +81,8 @@ func step(dt: float, centre: Vector3, eyes: int, feel: int, gust: float, warn: f
 		Kin.EYES:
 			for m in _mist: m.set_shader_parameter("density", lerpf(1.0, 0.33, _seen))
 			for h in _pit_holes: h.visible = _seen > 0.35
-		Kin.MOUTH: _step_hedge()
-		Kin.ARMS: _step_stones()
+		Kin.MOUTH: _step_hedge(dt)
+		Kin.ARMS: _step_stones(dt)
 		Kin.WINGS: _step_crumbs(dt)
 		Kin.SPIKES:
 			_grass.set_shader_parameter("gust", 0.7 + 0.3 * sin(_time * 3.1) * (0.4 if less_motion else 1.0))
@@ -266,36 +271,112 @@ func _build_hedge() -> void:
 		_wall_mm.append(_mm(_bush_mesh(k), sim.wall_at.size(), mat).multimesh)
 	_wall_state.resize(sim.wall_at.size())
 	_wall_state.fill(-9)
+	_build_bits(mat)
 
 
-func _step_hedge() -> void:
+func _step_hedge(dt: float) -> void:
+	var eye := get_viewport().get_camera_3d() if is_inside_tree() else null
 	for i in sim.wall_at.size():
 		var hp := sim.wall_hp[i]
-		# a shell pushes through: the bush leans away and shakes, and stands up again behind it
-		var push := Vector2.ZERO
-		var low := 0.0                                         # and round the leader it is pressed down, or nobody would see where it is
-		if hp > 0.0:
-			for q in sim.pack():
-				var d := sim.wall_at[i] - q.pos
-				if q.kin.step(Kin.SHELL) < 2: continue
-				if d.length_squared() < 0.55: push += d.normalized() * (0.86 - d.length()) * 0.5
-				if q == sim.leader and absf(q.pos.x - sim.isl.band_x(q.pos.y)) < Island.BAND_HALF[Kin.MOUTH] + 0.5: low = 1.0 - smoothstep(0.7, 1.9, d.length())
-		if push != Vector2.ZERO or low > 0.0 or _bent.has(i):
-			_wall_state[i] = -9
-			if push == Vector2.ZERO and low <= 0.0: _bent.erase(i)
-			else: _bent[i] = true
-		var st := -1 if hp <= 0.0 else (0 if hp > 0.66 else (1 if hp > 0.33 else 2))
-		if st == _wall_state[i]: continue
-		_wall_state[i] = st
 		var p := sim.wall_at[i]
+		var was := _hp_was[i]
+		_hp_was[i] = hp
+		if hp < was - 0.001: _shaking[i] = 0.2
+		# a shell pushes through: only what it touches leans away, stays so a moment and swings back up
+		if hp > 0.0:
+			var most := deg_to_rad(40.0 if less_motion else 65.0)
+			for q in sim.pack():
+				if q.kin.step(Kin.SHELL) < 2: continue
+				var d := p - q.pos
+				var far := d.length()
+				if far >= 0.95 or far < 0.01: continue
+				_push(i, d / far * most * smoothstep(0.95, 0.7, far))
+			# what hangs between the eye and the leader inside the hedge parts to the side, or nobody would see where it is
+			var l := sim.leader
+			if eye != null and l != null and l.kin.step(Kin.SHELL) >= 2 and absf(l.pos.x - isl.band_x(l.pos.y)) < Island.BAND_HALF[Kin.MOUTH] + 0.4:
+				var back := Vector2(eye.global_position.x, eye.global_position.z) - l.pos
+				var way := back.normalized()
+				var d := p - l.pos
+				var along := d.dot(way)
+				var side := d.dot(way.orthogonal())
+				if along > -0.35 and along < minf(back.length(), 2.4) and absf(side) < 1.15:
+					_push(i, way.orthogonal() * (1.0 if side >= 0.0 else -1.0) * most * 1.2 * (1.0 - smoothstep(0.9, 1.15, absf(side))))
+		var moving := _bent.has(i) or _shaking.has(i)
+		var lean := Vector2.ZERO
+		var rustle := 0.0
+		if _bent.has(i):
+			var b: Dictionary = _bent[i]
+			b.hold = float(b.hold) - dt
+			var to: Vector2 = b.to if float(b.hold) > 0.0 else Vector2.ZERO
+			var step := minf(dt, 0.03)
+			var vel: Vector2 = b.vel
+			vel += ((to - (b.lean as Vector2)) * 110.0 - vel * (21.0 if less_motion else 11.0)) * step
+			b.vel = vel
+			b.lean = (b.lean as Vector2) + vel * step
+			lean = b.lean
+			rustle = minf(vel.length() * 0.05, 0.08)
+			if float(b.hold) <= 0.0 and lean.length() < 0.01 and vel.length() < 0.05:
+				_bent.erase(i)
+				lean = Vector2.ZERO
+		var shake := 0.0
+		if _shaking.has(i):
+			_shaking[i] = float(_shaking[i]) - dt
+			shake = sin(_time * 55.0 + i) * (0.08 if less_motion else 0.22)
+			if float(_shaking[i]) <= 0.0:
+				_shaking.erase(i)
+				shake = 0.0
+				if hp <= 0.0: _break(p, 0.3)
+		var st := 0 if hp > 0.66 else (1 if hp > 0.33 else 2)
+		if hp <= 0.0 and not _shaking.has(i): st = -1
+		if st == _wall_state[i] and not moving: continue
+		_wall_state[i] = st
 		var y := land.real_ground(p)
 		var sc: float = [1.0, 0.92, 0.85][maxi(st, 0)]
-		var b := Basis(Vector3.UP, i * 2.4).scaled(Vector3(sc * 1.06, sc * lerpf(1.0, 0.34, low), sc * 1.06))
-		if push != Vector2.ZERO:
-			var shake := 0.05 * sin(sim.time * 34.0 + i)
-			b = Basis(Vector3(push.y, 0, -push.x).normalized(), minf(push.length(), 0.45) + shake) * b
+		var basis := Basis(Vector3.UP, i * 2.4).scaled(Vector3(sc * 1.06, sc, sc * 1.06))
+		if lean.length() > 0.001: basis = Basis(Vector3(lean.y, 0, -lean.x).normalized(), lean.length() + rustle * sin(_time * 31.0 + i)) * basis
+		if shake != 0.0: basis = Basis(Vector3(cos(i * 1.7), 0, sin(i * 1.7)), shake) * basis
 		for k in HEDGE_VARIANTS:
-			_wall_mm[k].set_instance_transform(i, Transform3D(b if k == st else Basis().scaled(Vector3.ZERO), Vector3(p.x, y - 0.02, p.y)))
+			_wall_mm[k].set_instance_transform(i, Transform3D(basis if k == st else Basis().scaled(Vector3.ZERO), Vector3(p.x, y - 0.02, p.y)))
+	_step_bits(dt)
+
+
+func _push(i: int, to: Vector2) -> void:
+	if not _bent.has(i): _bent[i] = {"lean": Vector2.ZERO, "vel": Vector2.ZERO, "to": Vector2.ZERO, "hold": 0.0}
+	var b: Dictionary = _bent[i]
+	if float(b.hold) < 0.38 or to.length() >= (b.to as Vector2).length(): b.to = to
+	b.hold = 0.4
+
+
+# ------------------------------------------------------------------ what falls when a bush or a stone gives way
+
+func _build_bits(mat: Material) -> void:
+	var clay := BirdView.Clay.new()
+	clay.ball(Vector3.ZERO, 1.0, Color(0, 0, 0), Vector2.ZERO, 1)
+	_bits = _mm(clay.mesh(), 48, mat).multimesh
+	_bit.resize(48)
+	for i in 48: _bit[i] = {"t": 9.0}
+	_hp_was = sim.wall_hp.duplicate()
+
+
+func _break(p: Vector2, high: float) -> void:
+	for j in (5 if less_motion else 9):
+		var way := Vector3(cos(j * 2.4), 0.0, sin(j * 2.4))
+		_bit[_next_bit] = {"at": Vector3(p.x, land.real_ground(p) + high * _r.randf_range(0.5, 1.4), p.y) + way * 0.18,
+			"vel": way * _r.randf_range(0.5, 1.4) * (0.5 if less_motion else 1.0) + Vector3.UP * _r.randf_range(0.6, 2.0) * (0.4 if less_motion else 1.0),
+			"t": 0.0, "size": _r.randf_range(0.07, 0.14)}
+		_next_bit = (_next_bit + 1) % _bit.size()
+
+
+func _step_bits(dt: float) -> void:
+	for i in _bit.size():
+		var b := _bit[i]
+		if float(b.t) >= 8.0: continue
+		b.t = float(b.t) + dt
+		b.vel = (b.vel as Vector3) + Vector3.DOWN * 9.0 * dt
+		b.at = (b.at as Vector3) + (b.vel as Vector3) * dt
+		var s := float(b.size) * (1.0 - smoothstep(0.25, 0.5, float(b.t))) if float(b.t) < 0.5 else 0.0
+		if float(b.t) >= 0.5: b.t = 9.0
+		_bits.set_instance_transform(i, Transform3D(Basis(Vector3(0.6, 0.8, 0), float(b.t) * 9.0 + i).scaled(Vector3.ONE * s), b.at))
 
 
 # ------------------------------------------------------------------ rockfall: big stones that can be dragged away
@@ -313,14 +394,27 @@ func _build_stones() -> void:
 	_wall_was.fill(Vector2.INF)
 	_wall_turn.resize(n)
 	for i in n: _wall_turn[i] = _r.randf() * TAU
+	_build_bits(mat)
 
 
-func _step_stones() -> void:
+func _step_stones(dt: float) -> void:
 	for i in sim.wall_at.size():
 		var p := sim.wall_at[i]
 		var hp := sim.wall_hp[i]                               # jaws take a bit off it every time, until it falls apart
 		var left := 0.0 if hp <= 0.0 else lerpf(0.55, 1.0, ceilf(hp * 5.0) / 5.0)
-		if p.distance_squared_to(_wall_was[i]) < 0.0001 and is_equal_approx(left, _stone_left.get(i, 1.0)): continue
+		if hp < _hp_was[i] - 0.001: _shaking[i] = 0.2
+		_hp_was[i] = hp
+		var shake := 0.0
+		var moving := _shaking.has(i)
+		if moving:
+			_shaking[i] = float(_shaking[i]) - dt
+			shake = sin(_time * 55.0 + i) * (0.02 if less_motion else 0.06)
+			if float(_shaking[i]) <= 0.0:
+				_shaking.erase(i)
+				shake = 0.0
+				if left <= 0.0: _break(p, 0.4)
+			elif left <= 0.0: left = 0.55                      # it stands, shaking, before it falls apart
+		if not moving and p.distance_squared_to(_wall_was[i]) < 0.0001 and is_equal_approx(left, _stone_left.get(i, 1.0)): continue
 		_stone_left[i] = left
 		_wall_turn[i] += 0.0 if not _wall_was[i].is_finite() else _wall_was[i].distance_to(p) * 1.4
 		_wall_was[i] = p
@@ -329,11 +423,13 @@ func _step_stones() -> void:
 		var sc := (0.50 + 0.06 * sin(i * 7.3)) * maxf(left, 0.001)
 		var b := Basis(Vector3.UP, _wall_turn[i]).scaled(Vector3(sc, sc * (1.25 + 0.3 * sin(i * 3.1)), sc))
 		for j in 3:
-			_wall_mm[j].set_instance_transform(i, Transform3D(b if j == k else Basis().scaled(Vector3.ZERO), Vector3(p.x, y, p.y)))
+			_wall_mm[j].set_instance_transform(i, Transform3D(b if j == k else Basis().scaled(Vector3.ZERO), Vector3(p.x + shake, y, p.y)))
 			# a small stone leaning on the big one
 			var q := p + Vector2.from_angle(_wall_turn[i] + i) * 0.42
 			var small := Basis(Vector3.UP, i * 1.7).scaled(Vector3.ONE * (0.17 + 0.05 * sin(i * 5.0)) * (1.0 if left > 0.0 else 1.5))      # of a stone that fell apart only the small one stays
 			_wall_mm[j].set_instance_transform(sim.wall_at.size() + i, Transform3D(small if j == (k + 1) % 3 else Basis().scaled(Vector3.ZERO), Vector3(q.x, land.real_ground(q), q.y)))
+
+	_step_bits(dt)
 
 
 # ------------------------------------------------------------------ cliff, glaze, canyon: a skin on the land

@@ -39,7 +39,7 @@ static func far_egg(on: CanvasItem, at: Vector2, r: float, a := 1.0) -> void:
 		for j in 5:
 			var t := TAU * (i + j * 0.155) / 9.0
 			pts.append(at + Vector2(cos(t) * r * (0.76 + 0.10 * sin(t)), sin(t) * r))
-		on.draw_polyline(pts, Color(Ink.INK, 0.72 * a), maxf(r * 0.075, 1.4), true)
+		on.draw_polyline(pts, Color(Ink.INK, 0.5 * a), maxf(r * 0.05, 1.1), true)
 
 
 static func heart(on: CanvasItem, at: Vector2, r: float, full := 1.0, a := 1.0) -> void:

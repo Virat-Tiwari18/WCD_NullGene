@@ -39,7 +39,8 @@ func flesh(kin: Kin, cell := FleshBaker.HERD) -> Flesh:
 
 func mats(kin: Kin) -> Array[ShaderMaterial]:
 	var shock := kin.has(Kin.GLANDS, false)
-	var key := "%s:%d:%s" % [kin.looks.seed_text, kin.looks.pattern, shock]
+	var l := kin.looks
+	var key := "%s:%d:%s:%s:%s:%s" % [l.seed_text, l.pattern, shock, l.base.to_html(), l.second.to_html(), l.fur > 0.5]
 	if not _mats.has(key): _mats[key] = FleshBody.materials(kin.looks, shock)
 	return _mats[key]
 

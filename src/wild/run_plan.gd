@@ -2,7 +2,8 @@ class_name RunPlan
 extends RefCounted
 ## A whole run from one seed: which five barriers in which order, the islands, who starts with what, and who else lives there.
 
-const CLAY: Array[int] = [6, 8, 9, 11, 12]       # how much a body carries on island 1..5
+const CLAY: Array[int] = [7, 9, 11, 12, 14]      # how much a body carries on island 1..5
+const START_CLAY := 5                              # and how much there is to make the first one from
 ## the first journey is the same for everybody: a Zewump, who will never have arms, and five islands that follow the year.
 ## Teeth for the hedge in spring, fins for the summer lake, spikes before the storms, a tail for the wet autumn slope, wings over the frozen canyon.
 const FIRST := "star281"
@@ -54,6 +55,7 @@ static func make(text: String, past: Array = [], short := false) -> RunPlan:
 	var start: Array[int] = []
 	for g: int in [Kin.EYES, Kin.LEGS, Kin.MOUTH, Kin.TAIL]:
 		if start.size() < 2 and g != p.you.null_gene: start.append(g)
+	if text == LESSON: start.assign([Kin.EYES, Kin.MOUTH])          # it hops: legs are what the practice island asks for
 	for g in start: p.you.set_step(g, 1)
 	if p.length == SHORT:
 		for i in SHORT:
@@ -68,20 +70,36 @@ static func make(text: String, past: Array = [], short := false) -> RunPlan:
 			"seed": "%s:%d" % [text, i], "index": i, "barrier": b, "clay": CLAY[i], "slope": r.randf_range(0.3, 0.75),
 			"wind": 0.85 if (kinds != 1 or b == Kin.SPIKES) else 0.0, "water": r.randf_range(0.4, 0.7) if (kinds != 0 or b == Kin.FINS) else 0.0,
 			"bird": i >= 1, "hunters": [1, 1, 2, 2, 3][i], "grazers": [5, 6, 6, 7, 7][i]})
-	if p.length == SHORT:                         # always clay enough for either part an island asks for
-		for i in SHORT: p.islands[i].clay = maxi(CLAY[i], p.you.clay() + _next_steps(p, i))
+	p.fit(p.you)
 	if text == LESSON: p.islands[0].merge({"wind": 0.0, "water": 0.0, "slope": 0.3, "clay": 9, "bird": false, "hunters": 0, "grazers": 3}, true)
 	for k: Kin in [p.you, p.hunter, p.grazer]: k.grow()
 	return p
 
 
-static func _next_steps(p: RunPlan, i: int) -> int:
+## There is always clay enough for either part an island asks for, whatever `first`, the first of the line, was made of.
+func fit(first: Kin) -> void:
+	if seed_text == LESSON: return
+	for i in length: islands[i].clay = maxi(CLAY[i], first.clay() + _next_steps(first, i))
+
+
+func _next_steps(first: Kin, i: int) -> int:
 	var n := 0
 	for k in i + 1:
 		var dear := 0                                       # whichever of the two answers is taken
-		for f in p.you.answers(p.order[k]): dear = maxi(dear, Kin.clay_of(f, Kin.need(p.order[k], f)) - Kin.clay_of(f, p.you.step(f)))
+		for f in first.answers(order[k]): dear = maxi(dear, Kin.clay_of(f, Kin.need(order[k], f)) - Kin.clay_of(f, first.step(f)))
 		n += dear
 	return n
+
+
+## Your species before anybody has given it a part: a body and nothing on it.
+func bare() -> Kin:
+	var k := you.copy()
+	for g in Kin.COUNT:
+		k.set_step(g, 0)
+		k.design.drop_family(g)
+	k.design.grow_up(0.6)
+	k.grow()
+	return k
 
 
 ## The word of the next run: the first journey until somebody has got to the end of it (or lost three times), then always a new one.

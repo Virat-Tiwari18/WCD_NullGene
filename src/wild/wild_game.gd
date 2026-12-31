@@ -50,6 +50,7 @@ var lesson: Lesson                     # the practice island
 var guide: Guide                       # for somebody who has never played, on every other island
 var _practise := false                 # the title was left through the practice island
 var _closing := false                  # the studio table is being put away
+var _birth := false                    # the table is open for the very first of a species
 static var _ahead := -1                # the worker that makes what is the same on every island, -1 none
 static var _made := false
 
@@ -266,7 +267,42 @@ func _journey() -> void:
 		save.practised = true
 		save.write()
 	if save.has_run(): resume()
-	else: begin(_word if _word != "" else RunPlan.next_word(save.past))
+	else: _first_body(_word if _word != "" else RunPlan.next_word(save.past))
+
+
+## A new species stands on the table with nothing on it: what it starts with is put on by hand.
+func _first_body(word: String) -> void:
+	var e := _leave()
+	state = S.TABLE
+	plan = RunPlan.make(word, save.past, fresh())
+	settings.show_title = true
+	_birth = true
+	shaper.fresh = fresh()
+	shaper.less_motion = settings.less_motion
+	shaper.device = input.device
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	Sfx.level("music_table", -15.0)
+	Sfx.level("amb_table", -24.0)
+	shaper.open(plan.bare(), RunPlan.START_CLAY, -1, 0.0, studio, true)
+	await _settle(8)
+	if e == _epoch: _fade_to(0.0)
+
+
+## It is done: the first of the line, and off to the first island.
+func _born(k: Kin) -> void:
+	if _closing: return
+	_closing = true
+	var e := _epoch
+	await _fade_to(1.0)
+	_closing = false
+	if e != _epoch: return
+	_birth = false
+	shaper.close()
+	plan.you = k
+	plan.fit(k)
+	line.assign([k])
+	lost = 0
+	travel(0, 2.0)
 
 
 ## Out of the practice island, by its egg or by the key.
@@ -293,6 +329,7 @@ func resume() -> void:
 	plan = RunPlan.make(r.seed, save.past, fresh())
 	line.clear()
 	for k: Dictionary in r.kins: line.append(Kin.from_dict(k))
+	if not line.is_empty(): plan.fit(line[0])
 	plan.hunter = Kin.from_dict(r.hunter)
 	plan.grazer = Kin.from_dict(r.grazer)
 	lost = int(r.get("lost", 0))
@@ -393,6 +430,7 @@ func _build(e: int, i: int, hearts: float, count: int) -> void:
 	camera.helps = fresh()
 	input.fresh = fresh()
 	shaper.fresh = fresh()
+	shaper.practice = practising()
 	camera.setup(studio.rig.camera, view, sim, input)
 	camera.glimpse_over.connect(func() -> void: _glimpse = false)
 	view.shook.connect(camera.shake)
@@ -526,6 +564,9 @@ func _process(dt: float) -> void:
 		S.TABLE: pass
 
 
+var _stop := 0.0
+
+
 func _play(dt: float) -> void:
 	if view == null or settings.is_open: return
 	hud.quiet = _glimpse or state != S.PLAY
@@ -537,7 +578,10 @@ func _play(dt: float) -> void:
 			w.grab = false
 			open_table()
 			if state != S.PLAY: return
-		_clock += dt
+		if _stop > 0.0:      # a hit holds everything for a blink, so that it is felt
+			_stop -= dt
+			dt *= 0.15
+		else: _clock += dt
 		var n := 0
 		while _clock >= WildSim.DT and n < 4:
 			sim.tick(w)
@@ -556,6 +600,8 @@ func _play(dt: float) -> void:
 		if int(e[0]) == WildSim.Ev.DIED:
 			var b := sim.get_beast(e[1])
 			if b and b.role == WildSim.Role.PACK: lost += 1
+	for e: Array in ev:
+		if int(e[0]) == WildSim.Ev.BITE and sim.leader and (int(e[1]) == sim.leader.id or int(e[2]) == sim.leader.id) and not settings.less_motion: _stop = 0.06
 	view.take(ev)
 	view.step(dt)
 	if camera.helps:
@@ -670,12 +716,21 @@ func _close_table() -> void:
 ## The table takes no second answer while it is put away: Enter twice would lay two broods and pay for both.
 func _no_eggs() -> void:
 	if _closing: return
+	if _birth:
+		_closing = true
+		await _fade_to(1.0)
+		_closing = false
+		if _birth: to_title()
+		return
 	_closing = true
 	await _close_table()
 	_closing = false
 
 
 func _eggs(k: Kin) -> void:
+	if _birth:
+		_born(k)
+		return
 	if _closing: return
 	_closing = true
 	var e := _epoch
@@ -777,6 +832,7 @@ func finish() -> void:
 ## Put away whatever is up. Everything that waits for something checks the number this returns before it goes on.
 func _leave() -> int:
 	_epoch += 1
+	_birth = false
 	_play_input(false)
 	for n: Node in [view, camera, hud, sound, ending, title, _odd, _card, lesson, guide]:
 		if is_instance_valid(n): n.queue_free()

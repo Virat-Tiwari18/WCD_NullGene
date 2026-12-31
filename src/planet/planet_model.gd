@@ -131,7 +131,7 @@ func _process(delta: float) -> void:
 	elif spin != 0.0:
 		_globe.quaternion = Quaternion(Vector3.UP, spin * calm * delta) * _globe.quaternion
 	for i in _clouds.size():
-		_clouds[i].rotate_object_local(Vector3.UP, (0.035 + 0.012 * (i % 3)) * calm * delta)
+		_clouds[i].rotate_object_local(Vector3.UP, (0.006 + 0.003 * (i % 3)) * calm * delta)          # hardly more than the ground below them
 	for i in COUNT:
 		if i < _rate.size() and _rate[i] > 0.0:
 			_set_grown(i, minf(1.0, _grown[i] + delta * _rate[i]))
@@ -290,7 +290,7 @@ func _build_dashes(i: int, out: PackedFloat32Array) -> MeshInstance3D:
 		if a > 0:
 			cum.append(cum[a - 1] + pts[a].distance_to(pts[a - 1]))
 	var total := cum[NA]
-	var count := roundi(total / 0.11)
+	var count := roundi(total / 0.080)
 	var period := total / count
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
@@ -306,7 +306,7 @@ func _build_dashes(i: int, out: PackedFloat32Array) -> MeshInstance3D:
 			var c := pts[seg].lerp(pts[seg + 1], clampf((at - cum[seg]) / maxf(cum[seg + 1] - cum[seg], 0.00001), 0.0, 1.0)).normalized()
 			var across := (pts[seg + 1] - pts[seg]).cross(c).normalized()
 			# round ends, like a mark made with the end of a tool
-			var half := 0.0065 * (0.55 if s == 0 or s == steps else 1.0)
+			var half := 0.0032 * (0.55 if s == 0 or s == steps else 1.0)
 			for side: float in [-1.0, 1.0]:
 				verts.append((c + across * half * side).normalized() * 1.004)
 				normals.append(c)
@@ -321,7 +321,7 @@ func _build_dashes(i: int, out: PackedFloat32Array) -> MeshInstance3D:
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	var m := StandardMaterial3D.new()
-	m.albedo_color = Color(CHALK, 0.55)
+	m.albedo_color = Color(CHALK, 0.45)
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.roughness = 1.0
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -360,7 +360,7 @@ func _build_clouds(text: String) -> void:
 	var ball := _ball(1.0, 24)
 	for i in 6:
 		var pivot := Node3D.new()
-		add_child(pivot)
+		_globe.add_child(pivot)                            # they turn with the ball, not with the eye
 		pivot.basis = Basis(Vector3(r.randf_range(-1, 1), 0.0, r.randf_range(-1, 1)).normalized(), r.randf_range(-0.6, 0.6))
 		var lat := r.randf_range(-0.7, 0.7)
 		var lon := TAU * i / 6.0 + r.randf_range(-0.3, 0.3)

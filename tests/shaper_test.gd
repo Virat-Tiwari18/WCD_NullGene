@@ -39,6 +39,83 @@ func _first(s: Shaper, f: int) -> int:
 	return -1
 
 
+## A bare body, and everything put on it by hand.
+func _by_hand() -> void:
+	var plan := RunPlan.make("bare", [], false)
+	plan.you.null_gene = Kin.WINGS
+	var bare := plan.bare()
+	check(bare.design.parts.is_empty() and bare.clay() == 0, "a new species has nothing on it")
+	var s := Shaper.new()
+	root.add_child(s)
+	s.open(bare, RunPlan.START_CLAY, -1, 0.0, null, true)
+	check(s.kin.generation == bare.generation and s.kin.design.parts.is_empty(), "the first of its line stays the generation it is")
+	var got: Array = []
+	s.done.connect(func(k: Kin) -> void: got.append(k))
+	s.finish(0)
+	check(got.is_empty(), "with nothing on it, it is asked once")
+	var grip := s.kin.grip
+	for u: float in [0.9, 0.65, 0.4, 0.15]: s.add_part(Kin.LEGS, u, Vector3(0.8, -0.6, 0.0))
+	check(s.kin.design.of_family(Kin.LEGS).size() == 4 and s.used_clay() == Kin.clay_of(Kin.LEGS, 1) and s.kin.step(Kin.LEGS) == 1, "four pairs of legs for the clay of one")
+	check(s.kin.grip > grip, "on many legs it stands firmer")
+	var body := FleshBaker.bake(s.kin.design, s.kin.steps, s.kin.branch, FleshBaker.DRAFT)
+	var down := body.legs.size() == 8
+	for l: Dictionary in body.legs: down = down and absf((l.foot as Vector3).y + body.ride - float(l.hf)) < 0.03
+	check(down, "all eight feet are on the ground")
+	var i := _first(s, Kin.LEGS)
+	s.set_foot(i, 9.0, -9.0, 0.2)
+	var p := s.kin.design.parts[i]
+	check(is_equal_approx(float(p.fx), Design.FOOT_FAR) and is_equal_approx(float(p.fz), -Design.FOOT_FAR), "a foot goes where it is put, up to a limit")
+	check(_round_trip(s.kin), "and is saved")
+	s.slide_part(i, 0.1, Vector3(0.7, 0.7, 0.0))
+	check(is_equal_approx(float(s.kin.design.parts[i].u), 0.1), "a part goes where it is put")
+	while _first(s, Kin.LEGS) >= 0: s.remove_part(_first(s, Kin.LEGS))
+	check(s.kin.step(Kin.LEGS) == 0 and s.used_clay() == 0, "all of them off: the clay is back")
+	s.add_part(Kin.EYES)
+	var old := s.kin.looks
+	s.paint(0, 6)
+	s.paint(1, 2)
+	s.paint(2, 2)
+	check(s.kin.looks.base.is_equal_approx(Shaper.PAINTS[6]) and s.kin.looks.second.is_equal_approx(Shaper.PAINTS[2]) and s.kin.looks.pattern == 2, "painted: body, pattern, its colour")
+	var fur := s.kin.furry()
+	s.paint(2, Looks.PATTERNS)
+	check(s.kin.furry() != fur and s.kin.looks.pattern == 2, "the fur on or off, the pattern stays")
+	check(_round_trip(s.kin) and Kin.from_dict(s.kin.to_dict()).looks.base.is_equal_approx(Shaper.PAINTS[6]), "the paint is saved")
+	check(bare.looks == old and not bare.looks.base.is_equal_approx(Shaper.PAINTS[6]), "the one before keeps its own colours")
+	for k in 4: s.undo()
+	check(s.kin.looks == old, "undo takes the paint off")
+	s.finish(0)
+	check(got.size() == 1 and got[0].step(Kin.EYES) == 1, "and it is done")
+	# it came with a grown part, takes it off and puts it back
+	var k := plan.you.copy()
+	k.set_step(Kin.LEGS, 2)
+	if k.design.of_family(Kin.LEGS).is_empty(): k.design.sprout(Kin.LEGS, k.seed_text)
+	k.grow()
+	var t := Shaper.new()
+	root.add_child(t)
+	t.open(k, 14, Kin.LEGS, 0.0, null)
+	while _first(t, Kin.LEGS) >= 0: t.remove_part(_first(t, Kin.LEGS))
+	t.add_part(Kin.LEGS, 0.5, Vector3(0.8, -0.6, 0.0))
+	check(t.kin.step(Kin.LEGS) == 2, "taken off and put back it is as grown as before")
+	# what the island asks for comes strong enough at once, new or not
+	for had: int in [0, 1]:
+		var m := plan.you.copy()
+		m.null_gene = Kin.WINGS
+		for f in Kin.COUNT: m.set_step(f, 1 if f == Kin.EYES or f == Kin.MOUTH and had == 1 or f == Kin.LEGS else 0)
+		for f in Kin.COUNT: if m.step(f) > 0 and m.design.of_family(f).is_empty(): m.design.sprout(f, m.seed_text)
+		m.grow()
+		var w := Shaper.new()
+		root.add_child(w)
+		w.open(m, 14, Kin.MOUTH, 0.0, null)
+		check(w.open_question(), "something is asked for")
+		w.add_part(Kin.EYES)
+		check(w.kin.step(Kin.EYES) == 1 and w.kin.design.of_family(Kin.EYES).size() >= 2 and w.open_question(), "one more eye is one more eye")
+		w.add_part(Kin.MOUTH, 0.95, Vector3(0.0, -0.3, -1.0))
+		check(w.kin.passes(Kin.MOUTH) == 1 and not w.open_question() and w.kin.design.of_family(Kin.MOUTH).size() == 1, "the jaws are put on, %s: strong enough at once" % ["new" if had == 0 else "it had a small mouth"])
+	var room := 0
+	while t.add_part(Kin.LEGS, 0.5, Vector3(0.8, -0.6, 0.0)) >= 0 and room < 40: room += 1
+	check(t.kin.design.parts.size() <= Design.MAX_PARTS and room < 40, "there is an end to the parts")
+
+
 func _initialize() -> void:
 	var made := _make("shaper-a", 12)
 	var s: Shaper = made[0]
@@ -49,16 +126,20 @@ func _initialize() -> void:
 	check(legal, "only families it has carry parts")
 	check(_round_trip(s.kin), "the opened kin saves and loads unchanged")
 
-	# one genetic step only
+	# as many new families as the clay pays for, and one genetic step for what it came with
 	var free := _free_family(s.kin)
 	var before := s.kin.steps.duplicate()
 	s.choose(free[0])
 	s.choose(free[1])
-	var sum := 0
-	for g in Kin.COUNT: sum += s.kin.steps[g] - before[g]
-	check(sum == 1 and s.kin.step(free[1]) == 1 and s.kin.step(free[0]) == 0 and s.chosen == free[1], "a second choice swaps: one step only")
-	check(s.kin.design.of_family(free[0]).is_empty() and not s.kin.design.of_family(free[1]).is_empty(), "the parts follow the choice")
-	s.choose(free[1])
+	check(s.kin.step(free[0]) == 1 and s.kin.step(free[1]) == 1 and s.chosen == -1, "two new families in one generation")
+	check(s.kin.design.of_family(free[0]).size() == 1 and s.kin.design.of_family(free[1]).size() == 1, "each with its part")
+	s.shed(free[0])
+	s.shed(free[1])
+	check(s.kin.steps == before, "and off again")
+	s.choose(Kin.EYES)
+	s.choose(Kin.LEGS)
+	check(s.kin.step(Kin.LEGS) == before[Kin.LEGS] + 1 and s.kin.step(Kin.EYES) == before[Kin.EYES] and s.chosen == Kin.LEGS, "what it came with: a second choice swaps, one step only")
+	s.choose(Kin.LEGS)
 	check(s.kin.steps == before and s.chosen == -1, "choosing it again takes it back")
 	check(not s.choose(s.kin.null_gene) and s.kin.step(s.kin.null_gene) == 0, "the null gene never")
 	parent.set_step(Kin.EYES, 1)
@@ -79,7 +160,7 @@ func _initialize() -> void:
 	var refused := true
 	for g in _free_family(t.kin): refused = refused and not t.choose(g)
 	check(refused and t.used_clay() <= t.clay, "no clay left: no new family")
-	check(t.copy_part(_first(t, Kin.EYES)) == -1 and t.used_clay() <= t.clay, "no clay left: no copy")
+	check(t.copy_part(_first(t, Kin.EYES)) >= 0 and t.used_clay() <= t.clay, "no clay left: more of the same is still free")
 	var never_over := true
 	var u: Shaper = _make("shaper-b", 8)[0]
 	var r := RandomNumberGenerator.new()
@@ -96,15 +177,17 @@ func _initialize() -> void:
 	check(never_over, "600 random moves never go over the clay")
 	check(_round_trip(u.kin), "after them it still saves and loads unchanged")
 
-	# copies cost
+	# more of the same is free
 	var v: Shaper = _make("shaper-c", 12)[0]
 	var was := v.used_clay()
 	var leg := _first(v, Kin.LEGS)
 	var copy := v.copy_part(leg)
-	check(copy >= 0 and v.used_clay() == was + 1 and int(v.kin.design.parts[copy].x) == 1, "a copied leg costs one clay")
+	check(copy >= 0 and v.used_clay() == was and int(v.kin.design.parts[copy].x) == 1, "a copied leg costs nothing")
 	v.remove_part(leg)
-	check(v.used_clay() == was and v.kin.step(Kin.LEGS) > 0, "take the first off: the copy is free now")
+	check(v.used_clay() == was and v.kin.step(Kin.LEGS) > 0 and not v.kin.design.parts[_first(v, Kin.LEGS)].has("x"), "take the first off: the copy takes its place")
 	check(v.copy_part(_first(v, Kin.MOUTH)) == -1, "a mouth is not copied")
+
+	_by_hand()
 
 	# undo restores exactly
 	var w: Shaper = _make("shaper-d", 12, Kin.WINGS, 0.9)[0]

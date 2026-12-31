@@ -36,7 +36,7 @@ func wish() -> WildSim.Wish:
 		"call": w.call = _t % 60 == 0
 		"eat":
 			if me.pos.distance_to(p) > 0.7: _to(w, p)
-			w.act = _t % 30 == 0
+			w.grab = _t % 30 == 0
 		"nest":
 			if me.pos.distance_to(p) > 1.0: _to(w, p)
 			else: w.grab = _t % 30 == 0

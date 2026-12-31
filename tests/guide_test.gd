@@ -50,8 +50,36 @@ func _init() -> void:
 			var w := g._words(key)
 			if w.size() < 3 or str(w[0]) == "" or str(w[1]) == "" or str(w).contains("%"): ok(false, "words for %s, %s: %s" % [key, Kin.FAMILIES[bar], str(w)])
 	g.free()
+	_quiet_card(p)
 	print("%d fails" % _bad)
 	quit(_bad)
+
+
+## The card only comes when somebody is stuck.
+func _quiet_card(p: RunPlan) -> void:
+	var kins: Array[Kin] = [p.you]
+	var s := WildSim.make(p.island(0, _t), p.islands[0], kins, p.hunter, p.grazer, 4, 2.0)
+	s.gentle = true
+	var g := Guide.new()
+	g.setup(s, null, null, null, null)
+	g.step(WildSim.DT)
+	ok(g.now != "" and g.gate(g._wanted()) == "", "no card at the start")
+	var first := g.now
+	var limit := float(Guide.PATIENCE_OF[first]) * 0.6
+	_wait(g, limit)
+	ok(g.gate(g._wanted()) == first, "the card after the patience (%s)" % first)
+	g._says = first
+	g._shown = g._words(first)
+	ok(not g.speaks(), "no words with it yet")
+	_wait(g, TaskCard.MORE)
+	ok(g.speaks(), "the words later")
+	g.progress()
+	ok(g.gate(g._wanted()) == "", "gone after progress")
+	g.free()
+
+
+func _wait(g: Guide, seconds: float) -> void:
+	for i in ceili(seconds / WildSim.DT) + 1: g.step(WildSim.DT)
 
 
 func _journey(word: String, n: int, other := false) -> bool:
@@ -80,7 +108,7 @@ func _journey(word: String, n: int, other := false) -> bool:
 				match g.now:
 					"hungry", "hearts", "grow":
 						if far > 0.75: w.move = walker.go(to)
-						w.act = click and far < 0.95
+						w.grab = click and far < 0.95
 					"hunter":
 						if far > 1.0: w.move = (to - l.pos).normalized()
 						w.act = click and far < 1.6

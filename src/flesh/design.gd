@@ -7,6 +7,7 @@ const MAX_NODES := 9
 const MIN_NODES := 3
 const MAX_PARTS := 16
 const LOAD_PARTS := 48                      # a rolled animal carries sleeping parts of every family
+const FOOT_FAR := 0.5                       # how far a hand can set a foot from where it would stand by itself
 const R_MIN := 0.07
 const R_MAX := 0.62
 
@@ -15,6 +16,7 @@ enum Side { PAIR, RIGHT, LEFT, MIDDLE }
 ## y, z, radius, width (x against the round) of each ball of the spine, rear first.
 var spine: Array[Vector4] = []
 ## {f: family, k: form, u: along the spine, d: direction off the spine (x right, y up, z back), s: Side, l: longer, t: thicker, b: bend}
+## and, when a hand has done it, {x: 1 for one more of a family, fx, fz: how far out and back the foot of a leg stands}
 var parts: Array[Dictionary] = []
 var target: Array[Vector4] = []      # what the body grows towards by itself, until it is moulded by hand
 var moulded := false
@@ -226,7 +228,9 @@ func to_dict() -> Dictionary:
 	var g: Array = []
 	for q in target: g.append([snappedf(q.x, 0.001), snappedf(q.y, 0.001), snappedf(q.z, 0.001), snappedf(q.w, 0.001)])
 	var p: Array = []
-	for q in parts: p.append([int(q.f), int(q.k), snappedf(q.u, 0.001), snappedf(q.d.x, 0.001), snappedf(q.d.y, 0.001), snappedf(q.d.z, 0.001), int(q.s), snappedf(q.l, 0.001), snappedf(q.t, 0.001), snappedf(q.b, 0.001), int(q.get("x", 0))])
+	for q in parts:
+		p.append([int(q.f), int(q.k), snappedf(q.u, 0.001), snappedf(q.d.x, 0.001), snappedf(q.d.y, 0.001), snappedf(q.d.z, 0.001), int(q.s), snappedf(q.l, 0.001), snappedf(q.t, 0.001), snappedf(q.b, 0.001), int(q.get("x", 0))])
+		if q.has("fx"): (p[-1] as Array).append_array([snappedf(q.fx, 0.001), snappedf(q.fz, 0.001)])
 	return {"spine": s, "target": g, "parts": p, "moulded": moulded, "plan": plan}
 
 
@@ -240,7 +244,7 @@ static func from_dict(d: Dictionary) -> Design:
 	var p: Variant = d.get("parts", [])
 	if p is Array:
 		for q: Variant in p:
-			if not (q is Array) or (q as Array).size() < 10 or (q as Array).size() > 11 or out.parts.size() >= LOAD_PARTS: continue
+			if not (q is Array) or (q as Array).size() not in [10, 11, 13] or out.parts.size() >= LOAD_PARTS: continue
 			var ok := true
 			for x: Variant in q:
 				if not (x is int or x is float) or not is_finite(float(x)): ok = false
@@ -249,7 +253,10 @@ static func from_dict(d: Dictionary) -> Design:
 			var dir := Vector3(q[3], q[4], q[5])
 			if dir.length() < 0.1: continue
 			out.parts.append(part(f, clampi(int(q[1]), 0, (FORMS[f] as Array).size() - 1), clampf(q[2], 0.0, 1.0), dir, clampi(int(q[6]), 0, 3), clampf(q[7], 0.4, 2.2), clampf(q[8], 0.4, 2.2), clampf(q[9], -1.0, 1.0)))
-			if q.size() == 11 and int(q[10]) != 0: out.parts[-1]["x"] = 1         # a copy: it costs clay
+			if q.size() >= 11 and int(q[10]) != 0: out.parts[-1]["x"] = 1         # one more of its family
+			if q.size() == 13:
+				out.parts[-1]["fx"] = clampf(q[11], -FOOT_FAR, FOOT_FAR)
+				out.parts[-1]["fz"] = clampf(q[12], -FOOT_FAR, FOOT_FAR)
 	return out
 
 

@@ -67,7 +67,21 @@ var _chains: Array[Dictionary] = []
 var _wing := 0.0
 var _fresh := true
 var _seed := 0.0
-var _bite := 0.0
+# a bite: crouch and draw the head back, fly stretched with the jaws wide, snap, spring back
+const BITE_WIND := 0.06
+const BITE_SNAP := 0.24
+const BITE_END := 0.44
+var _bite_t := -1.0
+var _lunge := 0.0                    # the front of the body: ahead above 0, drawn back below
+var _long := 1.0                     # stretched along the way
+var _arc := 0.0                      # off the ground, metres
+var _open := 0.0                     # the jaws
+var _tip := 0.0                      # the whole body nose down (below 0) or nose up
+# one mouthful: down to the food, jaws wide, shut, and the gulp that runs through the body
+const MUNCH := 0.52
+var _munch_t := -1.0
+var _dip := 0.0
+var _gulped := false
 
 # the flinch: offsets are world directions in body units, so that a turning body keeps them
 var _f_t := -1.0
@@ -307,7 +321,62 @@ func speak(t := 0.35) -> void:
 
 
 func bite() -> void:
-	_bite = 1.0
+	_bite_t = 0.0
+
+
+## It has hit: the jaws shut now.
+func snap() -> void:
+	if _bite_t >= 0.0 and _bite_t < BITE_SNAP: _bite_t = BITE_SNAP
+
+
+func munch() -> void:
+	_munch_t = 0.0
+	_gulped = false
+
+
+func _jaws(dt: float) -> void:
+	var calm := 0.4 if less_motion else 1.0
+	_lunge = 0.0
+	_long = 1.0
+	_arc = 0.0
+	_open = 0.0
+	_dip = 0.0
+	_tip = 0.0
+	if _bite_t >= 0.0:
+		_bite_t += dt
+		var t := _bite_t
+		if t < BITE_WIND:
+			var k := sin(t / BITE_WIND * PI * 0.5)
+			_lunge = -0.16 * k
+			_long = 1.0 - 0.24 * k * calm
+			_tip = 0.20 * k * calm
+			_open = 0.7 * k
+		elif t < BITE_SNAP:
+			var k := (t - BITE_WIND) / (BITE_SNAP - BITE_WIND)
+			var out := smoothstep(0.0, 0.35, k)
+			_lunge = lerpf(-0.16, 0.42, out)
+			_long = 1.0 + lerpf(-0.24, 0.48, out) * calm
+			_tip = lerpf(0.20, -0.16, k) * calm
+			_arc = sin(PI * k) * 0.14 * calm
+			_open = 1.3
+		elif t < BITE_END:
+			var k := (t - BITE_SNAP) / (BITE_END - BITE_SNAP)
+			# back, a little past, and to rest
+			var spring := cos(k * PI * 1.5) * (1.0 - k)
+			_lunge = 0.36 * spring
+			_long = 1.0 + 0.36 * spring * calm
+			_tip = -0.16 * spring * calm
+		else: _bite_t = -1.0
+	if _munch_t >= 0.0:
+		_munch_t += dt
+		var t := _munch_t
+		_dip = smoothstep(0.0, 0.12, t) * (1.0 - smoothstep(0.26, 0.36, t))
+		_tip -= 0.42 * _dip * calm
+		if t < 0.30: _open = maxf(_open, 1.25 * smoothstep(0.02, 0.14, t) * (1.0 - smoothstep(0.24, 0.30, t)))
+		if t >= 0.32 and not _gulped:
+			_gulped = true
+			_squash_v -= 7.5 * calm
+		if t > MUNCH: _munch_t = -1.0
 
 
 func snap_feet() -> void:
@@ -551,6 +620,7 @@ func step(dt: float) -> void:
 		_hop_p = p
 
 	# ---- the body as a whole
+	_jaws(dt)
 	_squash_v += (1.0 - _squash) * 190.0 * dt
 	_squash_v *= exp(-13.0 * dt)
 	_squash = clampf(_squash + _squash_v * dt, 0.62, 1.4)
@@ -596,11 +666,11 @@ func step(dt: float) -> void:
 		push_l.x -= 0.05 * scratch * away
 	# a body without legs has to come up a little or its ends go into the ground
 	if not legs: high += (absf(tilt_z) * flesh.box.size.x + absf(tilt_x) * flesh.box.size.z) * 0.3 * (1.0 - swim)
-	var bas := Basis(Vector3.RIGHT, _pitch + tilt_x) * Basis(Vector3(0, 0, 1), _roll + _lean + tilt_z) * Basis.from_scale(Vector3(wide, sq, wide))
+	var bas := Basis(Vector3.RIGHT, _pitch + tilt_x + _tip) * Basis(Vector3(0, 0, 1), _roll + _lean + tilt_z) * Basis.from_scale(Vector3(wide, sq, wide))
 	if legs and v > 0.12: bas = bas * Basis(Vector3(0, 0, 1), sin(phase * TAU) * 0.035) * Basis(Vector3.UP, sin(phase * TAU) * 0.05)
 	# it leans with the slope about the place it stands on, so hips and feet keep their distance
 	var stand := Basis(Vector3.RIGHT, _slope.x * _tilt) * Basis(Vector3.BACK, _slope.y * _tilt)
-	var body := Transform3D(bas, stand * Vector3(0, high, 0) + Vector3(push_l.x, 0, push_l.z))
+	var body := Transform3D(bas, stand * Vector3(0, high + _arc * ds, 0) + Vector3(push_l.x, 0, push_l.z - _lunge * 0.45))
 
 	# ---- where it looks
 	var ly := clampf(_turn * 0.10, -0.6, 0.6)
@@ -613,6 +683,7 @@ func step(dt: float) -> void:
 		ly += 0.35 * sin(time * 0.43 + _seed) * sin(time * 0.17 + _seed * 2.0)
 	if chew > 0.0:
 		lp -= 0.55 * chew
+	lp -= 0.45 * _dip
 	if asleep > 0.0: lp = lerpf(lp, -0.35, asleep)
 	# small changes of the wish are left to the eyes; a bigger one turns the head, softly at both ends
 	var wish := Vector2(ly, lp)
@@ -636,14 +707,14 @@ func step(dt: float) -> void:
 	_sp[mid] = body * Transform3D(r, p0)
 	var pos := p0
 	var fronts := nn - 1 - mid
-	_bite = maxf(_bite - dt * 3.4, 0.0)
-	var lunge := sin(_bite * PI) * 0.20
+	var lunge := _lunge * 0.6 + 0.12 * _dip
+	var drop := lunge * 0.3 + 0.22 * _dip
 	for i in range(mid + 1, nn):
 		var w := (0.5 if i == nn - 1 else 0.5 / maxf(fronts - 1, 1)) if fronts > 1 else 1.0
 		var wv := sin(phase * TAU + (i - mid) / chain * TAU) * wave * 0.5
 		r = r * Basis(Vector3.UP, _look_yaw * w + wv) * Basis(Vector3.RIGHT, (_look_pitch + head_up) * w)
 		pos += r * (flesh.nodes[i] - flesh.nodes[i - 1])
-		_sp[i] = body * Transform3D(r, pos + Vector3(0, -lunge * 0.3, -lunge) * float(i - mid) / fronts)
+		_sp[i] = body * Transform3D(r, pos + Vector3(0, -drop, -lunge) * float(i - mid) / fronts)
 	r = Basis()
 	pos = p0
 	for i in range(mid - 1, -1, -1):
@@ -653,6 +724,9 @@ func step(dt: float) -> void:
 		pos += r * (flesh.nodes[i] - flesh.nodes[i + 1])
 		_sp[i] = body * Transform3D(r, pos)
 	if busy or _shake_t >= 0.0: _wriggle(body)
+	if _long != 1.0:
+		var at_hips := (body * p0).z
+		for i in nn: _sp[i].origin.z = at_hips + (_sp[i].origin.z - at_hips) * _long
 	for i in nn: skel.set_bone_pose(flesh.spine[i], _sp[i])
 
 	# ---- feet
@@ -930,7 +1004,9 @@ func _face(dt: float, back: Transform3D) -> void:
 	var open := maxf(gape, 0.8 * yawn)
 	if _voice > 0.0: open = maxf(open, 0.35 + 0.55 * sin(PI * _voice / _voice_len))
 	if chew > 0.0: open = maxf(open, (0.28 + 0.28 * sin(time * 17.0)) * chew)
-	if _bite > 0.0: open = maxf(open, 1.15 * smoothstep(0.45, 0.8, _bite))
+	open = maxf(open, _open)
+	# a snap shuts at once
+	if (_bite_t >= BITE_SNAP or _munch_t >= 0.27) and open <= _open + 0.001: _gape = minf(_gape, open + 0.15)
 	open = maxf(open, 0.25 * pant + 0.06 * pant * sin(time * 9.0))
 	_gape = lerpf(_gape, open, 1.0 - exp(-26.0 * dt))
 	var j := flesh.jaw

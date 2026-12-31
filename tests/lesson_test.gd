@@ -13,13 +13,14 @@ func ok(what: bool, name: String) -> void:
 
 func _init() -> void:
 	var p := RunPlan.make(RunPlan.LESSON)
-	ok(int(p.islands[0].barrier) == Kin.LEGS and p.you.step(Kin.LEGS) == 1 and p.you.null_gene != Kin.LEGS, "it is the cliff, and the legs are one step short")
+	ok(int(p.islands[0].barrier) == Kin.LEGS and p.you.step(Kin.LEGS) < 2 and p.you.null_gene != Kin.LEGS, "it is the cliff, and the legs are still to be grown")
 	ok(int(p.islands[0].hunters) == 0 and not p.islands[0].bird and float(p.islands[0].wind) == 0.0, "a calm island")
 	for n in 6: _play(n, false)
 	_play(9, true)
 	for n in 6: _play(n, false, true)
 	_play(9, true, true)
 	_lost()
+	_quiet_card()
 	for key: String in Lesson.STEPS: ok(Lesson.SAYS.has(key), "words for %s" % key)
 	for key: String in Lesson.STEPS_FRESH + ["legs", "eggs", "again", "done", "good"]: ok(Lesson.SAYS_FRESH.has(key), "words for somebody new for %s" % key)
 	print("%d fails" % _bad)
@@ -62,6 +63,36 @@ func _play(n: int, slow: bool, fresh := false) -> void:
 	for k: String in times: list += "%s %.0f  " % [k, times[k]]
 	ok(s.over == "won", "player %d%s%s reaches the egg after %.0f s, pack %d: %s" % [n, " who is new" if fresh else "", " who forgets the legs" if slow else "", s.time, s.pack().size(), list])
 	l.free()
+
+
+## Nothing on the screen until somebody is stuck, and nothing about what was done already.
+func _quiet_card() -> void:
+	var a := make()
+	var s: WildSim = a[0]
+	var l: Lesson = a[1]
+	_idle(s, l, 0.5)
+	ok(l.gate(l._wanted()) == "", "no card at the start")
+	_idle(s, l, float(Lesson.PATIENCE_OF.walk))
+	ok(l.gate(l._wanted()) == "walk", "the card after the patience")
+	l._says = "walk"
+	l._shown = l._words("walk")
+	ok(not l.speaks(), "no words with it yet")
+	_idle(s, l, TaskCard.MORE)
+	ok(l.speaks(), "the words later")
+	l.progress()
+	ok(l.gate(l._wanted()) == "", "gone after progress")
+	l.take([[WildSim.Ev.JUMP, s.leader.id]])
+	l._next()
+	ok(l.now() == "call" and l.gate("good") == "good", "a jump made early: that task is passed (%s)" % l.now())
+	l.free()
+
+
+func _idle(s: WildSim, l: Lesson, seconds: float) -> void:
+	for i in ceili(seconds / WildSim.DT) + 1:
+		s.tick(WildSim.Wish.new())
+		l.take(s.events)
+		s.events.clear()
+		l.step(WildSim.DT)
 
 
 ## Everybody dies in the middle: it goes on.

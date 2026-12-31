@@ -26,8 +26,8 @@ const CRUMBS := 16
 const DRAW_Y := 0.88                      # middle of the drawing on the egg
 const DRAW_HALF := 0.43
 const PERIOD := 0.155                     # one dash and its gap, metres
-const INK_HALF := 0.016
-const PALE_HALF := 0.030
+const INK_HALF := 0.009
+const PALE_HALF := 0.016
 const RISE_FROM := 0.75
 const RISE_TO := 2.45
 const PART_ACROSS := 1.15                 # the widest side of the part that comes out
@@ -951,7 +951,7 @@ static func _empty_line() -> ArrayMesh:
 	for pass_k in 2:
 		var flat := PackedVector2Array()
 		var idx := PackedInt32Array()
-		_dash(line, true, 0.030 if pass_k == 1 else 0.055, flat, idx, 0.34)
+		_dash(line, true, 0.016 if pass_k == 1 else 0.028, flat, idx, 0.26)
 		var verts := PackedVector3Array()
 		for q in flat:
 			verts.append(Vector3(q.x, q.y, 0.004 if pass_k == 1 else 0.0))

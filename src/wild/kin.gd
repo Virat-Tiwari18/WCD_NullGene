@@ -59,6 +59,7 @@ var null_gene := 0
 var design: Design               # its shape
 var odd := 0                     # oddities (see Odd)
 var generation := 1
+var dyed := false                # its colours were chosen by hand
 
 
 static func roll(text: String, start: Array[int] = []) -> Kin:
@@ -137,7 +138,7 @@ func clay() -> int:
 
 func copy() -> Kin:
 	var k := Kin.new()
-	for f in ["seed_text", "name", "looks", "null_gene", "branch", "odd", "generation"]: k.set(f, get(f))
+	for f in ["seed_text", "name", "looks", "null_gene", "branch", "odd", "generation", "dyed"]: k.set(f, get(f))
 	k.steps = steps.duplicate()
 	k.design = design.copy()
 	k.grow()
@@ -145,7 +146,22 @@ func copy() -> Kin:
 
 
 func to_dict() -> Dictionary:
-	return {"seed": seed_text, "steps": Array(steps), "branch": branch, "null": null_gene, "design": design.to_dict(), "odd": odd, "gen": generation}
+	var d := {"seed": seed_text, "steps": Array(steps), "branch": branch, "null": null_gene, "design": design.to_dict(), "odd": odd, "gen": generation}
+	if dyed: d["dye"] = [looks.base.to_html(false), looks.second.to_html(false), looks.pattern, 1 if furry() else 0]
+	return d
+
+
+## Other colours, another pattern, fur or none. The generations before it keep theirs.
+func dye(base: Color, second: Color, pattern: int, fur: bool) -> void:
+	var l := looks.copy()
+	l.root_base = base
+	l.root_second = second
+	l.base = base
+	l.second = second
+	l.pattern = clampi(pattern, 0, Looks.PATTERNS - 1)
+	l.fur = 1.0 if fur else 0.0
+	looks = l
+	dyed = true
 
 
 ## What a mutation does to the outline: wide when it is fat, narrow when it is quick, thin with hollow bones.
@@ -177,6 +193,9 @@ static func from_dict(d: Dictionary) -> Kin:
 	if d.get("design", null) is Dictionary:
 		var g := Design.from_dict(d.design)
 		if g: k.design = g
+	var dy: Variant = d.get("dye", null)
+	if dy is Array and (dy as Array).size() == 4 and Color.html_is_valid(str(dy[0])) and Color.html_is_valid(str(dy[1])):
+		k.dye(Color.html(str(dy[0])), Color.html(str(dy[1])), int(dy[2]), int(dy[3]) != 0)
 	k.odd = int(d.get("odd", 0)) & 4095
 	k.generation = maxi(int(d.get("gen", 1)), 1)
 	k.grow()
@@ -205,6 +224,7 @@ var burn := 1.0                  # how much of the stare gets through
 var legs_long := 1.0
 var bulk := 1.0
 var height := 1.0
+var more_legs := 0
 
 
 ## Work the numbers out again after the genome or the shape has changed.
@@ -224,6 +244,9 @@ func grow() -> void:
 	feel = [2.0, 2.8, 4.0, 4.6][s[FEELERS]] + 0.6 * s[EARS]
 	bite = [0.22, 0.32, 0.45, 0.5][s[MOUTH]] * (2.0 if has(MOUTH, true) else 1.0)
 	hunger = (0.0105 + 0.0006 * total) * pow(bulk, 0.4) * lerpf(1.0, legs_long, 0.15)
+	if s[LEGS] > 0:                                     # every pair of legs put on by hand stands firmer, and eats
+		grip *= 1.0 + 0.07 * more_legs
+		hunger *= 1.0 + 0.03 * more_legs
 	tall = (0.38 + 0.05 * s[LEGS]) * height
 	turn = [7.0, 11.0, 13.0, 14.0][s[TAIL]]
 	hop = 2.1 + [0.0, 0.7, 1.1, 1.3][s[WINGS]]
@@ -247,10 +270,13 @@ func measure() -> void:
 	bulk = clampf(design.bulk(), 0.45, 2.2)
 	var n := 0.0
 	var l := 0.0
+	more_legs = 0
 	for p in design.parts:
 		if int(p.f) != LEGS: continue
 		l += p.l
 		n += 1.0
+		if p.has("x"): more_legs += 1
+	more_legs = mini(more_legs, 5)
 	legs_long = clampf(l / n, 0.5, 1.9) if n > 0.0 else 1.0
 	var top := 0.0
 	for q in design.spine: top = maxf(top, q.x + q.z)

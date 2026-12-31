@@ -1,7 +1,8 @@
 class_name TaskCard
 extends CanvasLayer
 ## The card at the top of the screen: one thing to do now, as a picture. A small drawing of keyboard and mouse shows the key to press, standing
-## out and going down when it is pressed; next to it stands what it is for. The words for it only come when nothing has happened for a while.
+## out and going down when it is pressed; next to it stands what it is for. It only comes when somebody struggles: nothing useful has happened
+## for the patience of the step. The words for it come a while after that, and any progress takes it all away again.
 ## Lesson (the practice island) and Guide (every other island, for new players) say what stands on it.
 
 const KEYS := {                               # x, y and width in keys
@@ -12,7 +13,8 @@ const KEYS := {                               # x, y and width in keys
 const KEY := 41.0                             # a key at 1080 lines
 const PICTURE := Vector2(330.0, 164.0)        # keyboard and mouse together
 const GOAL := 96.0                            # one of the little pictures beside it
-const PATIENCE := 10.0                        # seconds before the words come
+const MORE := 7.0                             # seconds after the card until the words come
+const TABLE_PATIENCE := 12.0                  # at the table: seconds without a change
 
 var hud: WildHud
 var input: WildInput
@@ -27,7 +29,16 @@ var _shown: Array = []                # its words: [title, line with keys, line 
 var _there := false                           # the leader has reached the place the arrow shows
 var _stood := 0.0                     # how long it has stood there
 var _talk := 0.0                      # how far the words are out, 0..1
-var _patience := PATIENCE
+var _step := ""                               # the step the clock runs for
+var _limit := 0.0                             # its patience
+var _patient := 0.0                           # seconds without progress
+var _best := INF                              # the closest it has been to the place of this step
+var _was_out := false                         # the card of this step has been seen
+var _foe := -1.0
+var _wall := -1.0
+var _age := 0.0                               # seconds on this island
+var _table_t := 0.0
+var _table_rev := -1
 var _a := 0.0
 var _table := false
 var _beat := 0.0
@@ -49,15 +60,67 @@ func _foot() -> String: return ""
 func where() -> Vector2: return Vector2.INF
 
 
+## The clock of one step. Called every frame of play; a new step starts it afresh. Somebody who has never played is helped sooner.
+func wait(key: String, seconds: float, dt: float) -> void:
+	_age += dt
+	if key != _step:
+		_step = key
+		_limit = seconds * (0.6 if fresh else 1.0)
+		_patient = 0.0
+		_best = INF
+		_was_out = false
+		_foe = -1.0
+		_wall = -1.0
+	_patient += dt
+	if out(): _was_out = true
+
+
+## Something useful happened: the card goes and the clock starts again.
+func progress() -> void:
+	_patient = 0.0
+
+
+## Closer to the place than ever before in this step.
+func near(p: Vector2, me: Vector2) -> void:
+	if not p.is_finite(): return
+	var d := me.distance_to(p)
+	if not is_finite(_best): _best = d
+	elif d <= _best - 0.6:
+		_best = d
+		progress()
+
+
+## A bite that lands, on the hunter or on what lies across, is progress too.
+func bites(foe: float, wall: float) -> void:
+	if foe >= 0.0 and foe < _foe - 0.001 or wall >= 0.0 and wall < _wall - 0.001: progress()
+	_foe = foe
+	_wall = wall
+
+
+func out() -> bool: return _step != "" and _patient >= _limit
+
+
+## Which card may stand there: praise at once, everything else only when somebody is stuck.
+func gate(want: String) -> String:
+	if want in ["", "good", "done"]: return want
+	if _table: return want if _table_t >= TABLE_PATIENCE else ""
+	return want if out() else ""
+
+
 ## While the studio table is open it lies behind the pictures of the parts.
 func table(on: bool) -> void:
 	_table = on
+	_table_t = 0.0
+	_table_rev = -1
 	layer = 12 if not on else 8
 
 
 func _process(dt: float) -> void:
 	_beat += dt
-	var want := _wanted()
+	if _table and shaper:
+		_table_t = _table_t + dt if shaper._rev == _table_rev else 0.0
+		_table_rev = shaper._rev
+	var want := gate(_wanted())
 	if want != _says:
 		_a = move_toward(_a, 0.0, dt * 6.0)
 		if _a <= 0.0:
@@ -67,13 +130,15 @@ func _process(dt: float) -> void:
 	elif _says != "": _a = move_toward(_a, 1.0, dt * 4.0)
 	if _says != "" and (want == _says or _shown.is_empty()): _shown = _words(_says)
 	_stood += dt
-	_talk = move_toward(_talk, 1.0 if speaks() else 0.0, dt * (99.0 if less_motion else 3.0))
+	if want == _says: _talk = move_toward(_talk, 1.0 if speaks() else 0.0, dt * (99.0 if less_motion else 3.0))
 	_page.queue_redraw()
 
 
 ## Whether the words are out: somebody is stuck, or there is no picture for it.
 func speaks() -> bool:
-	return _stood > _patience or (_shown.size() < 4 or (_shown[3] as Array).is_empty() and (_shown.size() < 5 or (_shown[4] as Array).is_empty())) and not _table
+	if _table: return true
+	if _says == "done": return _stood > 6.0
+	return _patient >= _limit + MORE or _shown.size() < 4 or (_shown[3] as Array).is_empty() and (_shown.size() < 5 or (_shown[4] as Array).is_empty())
 
 
 ## One key at a time: W while the place is still away, and the other one when it can be reached.
@@ -82,7 +147,7 @@ func _reach(keys: Array) -> Array:
 	if sim_leader() == null or not to.is_finite(): return keys
 	var last: Array = keys.filter(func(k: String) -> bool: return k != "W")
 	if last.is_empty(): return keys
-	var edge := 1.35 if last.has("E") else 1.0                # a nest can be used from 1.5 metres
+	var edge := 1.35 if last.has("E") and _says not in ["eat", "hungry", "hearts", "grow"] else 1.0      # a nest can be used from 1.5 metres
 	_there = sim_leader().pos.distance_to(to) < (edge + 0.12 if _there else edge)
 	return last if _there else ["W"]
 

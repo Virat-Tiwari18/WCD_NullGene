@@ -154,7 +154,7 @@ const POWERS := {
 ## the first things to learn, one at a time, by device
 const HINTS := {
 	"walk": {"keys": "WASD  to walk.   Mouse  to look around.", "pad": "Left stick  to walk.   Right stick  to look around."},
-	"eat": {"keys": "Click  next to a bush to eat.", "pad": "X  next to a bush to eat."},
+	"eat": {"keys": "E  next to a bush to eat.", "pad": "B  next to a bush to eat."},
 	"call": {"keys": "Q  to call your pack.", "pad": "LB  to call your pack."},
 	"nest": {"keys": "E  on a dashed ring to build a nest.", "pad": "B  on a dashed ring to build a nest."},
 	"breed": {"keys": "E  at a nest to lay eggs.", "pad": "B  at a nest to lay eggs."},

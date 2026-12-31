@@ -220,7 +220,9 @@ func take(events: Array) -> void:
 			continue
 		match ev:
 			WildSim.Ev.BITE:
-				_fx("bite", at, -4.0, 1.0, 3)
+				var mine: bool = sim.leader != null and (e[1] == sim.leader.id or e[2] == sim.leader.id)
+				_fx("bite", at, 0.0 if mine else -7.0, 1.0, 3)
+				if mine: _fx("thud", at, -6.0, 1.5, 3)          # the smack of clay on clay
 				_voice(sim.get_beast(e[2]), "hurt", -3.0, 3)
 			WildSim.Ev.DIED:
 				if str(e[2]) == "fish": continue          # swallowed: nothing is left to splat or to complain
@@ -231,7 +233,7 @@ func take(events: Array) -> void:
 				var kind := int(e[3])
 				if kind < 2: _fx("pop", food, -9.0, _r.randf_range(0.85, 1.3), 1, 0.08)
 				elif kind == 4: _fx("shell", at, -7.0, _r.randf_range(0.85, 1.2), 2, 0.08)     # a mussel; 3 is meat
-				_fx("chew", at, -10.0 if b == sim.leader else -17.0, _weight(b) if b else 1.0, 1, 0.16)
+				_fx("chew", at, -6.0 if b == sim.leader else -17.0, _weight(b) if b else 1.0, 1, 0.16)
 				if _time >= float(_gate.get("eat", 0.0)):
 					_gate["eat"] = _time + 1.1
 					_voice(b, "eat", -10.0, 1)

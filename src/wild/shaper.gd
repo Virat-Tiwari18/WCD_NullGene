@@ -1,11 +1,12 @@
 class_name Shaper
 extends Node3D
-## The studio table where the next generation is made. The species stands there at size 1 and is moulded by hand: balls of
-## the spine move and swell, parts slide, stretch, bend and copy; one family may grow by one genetic step. A copy of the kin
-## is worked on; `done` hands it back.
+## The studio table where the next generation is made. The species stands there at size 1 and is moulded by hand: parts are dragged out of
+## their pictures onto the body, about on it and off it again, feet are set where they should stand, balls of the spine move and swell, and
+## it is painted. A new family costs its clay, one more part of the same is free. What it already had when the table was opened may grow on:
+## one family, one genetic step a generation. A copy of the kin is worked on; `done` hands it back.
 ##
 ## Usage: add it, connect `done` and `cancelled`, call open(kin, clay, missing, meat, studio); close() when it has answered.
-## Every change can also be made by the functions below (choose, shed, move_ball, slide_part, copy_part, ...); undo() takes
+## Every change can also be made by the functions below (add_part, choose, shed, move_ball, slide_part, paint, ...); undo() takes
 ## one back. The new skin is baked on a worker: coarse while a hand is on it, fine when it lets go.
 
 signal done(kin: Kin)              # `brood` says how many eggs: 0 two strong ones, 1 five small ones
@@ -23,6 +24,10 @@ const LAP_AFTER := 0.25            # seconds between the choice and the lap, at 
 const LAP_ACT_AT := 0.55           # how far round the act comes, when it can be done running
 const LAP_LONGEST := 3.6           # seconds of running: a slow animal is hurried to fit
 const BACK_TIME := 0.2             # a hand stops the lap: this long to get home
+const PULL_OFF := 64.0             # pixels at 1080 lines beside the body: here a part comes away in the hand
+const PUT_ON := 30.0               # and here it takes hold
+const PAINTS: Array[Color] = [Color("f2664b"), Color("e08a2e"), Color("f5b921"), Color("8fb23c"), Color("4f9b62"), Color("2ba39b"),
+	Color("5a9bd8"), Color("5561c2"), Color("a77be8"), Color("ee8094"), Color("f1e6d2"), Color("4a4148")]
 const RUNNING_ACTS: Array[int] = [Kin.EYES, Kin.MOUTH, Kin.LEGS, Kin.ARMS, Kin.FINS, Kin.WINGS, Kin.EARS]
 const GLOW := """
 shader_type spatial;
@@ -54,7 +59,9 @@ const NEVER := "Your species can never grow this part."
 var chosen := -1                    # the family that takes this generation's genetic step
 var less_motion := false
 var device := "keys"
-var fresh := false                  # for somebody who has never played: an arrow over what to click, and only the words that matter
+var fresh := false                  # for somebody who has never played: an arrow over what to take, and only the words that matter
+var practice := false               # the practice island: how it is done is shown sooner
+var first := false                  # the first of its line: a bare body, and no eggs yet
 
 # what ShaperMarks reads
 var icons := ShaperIcons.new()
@@ -72,9 +79,14 @@ var over_back := false
 var focus := -1                     # the picture the gamepad stands on; Kin.COUNT and the one after it: the two ways to lay
 var shake_family := -1
 var shake_t := 0.0
+var in_hand: Dictionary = {}        # {f, at}: a part between its picture and the body
+var over_paint: Dictionary = {}     # {row, i}: the dab of colour or the pattern under the hand
 
 var body: FleshBody
 var _base := PackedInt32Array()     # the steps without this generation's one
+var _had := PackedInt32Array()      # the steps it came with: only these parts can grow on
+var _put := 0                       # parts put on since the table was opened
+var _idle := 0.0                    # seconds since a hand did anything
 var _undo: Array[Dictionary] = []
 var _holding := false
 var _open := false
@@ -118,11 +130,14 @@ var _puff: Array[Dictionary] = []    # the glands' little balls: {mi, vel, age}
 
 ## A copy of `p_kin` goes on the table, one generation older and grown a little. p_missing: the family the island asks
 ## for, or -1. p_meat: share of meat eaten, it picks the third step. p_studio may be null (no picture, for tests).
-func open(p_kin: Kin, p_clay: int, p_missing: int, p_meat: float, p_studio: Studio) -> void:
+## p_first: the first of its line, which stays the generation it is.
+func open(p_kin: Kin, p_clay: int, p_missing: int, p_meat: float, p_studio: Studio, p_first := false) -> void:
 	close()
 	kin = p_kin.copy()
-	kin.generation += 1
-	kin.design.grow_up()
+	first = p_first
+	if not first:
+		kin.generation += 1
+		kin.design.grow_up()
 	clay = p_clay
 	missing = p_missing
 	meat = p_meat
@@ -132,9 +147,14 @@ func open(p_kin: Kin, p_clay: int, p_missing: int, p_meat: float, p_studio: Stud
 	brood = 0
 	_forget_lap()
 	_base = kin.steps.duplicate()
+	_had = kin.steps.duplicate()
+	_put = 0
+	_idle = 0.0
 	_undo = []
 	_drag = {}
 	_over = {}
+	in_hand = {}
+	over_paint = {}
 	trades = []
 	_holding = false
 	_said_t = 0.0
@@ -151,8 +171,7 @@ func open(p_kin: Kin, p_clay: int, p_missing: int, p_meat: float, p_studio: Stud
 	_glow = ShaderMaterial.new()
 	_glow.shader = shader
 	_mats[0].next_pass = _glow
-	_hair = FleshBody.fringe(_mats[0], kin.design) if kin.furry() else null
-	_glow.next_pass = _hair
+	_coat()
 	body = FleshBody.new()
 	add_child(body)
 	body.size = 1.0
@@ -225,12 +244,14 @@ func _enter_studio() -> void:
 
 # ------------------------------------------------------------------ the genome
 
-## Clay the body takes: the genome, and one for every copied part.
+## Clay the body takes. It counts families and how far they have grown: one more pair of legs is free.
 func used_clay() -> int:
-	var n := kin.clay()
-	for p in kin.design.parts:
-		if p.has("x"): n += int(p.x)
-	return n
+	return kin.clay()
+
+
+## Whether there is clay enough for the picture of family f to become a part, or for one more of what it has.
+func can_take(f: int) -> bool:
+	return kin.step(f) > 0 or used_clay() + Kin.clay_of(f, _first_step(f)) <= clay
 
 
 ## The families that get it past what is in the way, while it has none of them: two to choose from, or one.
@@ -241,21 +262,123 @@ func wanted() -> Array[int]:
 
 ## They are marked for as long as nothing that helps has been chosen.
 func open_question() -> bool:
-	return missing >= 0 and kin != null and kin.passes(missing) == 0 and chosen not in wanted()
+	if missing < 0 or kin == null or kin.passes(missing) > 0: return false
+	for f in wanted(): if kin.step(f) > _had[f]: return false
+	return true
 
 
-# how many steps the choice is worth: one. For somebody who has never played, as many as the answer to this island takes
+# how many steps the choice is worth: one, or as many as it takes to answer this island. One brood with the right part gets across
 func _rise(f: int) -> int:
-	if not fresh or missing < 0 or f not in wanted(): return 1
+	if missing < 0 or f not in wanted(): return 1
 	return maxi(Kin.need(missing, f) - _base[f], 1)
 
 
-## Give family f this generation's genetic step, or take it back if it has it. Another family's step goes back.
+# the step a family starts with when it is put on: the one it came with, if it was only taken off for a moment, or the first
+func _first_step(f: int) -> int:
+	if _had[f] > 0: return _had[f]
+	return maxi(Kin.need(missing, f), 1) if missing >= 0 and f in wanted() else 1
+
+
+# It came with a small one of what this island asks for: one more of it makes it as strong as it has to be.
+func _grow_on(f: int) -> void:
+	if missing < 0 or _had[f] == 0 or _base[f] < _had[f] or chosen == f or f not in wanted() or kin.passes(missing) > 0: return
+	var was := chosen
+	chosen = f
+	_apply_steps()
+	if used_clay() > clay:
+		chosen = was
+		_apply_steps()
+		_shake(f)
+		say(NO_CLAY)
+		return
+	if kin.step(f) == 3 and _base[f] < 3: _set_bit(f, _helps(f))
+	_changed()
+	_owe_lap(f)
+
+
+## Put one part of family f on the body, at `u` along the spine looking `dir` off it, or (u below 0) where this species would wear it. The first of a
+## family takes its clay, more of the same are free. Returns its place in the list, or -1 when it cannot be.
+func add_part(f: int, u := -1.0, dir := Vector3.ZERO) -> int:
+	if not _open: return -1
+	if f == kin.null_gene:
+		_shake(f)
+		say(NEVER)
+		return -1
+	var d := kin.design
+	var have := d.of_family(f)
+	if not have.is_empty() and f in COPIES_NOT:
+		if u < 0.0:
+			say("You can only have one of these.")
+			return -1
+		var one := d.parts.find(have[0])
+		slide_part(one, u, dir)
+		_grow_on(f)
+		return one
+	if d.parts.size() >= Design.MAX_PARTS:
+		say("There's no room for more parts.")
+		return -1
+	if not can_take(f):
+		_shake(f)
+		say(NO_CLAY)
+		return -1
+	_push()
+	var p := _own_part(f)
+	if u >= 0.0:
+		p.u = clampf(u, 0.0, 1.0)
+		_turn_part(p, dir)
+	elif not have.is_empty(): p.u = _free_place(have)
+	if f == Kin.LEGS: p.b = -0.5 if float(p.u) > 0.5 else 0.8                # knees to the front before the middle, to the back behind it
+	d.parts.append(p)
+	if have.is_empty():
+		_base[f] = _first_step(f)
+		if _base[f] == 3 and _had[f] < 3: _set_bit(f, _helps(f))
+	else: p["x"] = 1
+	_put += 1
+	_apply_steps()
+	_wobble(2.0)
+	_changed()
+	if have.is_empty(): _owe_lap(f)
+	else: _grow_on(f)
+	return d.parts.size() - 1
+
+
+# a part of family f the way this species would wear it
+func _own_part(f: int) -> Dictionary:
+	var d := Design.new()
+	d.spine = kin.design.spine.duplicate()
+	d.plan = kin.design.plan
+	d.sprout(f, kin.seed_text)
+	return d.parts[0]
+
+
+# the place along the back that is furthest from the others of its family
+static func _free_place(have: Array[Dictionary]) -> float:
+	var best := 0.5
+	var far := -1.0
+	for k in 17:
+		var u := 0.1 + 0.05 * k
+		var near := 1.0
+		for p in have: near = minf(near, absf(float(p.u) - u))
+		if near > far + 0.001:
+			far = near
+			best = u
+	return best
+
+
+# which of the two third steps: the one that helps here, if one does, or the one for what it has eaten
+func _helps(f: int) -> bool:
+	var o: Array = Kin.OTHER[missing] if missing >= 0 else []
+	return int(o[2]) == 1 if not o.is_empty() and int(o[0]) == f and int(o[1]) == 3 else meat >= 0.5
+
+
+## A click on the picture of family f. New to this body: it gets one part. What it came with takes this generation's genetic step, or gives it
+## back if it has it; another family's step goes back.
 func choose(f: int) -> bool:
 	if not _open: return false
 	if f == kin.null_gene:
 		say(NEVER)
 		return false
+	if _had[f] == 0 or _base[f] == 0: return add_part(f) >= 0
 	if chosen != f and _base[f] >= 3:
 		say("This part is fully grown.")
 		return false
@@ -264,18 +387,12 @@ func choose(f: int) -> bool:
 	chosen = -1 if chosen == f else f
 	_apply_steps()
 	if chosen == f:
-		if kin.design.of_family(f).is_empty():
-			_restore(_undo.pop_back())
-			say("There's no room for more parts.")
-			return false
 		if used_clay() > clay and used_clay() > was:
 			_restore(_undo.pop_back())
 			_shake(f)
 			say(NO_CLAY)
 			return false
-		if kin.step(f) == 3 and _base[f] < 3:
-			var o: Array = Kin.OTHER[missing] if missing >= 0 else []
-			_set_bit(f, int(o[2]) == 1 if not o.is_empty() and int(o[0]) == f and int(o[1]) == 3 else meat >= 0.5)      # the one that helps here, if one does
+		if kin.step(f) == 3 and _base[f] < 3: _set_bit(f, _helps(f))
 		_wobble(2.6)
 	_changed()
 	_owe_lap(chosen)
@@ -295,6 +412,7 @@ func shed(f: int) -> void:
 	if chosen != f and _base[f] == 0: return
 	_push()
 	if chosen == f: chosen = -1
+	elif _base[f] > _had[f]: _base[f] = _had[f]                # put on just now: all of it goes
 	else: _base[f] -= 1
 	_apply_steps()
 	_wobble(-2.0)
@@ -458,6 +576,12 @@ func slide_part(i: int, u: float, dir: Vector3) -> void:
 	var p := _part(i)
 	if p.is_empty() or dir.length() < 0.01: return
 	_push()
+	p.u = clampf(u, 0.0, 1.0)
+	_turn_part(p, dir)
+	_changed()
+
+
+static func _turn_part(p: Dictionary, dir: Vector3) -> void:
 	dir = dir.normalized()
 	var mid := int(p.f) in COPIES_NOT or absf(dir.x) < sin(deg_to_rad(6.0))
 	if mid:
@@ -469,8 +593,17 @@ func slide_part(i: int, u: float, dir: Vector3) -> void:
 		dir.x = absf(dir.x)
 	elif int(p.s) == Design.Side.PAIR: dir.x = absf(dir.x)
 	else: p.s = Design.Side.RIGHT if dir.x > 0.0 else Design.Side.LEFT
-	p.u = clampf(u, 0.0, 1.0)
 	p.d = dir.normalized()
+
+
+## Set the foot of leg i somewhere else: `out` from the body, `back` towards the tail, and the leg `longer`.
+func set_foot(i: int, out: float, back: float, longer: float) -> void:
+	var p := _part(i)
+	if p.is_empty() or int(p.f) != Kin.LEGS: return
+	_push()
+	p["fx"] = clampf(float(p.get("fx", 0.0)) + out, -0.25, Design.FOOT_FAR)
+	p["fz"] = clampf(float(p.get("fz", 0.0)) + back, -Design.FOOT_FAR, Design.FOOT_FAR)
+	p.l = clampf(float(p.l) + longer, 0.4, 2.2)
 	_changed()
 
 
@@ -544,7 +677,7 @@ func remove_part(i: int) -> void:
 	_changed()
 
 
-## One more like part i, for 1 clay. Returns its place in the list, or -1.
+## One more like part i, for nothing. Returns its place in the list, or -1.
 func copy_part(i: int) -> int:
 	var p := _part(i)
 	if p.is_empty(): return -1
@@ -555,10 +688,6 @@ func copy_part(i: int) -> int:
 	if kin.design.parts.size() >= Design.MAX_PARTS:
 		say("There's no room for more parts.")
 		return -1
-	if used_clay() + 1 > clay:
-		_shake(f)
-		say(NO_CLAY)
-		return -1
 	_push()
 	var q := p.duplicate(true)
 	q["x"] = 1
@@ -567,12 +696,40 @@ func copy_part(i: int) -> int:
 	return kin.design.parts.size() - 1
 
 
+# ------------------------------------------------------------------ paint
+
+## A dab of paint. row 0: the body, 1: the pattern, i of PAINTS; row 2: the pattern i itself, the one after the last is the fur. It costs nothing.
+func paint(row: int, i: int) -> void:
+	if not _open: return
+	var l := kin.looks
+	_push()
+	match row:
+		0: kin.dye(PAINTS[i], l.second, l.pattern, kin.furry())
+		1: kin.dye(l.base, PAINTS[i], maxi(l.pattern, 1), kin.furry())             # nobody mixes a colour for a pattern that is not there
+		2: kin.dye(l.base, l.second, l.pattern if i == Looks.PATTERNS else i, kin.furry() != (i == Looks.PATTERNS))
+	_wobble(1.2)
+	_repaint()
+
+
+func _repaint() -> void:
+	_coat()
+	_changed()
+	if studio and DisplayServer.get_name() != "headless": icons.render(self, FleshBody.vivid(kin.looks.base), FleshBody.vivid(kin.looks.second))
+
+
+# the fur is a second pass over the skin
+func _coat() -> void:
+	if _glow == null or _mats.is_empty(): return
+	_hair = FleshBody.fringe(_mats[0], kin.design) if kin.furry() else null
+	_glow.next_pass = _hair
+
+
 # ------------------------------------------------------------------ changes, undo, the end
 
 func _snapshot() -> Dictionary:
 	var d := kin.design
 	return {"spine": d.spine.duplicate(), "target": d.target.duplicate(), "parts": d.parts.duplicate(true), "moulded": d.moulded,
-		"base": _base.duplicate(), "chosen": chosen, "branch": kin.branch}
+		"base": _base.duplicate(), "chosen": chosen, "branch": kin.branch, "looks": kin.looks, "dyed": kin.dyed}
 
 
 func _restore(s: Dictionary) -> void:
@@ -585,7 +742,11 @@ func _restore(s: Dictionary) -> void:
 	chosen = s.chosen
 	kin.branch = s.branch
 	for g in Kin.COUNT: kin.set_step(g, _base[g] + (_rise(g) if chosen == g else 0))
-	_changed()
+	var other: bool = kin.looks != s.looks
+	kin.looks = s.looks
+	kin.dyed = s.dyed
+	if other: _repaint()
+	else: _changed()
 
 
 func _push() -> void:
@@ -598,6 +759,7 @@ func _push() -> void:
 func undo() -> void:
 	if not _open or _undo.is_empty(): return
 	_drag = {}
+	in_hand = {}
 	_holding = false
 	_wheel_tag = ""
 	_over = {}
@@ -611,7 +773,7 @@ func _tidy() -> void:
 		var q := d.spine[i]
 		d.spine[i] = Vector4(snappedf(q.x, 0.001), snappedf(q.y, 0.001), snappedf(q.z, 0.001), snappedf(q.w, 0.001))
 	for p in d.parts:
-		for key: String in ["u", "l", "t", "b"]: p[key] = snappedf(float(p[key]), 0.001)
+		for key: String in ["u", "l", "t", "b", "fx", "fz"]: if p.has(key): p[key] = snappedf(float(p[key]), 0.001)
 		var v: Vector3 = p.d
 		for k in 4:
 			var s := Vector3(snappedf(v.x, 0.001), snappedf(v.y, 0.001), snappedf(v.z, 0.001))
@@ -634,10 +796,13 @@ func _changed() -> void:
 ## Lay the eggs: hand the new generation over. how: 0 two strong ones, 1 five small ones, -1 the ones looked at last.
 func finish(how := -1) -> void:
 	if not _open: return
-	if fresh and not _warned and open_question():
+	if not _warned and (first and kin.design.parts.is_empty() or fresh and open_question()):
 		_warned = true                                    # once; whoever wants it that way presses again
-		_shake(wanted()[0])
-		say("Pick a part in a dashed ring first.")
+		_idle = 99.0                                      # and is shown how
+		if first: say("Drag some parts onto the body first.")
+		else:
+			_shake(wanted()[0])
+			say("Put on a part from a dashed ring first.")
 		return
 	if how >= 0: brood = how
 	_end_lap()
@@ -716,6 +881,12 @@ func _spine_field() -> FleshBaker:
 func _skin_under(screen: Vector2) -> Dictionary:
 	var cam := _cam()
 	return _spine_field().skin_ray(cam.project_ray_origin(screen) - _offset(), cam.project_ray_normal(screen))
+
+
+# how many pixels beside the body this place is, 0 on it
+func _gap(screen: Vector2) -> float:
+	var hit := _skin_under(screen)
+	return 0.0 if hit.hit else maxf(_spine_field()._spine_sdf(hit.at), 0.0) * _scale_at(hit.at)
 
 
 func _ball_at(i: int) -> Vector3:
@@ -820,14 +991,15 @@ func _pick(screen: Vector2) -> Dictionary:
 func _hover(at: Vector2) -> void:
 	over_slot = -1
 	over_eggs = -1
-	for k in 2: if _marks.eggs_rect(k).grow(4.0).has_point(at): over_eggs = k
+	for k in (1 if first else 2): if _marks.eggs_rect(k).grow(4.0).has_point(at): over_eggs = k
 	if over_eggs >= 0: brood = over_eggs
 	over_back = _marks.back_rect().grow(8.0).has_point(at)
+	over_paint = _marks.paint_at(at)
 	for f in Kin.COUNT:
 		if _marks.slot_rect(f).has_point(at): over_slot = f
 	_over = {}
 	if not _lap.is_empty(): return
-	if over_slot < 0 and over_eggs < 0 and not over_back:
+	if over_slot < 0 and over_eggs < 0 and not over_back and not _marks.paint_rect().has_point(at):
 		_over = _pick(at)
 		_over_left = _skin_under(at).at.x < 0.0
 
@@ -848,11 +1020,15 @@ func _press(at: Vector2, alt: bool) -> void:
 				set_branch(k == 0)
 				return
 	_hover(at)
-	if over_slot >= 0:
+	if over_slot >= 0:                                     # let go here it is a click, pulled away it comes along
 		_end_wheel()
-		_before = _numbers()
-		if choose(over_slot): _trade(_before)
+		_drag = {"kind": "slot", "f": over_slot, "start": at, "last": at}
 		return
+	if not over_paint.is_empty():
+		_end_wheel()
+		paint(over_paint.row, over_paint.i)
+		return
+	if _marks.paint_rect().has_point(at): return
 	if over_eggs >= 0:
 		finish(over_eggs)
 		return
@@ -868,13 +1044,19 @@ func _press(at: Vector2, alt: bool) -> void:
 	if _over.kind == "ball": _drag = {"kind": "ball", "i": i, "last": at, "raw": _yz(i), "alt": alt, "moved": false, "start": at, "rev": _rev}
 	else:
 		var lines := _part_lines(i)
+		if int(kin.design.parts[i].f) == Kin.LEGS and not alt:
+			for l in lines:
+				if l.size() > 2 and _screen(l[2]).distance_to(at) < maxf(0.14 * _scale_at(l[2]), 22.0 * _marks.unit()):
+					_drag = {"kind": "foot", "i": i, "side": -1.0 if l[2].x < 0.0 else 1.0, "last": at, "moved": false, "start": at, "rev": _rev}
+					return
 		var root := lines[0][0]
 		for l in lines:
 			if _screen(l[0]).distance_to(at) < _screen(root).distance_to(at): root = l[0]
-		_drag = {"kind": "part", "i": i, "grab": _screen(root) - at, "alt": alt, "moved": false, "start": at, "rev": _rev}
+		_drag = {"kind": "part", "f": int(kin.design.parts[i].f), "i": i, "from": i, "snap": _snapshot(), "on": true, "grab": _screen(root) - at, "alt": alt, "moved": false, "start": at, "rev": _rev}
 
 
 func _drag_to(at: Vector2) -> void:
+	if _drag.get("pad", false): return                    # the stick has it
 	match _drag.kind:
 		"turn", "right":
 			var by: Vector2 = at - (_drag.last as Vector2)
@@ -883,14 +1065,80 @@ func _drag_to(at: Vector2) -> void:
 				if at.distance_to(_drag.start) < 6.0: return
 				_drag.kind = "turn"
 			_turn(by.x * 0.008, by.y * 0.005)
-		"ball", "part":
+		"slot": if at.distance_to(_drag.start) > 9.0: _take_up(int(_drag.f), at)
+		"new": _carry(at)
+		"ball", "part", "foot":
 			if not _drag.moved:
 				if at.distance_to(_drag.start) < 4.0: return
 				_drag.moved = true
-			if _drag.kind == "ball":
-				_push_ball(at - (_drag.last as Vector2))
-				_drag.last = at
-			else: _drag_part(at)
+			if _drag.kind == "part":
+				_carry(at)
+				return
+			if _drag.kind == "ball": _push_ball(at - (_drag.last as Vector2))
+			else: _pull_foot(at - (_drag.last as Vector2))
+			if not _drag.is_empty(): _drag.last = at
+
+
+# a part comes out of its picture, into the hand
+func _take_up(f: int, at: Vector2) -> void:
+	_drag = {}
+	if f == kin.null_gene:
+		_shake(f)
+		say(NEVER)
+		return
+	_take_hold()
+	_drag = {"kind": "new", "f": f, "i": -1, "snap": _snapshot(), "on": false, "grab": Vector2.ZERO, "alt": false, "moved": true, "start": at, "rev": _rev}
+	_carry(at)
+
+
+# A part in the hand sits on the skin where it is pointed at. Further off it is loose, and what is let go there is gone.
+func _carry(at: Vector2) -> void:
+	if _drag.alt:                                          # one more of it comes along, this one stays
+		var c := copy_part(_drag.i)
+		if c < 0:
+			_let_go()
+			return
+		_drag.i = c
+		_drag.from = c
+		_drag.snap = _snapshot()
+		_drag.alt = false
+	var to: Vector2 = at + (_drag.grab as Vector2)
+	var on: bool = _drag.on
+	var want := to.y < _marks.slot_rect(0).position.y and _gap(to) < (PULL_OFF if on else PUT_ON) * _marks.unit()
+	if want != on:
+		_restore((_drag.snap as Dictionary).duplicate(true))        # as it was before this hand
+		if want and _drag.kind == "new":
+			var place := _place_at(to)
+			_drag.i = add_part(int(_drag.f), place.u, place.dir)
+			if int(_drag.i) < 0:                           # no clay, no room: it falls back into its picture
+				_drag.on = false
+				_let_go()
+				return
+		elif want: _drag.i = _drag.from
+		elif _drag.kind == "part": remove_part(int(_drag.from))
+		_drag.on = want
+	if want:
+		_drag_part(at)
+		in_hand = {}
+	else:
+		_over = {}
+		in_hand = {"f": int(_drag.f), "at": at, "off": _drag.kind == "part"}
+
+
+# the place on the skin under this place of the screen: {u, dir}
+func _place_at(screen: Vector2) -> Dictionary:
+	var hit := _skin_under(screen)
+	var q := kin.design.at(hit.u)
+	var out: Vector3 = (hit.at as Vector3) - Vector3(0.0, q.x, q.y)
+	return {"u": float(hit.u), "dir": kin.design.frame(hit.u).transposed() * out if out.length() > 0.02 else Vector3.ZERO}
+
+
+# a foot goes with the hand: along the ground to the side, and up or down with a shorter or a longer leg
+func _pull_foot(by: Vector2) -> void:
+	var k := 1.0 / maxf(_scale_at(Vector3.ZERO), 1.0)
+	var go := _cam().global_basis.x * by.x * k
+	set_foot(int(_drag.i), go.x * float(_drag.side), go.z, by.y * k * 1.3)
+	_over = {"kind": "part", "i": int(_drag.i)}
 
 
 # the hand moved by `by` pixels while it holds a ball
@@ -919,32 +1167,40 @@ func _push_ball(by: Vector2) -> void:
 
 
 func _drag_part(at: Vector2) -> void:
-	if _drag.alt:
-		var c := copy_part(_drag.i)
-		if c < 0:
-			_let_go()
-			return
-		_drag.i = c
-		_drag.alt = false
-		_over = {"kind": "part", "i": c}
-	var hit := _skin_under(at + (_drag.grab as Vector2))
-	var q := kin.design.at(hit.u)
-	var out: Vector3 = (hit.at as Vector3) - Vector3(0.0, q.x, q.y)
-	if out.length() < 0.02: return
-	slide_part(_drag.i, hit.u, kin.design.frame(hit.u).transposed() * out)
+	var place := _place_at(at + (_drag.grab as Vector2))
+	if (place.dir as Vector3) == Vector3.ZERO: return
+	slide_part(_drag.i, place.u, place.dir)
 	_over = {"kind": "part", "i": _drag.i}
 
 
 func _let_go() -> void:
 	if _drag.is_empty(): return
-	var kind: String = _drag.kind
-	var changed: bool = _drag.get("rev", _rev) != _rev
+	var d := _drag
+	var kind: String = d.kind
 	_drag = {}
-	if kind != "ball" and kind != "part": return
+	in_hand = {}
+	if kind == "slot":
+		_before = _numbers()
+		if choose(int(d.f)): _trade(_before)
+		return
+	if kind not in ["ball", "part", "new", "foot"]: return
 	_holding = false
 	_rest_t = 0.3
-	if changed: _trade(_before)
-	else: _undo.pop_back()
+	if d.get("rev", _rev) == _rev or kind == "new" and not d.on:
+		_undo.pop_back()
+		return
+	_trade(_before)
+	if kind == "new" and not (d.snap.parts as Array).any(func(p: Dictionary) -> bool: return int(p.f) == int(d.f)): _owe_lap(int(d.f))
+
+
+## Nobody has put anything on yet: which picture glides over to the body to show how it is done, and where to. {} when nobody needs it.
+func show_how() -> Dictionary:
+	if _put > 0 or _idle < (2.2 if first or fresh or practice else 9.0) or not _drag.is_empty() or body == null or not _lap.is_empty(): return {}
+	if not first and not open_question(): return {}
+	var f := Kin.EYES if kin.null_gene != Kin.EYES else Kin.MOUTH
+	if not first: f = wanted()[0]
+	var u: float = [0.93, 0.98, 0.35, 0.7, 0.05, 0.4, 0.5, 0.6, 0.45, 0.95, 0.93, 1.0, 0.4][f]
+	return {"f": f, "to": _screen(_spine_field().skin_at(u, Vector3(0.8, -0.5 if f in [Kin.LEGS, Kin.ARMS] else 0.5, 0.0)))}
 
 
 func _turn(yaw: float, pitch: float) -> void:
@@ -991,6 +1247,7 @@ func _over_part() -> int:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not _open or studio == null: return
+	if event.is_pressed(): _idle = 0.0
 	if event is InputEventMouseMotion:
 		device = "keys"
 		focus = -1
@@ -1136,6 +1393,7 @@ func key_hint() -> String: return "B" if device == "pad" else "Esc"
 func _process(delta: float) -> void:
 	if not _open or body == null: return
 	clock += delta
+	_idle += delta
 	_said_t = maxf(_said_t - delta, 0.0)
 	_rest_t = maxf(_rest_t - delta, 0.0)
 	shake_t = maxf(shake_t - delta, 0.0)
@@ -1289,13 +1547,18 @@ func _lines() -> void:
 			var s := kin.step(slot)
 			var hunter := kin.hunter_branch(slot) if s == 3 else meat >= 0.5
 			line = "%s. %s" % [Kin.step_name(slot, maxi(s, 1), hunter), Kin.does(slot, maxi(s, 1), hunter)]
-			sub_line = "A to grow it.   X to take it off." if pad else "Click to grow it.   Right-click to take it off."
+			var asked := slot in wanted() and kin.passes(missing) == 0
+			var price := Kin.clay_of(slot, maxi(Kin.need(missing, slot), 1) if asked else _first_step(slot)) - Kin.clay_of(slot, s)
+			if s == 0 or asked: sub_line = "%s   Costs %d clay." % ["A to put it on." if pad else "Drag it onto the body.", price]
+			elif _had[slot] == 0: sub_line = "A to put on one more.   X to take it off." if pad else "Drag over one more, for free.   Right-click to take it off."
+			else: sub_line = "A to grow it.   X to take a step off." if pad else "Click to grow it.   Drag over one more, for free."
 	elif _over_part() >= 0:
 		var p := kin.design.parts[_over_part()]
 		var f := int(p.f)
 		var s := maxi(kin.step(f), 1)
 		line = "%s. %s" % [Kin.step_name(f, s, kin.hunter_branch(f)), Kin.does(f, s, kin.hunter_branch(f))]
-		sub_line = "Stick: move.   Triggers: thickness.   D-pad: length.   X: remove." if pad else "Drag: move.   Scroll: length.   Shift+scroll: thickness.   Ctrl+scroll: bend.   M: mirror.   V: shape.   X: remove."
+		sub_line = "Stick: move.   Triggers: thickness.   D-pad: length.   X: remove." if pad else "Drag: move, or pull it off.   Scroll: length.   Shift+scroll: thickness.   M: mirror.   V: shape."
+		if not pad and f == Kin.LEGS: sub_line = "Drag the foot: stance.   " + sub_line
 	elif _over.get("kind", "") == "ball":
 		line = "Body"
 		sub_line = "Stick: move.   Triggers: thickness." if pad else "Drag: move.   Scroll: thickness.   Shift+scroll: width.   Alt+drag: pull out a new lump."
@@ -1312,6 +1575,9 @@ func _lines() -> void:
 		line = WildWords.BROODS[eggs]
 		sub_line = ""
 	if pad: line = line.replace("F: ", "Y: ")                # the special part has another button there
+	if not in_hand.is_empty() or first and eggs >= 0:
+		line = ""
+		sub_line = ""
 	if _said_t > 0.0: line = _said
 
 
@@ -1324,7 +1590,7 @@ func lapping() -> bool:
 
 func _owe_lap(f: int) -> void:
 	_lap_due = f
-	_lap_wait = LAP_AFTER
+	_lap_wait = LAP_AFTER if not first else 1.6          # the first body gets many parts, one after the other
 
 
 func _forget_lap() -> void:

@@ -306,9 +306,10 @@ func _limbs() -> void:
 		for p in d.of_family(Kin.LEGS):
 			for sd: Array in _sides(p):
 				var at := skin_at(p.u, sd[1])
-				var ln: float = [0.36, 0.66, 0.76][s - 1] * p.l
-				var th: float = [0.115, 0.095, 0.10][s - 1] * p.t
-				legs.append({"p": p, "side": sd[0], "row": row, "root": at - _normal * th * 0.7, "out": _normal, "len": ln, "th": th})
+				var ln: float = [0.46, 0.68, 0.78][s - 1] * p.l
+				var th: float = [0.105, 0.095, 0.10][s - 1] * p.t
+				var root := at - _normal * th * 0.7
+				legs.append({"p": p, "side": sd[0], "row": row, "root": root, "out": _normal, "len": ln, "th": th, "wide": _foot_out(p, sd[0], root, _normal, ln, th)})
 			row += 1
 	# how high it stands: the shorter legs decide, long ones bend
 	var low := 0.0
@@ -316,9 +317,13 @@ func _limbs() -> void:
 	var ride := -low
 	if not legs.is_empty():
 		var reach: Array[float] = []
-		for l in legs: reach.append(float(l.len) * (0.86 if s > 1 else 0.95) - (l.root as Vector3).y)
+		for l in legs:
+			var wide := (l.wide as Vector3).length()                                             # set wide it stands lower
+			reach.append(sqrt(maxf(pow(float(l.len) * (0.86 if s > 1 else 0.95), 2.0) - wide * wide, 0.01)) - (l.root as Vector3).y)
 		reach.sort()
-		ride = maxf(reach[reach.size() / 3], -low + 0.05)
+		ride = maxf(reach[reach.size() / 3], -low + [0.15, 0.20, 0.24][s - 1])
+		# a leg gets down to the ground from wherever a hand has put it
+		for l in legs: l.len = maxf(float(l.len), Vector2((l.wide as Vector3).length(), (l.root as Vector3).y + ride - float(l.th) * 0.8).length() * 1.05)
 	o.ride = ride
 	for l in legs: _leg(l, s, -ride)
 	s = steps[Kin.ARMS]
@@ -327,6 +332,16 @@ func _limbs() -> void:
 			for sd: Array in _sides(p):
 				var at := skin_at(p.u, sd[1])
 				_arm(p, sd[0], at, _normal, s, -ride)
+
+
+# how far beside its root a foot stands: a little outwards, past the belly if that is in the way, and where a hand has put it
+func _foot_out(p: Dictionary, sg: float, root: Vector3, out: Vector3, ln: float, th: float) -> Vector3:
+	var to := Vector3(sg * ln * 0.10 + out.x * ln * 0.16, 0.0, out.z * ln * 0.10)
+	if sg != 0.0:
+		var belly := 0.0
+		for q in d.spine: if q.x < root.y and absf(q.y - root.z) < q.z + 0.1: belly = maxf(belly, q.z * q.w)
+		to.x = sg * maxf(absf(root.x + to.x), minf(belly, absf(root.x) + 0.3) + th * 0.5) - root.x
+	return to + Vector3((sg if sg != 0.0 else 1.0) * float(p.get("fx", 0.0)), 0.0, float(p.get("fz", 0.0)))
 
 
 func _leg(l: Dictionary, s: int, floor_y: float) -> void:
@@ -338,7 +353,7 @@ func _leg(l: Dictionary, s: int, floor_y: float) -> void:
 	var th: float = l.th
 	var hf := th * (0.75 if s > 1 else 0.9)
 	var spread := Vector3(out.x, 0, out.z * 0.6)
-	var foot := Vector3(root.x + sg * ln * 0.10, floor_y + hf, root.z) + spread * ln * 0.16
+	var foot := Vector3(root.x, floor_y + hf, root.z) + (l.wide as Vector3)
 	if foot.distance_to(root) > ln * 0.99: foot = root + (foot - root).normalized() * ln * 0.99
 	var bend: float = p.b
 	var pole := Vector3(sg * 0.45 + spread.x * 0.3, 0.1, -bend * 1.2 if absf(bend) > 0.12 else -0.15).normalized()
@@ -502,9 +517,7 @@ func _head() -> void:
 	o.mouth = at
 	o.mouth_way = f
 	o.mouth_u = p.u
-	if s == 0 or list.is_empty():
-		_hard.append(["smile", p.u, f, up, r])
-		return
+	if s == 0 or list.is_empty(): return                    # nothing stands in for a mouth that has not been grown
 	var size: float = [0.72, 1.0, 1.12][s - 1]
 	var form := int(p.k)
 	var ln: float = [0.26, 0.15, 0.16, 0.07][form] * p.l * size
@@ -554,9 +567,7 @@ static func _pitch_sign(f: Vector3, up: Vector3) -> float:
 func _eyes() -> void:
 	var s := steps[Kin.EYES]
 	var list := d.of_family(Kin.EYES)
-	if s == 0 or list.is_empty():
-		_hard.append(["shut"])
-		return
+	if s == 0 or list.is_empty(): return
 	for p in list:
 		for sd: Array in _sides(p):
 			var at := skin_at(p.u, sd[1])
@@ -930,7 +941,6 @@ func _stud(u: float, dir: Vector3, r: float, col := Color(0, 1, 0, 0), high := 0
 func _hard_parts() -> void:
 	const PALE := Color(0, 1, 0, 0)
 	const MARK := Color(1, 0, 0, 0)
-	const DARK := Color(0, 0, 1, 0)
 	for c: Array in _claws:
 		var hold := _hold(c[4], o.mouth_u)
 		_cone(c[0], c[1], c[2], c[3], PALE, hold, c[5] if c.size() > 5 else Vector3.DOWN * 0.7, Vector3.RIGHT if c.size() > 6 else Vector3.ZERO, c[6] if c.size() > 6 else 1.0)
@@ -947,25 +957,6 @@ func _hard_parts() -> void:
 				var b: Vector3 = h[2]
 				var up: Vector3 = h[5]
 				_sweep([a, a.lerp(b, 0.35) + up * 0.01, a.lerp(b, 0.7) + up * 0.012, a.lerp(b, 0.92), b], [h[3] * 0.35, h[3] * 0.45, h[3] * 0.42, h[3] * 0.28, h[3] * 0.05], Color(0, 0, 0.5, 0), [_hold(h[4], 1.0)], 9, Vector3.RIGHT, 2.0, 0.0)
-			"smile":
-				var pts: Array[Vector3] = []
-				var radii: Array[float] = []
-				for k in 9:
-					var a := (k / 8.0 - 0.5) * 1.3
-					var dir := ((h[2] as Vector3).rotated(Vector3.UP, a) + (h[3] as Vector3) * (0.42 * a * a - 0.12)).normalized()
-					pts.append(skin_at(h[1], d.local_dir(h[1], dir)) + _normal * 0.002)
-					radii.append(0.015 * [0.2, 0.7, 1.0, 1.0, 1.0, 1.0, 1.0, 0.7, 0.2][k])
-				_sweep(pts, radii, DARK, [_hold(-2, h[1])], 6, Vector3.ZERO, 1.0, 0.0)
-			"shut":
-				for sg: float in [1.0, -1.0]:
-					var pts: Array[Vector3] = []
-					var radii: Array[float] = []
-					for k in 7:
-						var a := (k / 6.0 - 0.5) * 2.0
-						var dir := (Vector3(sg * 0.52 + a * 0.20, 0.34 - 0.12 * (1.0 - a * a), -0.85)).normalized()
-						pts.append(skin_at(1.0, d.local_dir(1.0, dir)) + _normal * 0.002)
-						radii.append(0.014 * [0.3, 0.9, 1.0, 1.0, 1.0, 0.9, 0.3][k])
-					_sweep(pts, radii, DARK, [_hold(-2, 1.0)], 6, Vector3.ZERO, 1.0, 0.0)
 			"eye": _eye(o.eyes[h[1]])
 	_feelers()
 	_ears()
