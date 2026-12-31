@@ -199,6 +199,27 @@ func answered(family: int, hunts: bool) -> void:
 	say(words.answer(family, hunts), 5.0, IMPORTANT)
 
 
+## The first time there is a chance to use what two parts do together, one sentence says so.
+func _pair_hints() -> void:
+	var l := sim.leader
+	if l == null or not l.alive() or quiet or guided or lesson: return
+	for p in Kin.PAIRS.size():
+		if _once.has("pair:%d" % p) or not l.kin.pair(p): continue
+		var near := 99.0
+		for q in sim.beasts: if q.role == WildSim.Role.HUNTER and q.alive(): near = minf(near, q.pos.distance_to(l.pos))
+		var now := false
+		match p:
+			Kin.Pair.SKIM, Kin.Pair.EEL: now = l.swims
+			Kin.Pair.BALL: now = near < 8.0 and not l.swims
+			Kin.Pair.DIG: now = sim.larders.any(func(q: Dictionary) -> bool: return not q.used and l.pos.distance_to(q.p) < 5.0)
+			Kin.Pair.THORN: now = near > 2.9 and near < 6.0 and l.hold < 0
+			Kin.Pair.CALL: now = near < 12.0
+		if not now: continue
+		_once["pair:%d" % p] = true
+		say(str(WildWords.PAIR_HINTS[p][input.device if input else "keys"]), 6.0, IMPORTANT)
+		return
+
+
 func _say_key(key: String, priority := NORMAL, vars := {}, gap := 0.0) -> void:
 	if gap > 0.0 and _clock - float(_last_said.get(key, -1e9)) < gap: return
 	if lesson and not (key.begins_with("died:") or key.begins_with("leader:") or key.begins_with("blocked:") or key in ["short_hearts", "at_nest"]): return
@@ -486,6 +507,7 @@ func _step_hint(dt: float) -> void:
 		if sim.crossed: _taught["cross"] = true
 	_hint = ""
 	_hint_dim = false
+	_pair_hints()
 	var device := input.device if input else "keys"
 	if l:
 		var offer := sim.offers()

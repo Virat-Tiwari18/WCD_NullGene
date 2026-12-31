@@ -147,6 +147,16 @@ const PLACE: Array[String] = ["The mist", "The hedge", "The cliff", "The rockfal
 ## what comes out of the egg
 const PART: Array[String] = ["eyes", "jaws", "legs", "arms", "tail", "shell", "fins", "wings", "spikes", "feelers"]
 
+## what two parts do together, in the order of Kin.Pair: said once, when the chance is there
+const PAIR_HINTS: Array = [
+	{"keys": "Wings and fins together: press [Space] while you swim to jump out of the water and glide.", "pad": "Wings and fins together: press [A] while you swim to jump out of the water and glide."},
+	{"keys": "Shell and tail together: hold [C] and [Shift] and move to roll. Nothing bites you while you roll.", "pad": "Shell and tail together: hold [RB] and run to roll. Nothing bites you while you roll."},
+	{"keys": "Nose and arms together: press [E] on a dark mound to dig up food.", "pad": "Nose and arms together: press [B] on a dark mound to dig up food."},
+	{"keys": "Arms and spikes together: [Click] with nobody close to throw a spike.", "pad": "Arms and spikes together: press [X] with nobody close to throw a spike."},
+	{"keys": "Fins and jolt together: a jolt in the water reaches far and sends the big fish away.", "pad": "Fins and jolt together: a jolt in the water reaches far and sends the big fish away."},
+	{"keys": "Ears and jaws together: crouch and press [Q]. The hunters go and look somewhere else.", "pad": "Ears and jaws together: crouch and press [LB]. The hunters go and look somewhere else."},
+]
+
 const POWERS := {
 	"heat": "heat sight", "roar": "roar", "lash": "lash", "charge": "charge", "dome": "huddle", "dash": "dash", "lure": "lure", "echo": "shriek", "blow": "blow", "stink": "stink", "shock": "jolt",
 }

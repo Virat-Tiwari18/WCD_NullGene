@@ -298,6 +298,8 @@ func d5() -> void:
 	d5_nose()
 	d5_uses()
 	d5_more()
+	d6()
+	await d6_table()
 
 
 func d5_nose() -> void:
@@ -439,3 +441,263 @@ func d5_more() -> void:
 		check(mouth == 2 and (m.p as Vector2).distance_to(s.isl.nest) < 0.6 and m.has("kept") and not m.has("by"), "mouth 2: the piece is put by at the nest")
 		for i in 90 * 60: s._larder()
 		check(s.meats.size() == 1, "mouth 2: it does not spoil there")
+
+
+# ------------------------------------------------------------------ D6: two parts make a third thing
+
+func d6() -> void:
+	var needs := {Kin.Pair.SKIM: {Kin.WINGS: 2, Kin.FINS: 2}, Kin.Pair.BALL: {Kin.SHELL: 2, Kin.TAIL: 2}, Kin.Pair.DIG: {Kin.NOSE: 2, Kin.ARMS: 2},
+		Kin.Pair.THORN: {Kin.ARMS: 2, Kin.SPIKES: 2}, Kin.Pair.EEL: {Kin.FINS: 2, Kin.GLANDS: 3}, Kin.Pair.CALL: {Kin.EARS: 2, Kin.MOUTH: 2}}
+	for p: int in needs:
+		var k := kin(needs[p])
+		var short := kin(needs[p])
+		var f: int = needs[p].keys()[0]
+		short.set_step(f, 1)
+		check(k.pair(p) and not short.pair(p), "pair %d: both parts at step 2, and not with one at step 1" % p)
+	# no pair changes what gets past a barrier
+	var r := RandomNumberGenerator.new()
+	r.seed = 7
+	var bad := 0
+	for n in 300:
+		var k := Kin.roll("pass%d" % n)
+		for g in Kin.COUNT: k.set_step(g, r.randi_range(0, 3) if g != k.null_gene else 0)
+		k.branch = r.randi_range(0, 8191)
+		for bar in Kin.GATES:
+			var o: Array = Kin.OTHER[bar]
+			var by_part := k.step(bar) >= 2 or (k.step(o[0]) >= int(o[1]) and (int(o[1]) < 3 or k.hunter_branch(o[0]) == (int(o[2]) == 1)))
+			if (k.passes(bar) > 0) != by_part: bad += 1
+	check(bad == 0, "300 random bodies: a barrier opens to its two answers and nothing else (%d wrong)" % bad)
+	d6_skim()
+	d6_ball()
+	d6_dig()
+	d6_thorn()
+	d6_eel()
+	d6_call()
+
+
+func d6_skim() -> void:
+	for wings: int in [0, 2]:
+		var k := kin({Kin.LEGS: 1, Kin.FINS: 2, Kin.WINGS: wings})
+		var s := sim_of(k, Kin.TAIL, 1, "skim")
+		var p := s.isl.sea.place(Vector2(0, 30), 3.0)
+		s.leader.pos = p
+		s.tick(WildSim.Wish.new())
+		var was := s.leader.swims
+		s.leader.sea_t = 6.0
+		s.leader.breath = 1.0
+		var w := WildSim.Wish.new()
+		w.jump = true
+		w.jump_held = true
+		w.move = -p.normalized()
+		s.tick(w)
+		var up := s.leader.up
+		var speed := s.leader.vel.length()
+		if wings == 0: check(was and not up, "fins without wings: no jump out of the water")
+		else:
+			check(was and up and absf(s.leader.breath - (1.0 - 0.14)) < 0.02 and s.leader.sea_t < 0.1, "skim: out of the water, breath %.2f, the fish starts again (%.2f s)" % [s.leader.breath, s.leader.sea_t])
+			check(speed > k.run * 1.4, "skim: %.1f m/s, run speed %.1f" % [speed, k.run])
+			var far := 0.0
+			w.jump = false
+			for i in 180:
+				s.tick(w)
+				if s.leader.up: far = s.leader.pos.distance_to(p)
+			check(far > 2.0, "skim: %.1f m through the air" % far)
+
+
+func d6_ball() -> void:
+	for tail: int in [1, 2]:
+		var k := kin({Kin.LEGS: 1, Kin.SHELL: 2, Kin.TAIL: tail})
+		var s := sim_of(k)
+		s.leader.breath = 1.0
+		var w := WildSim.Wish.new()
+		w.crouch = true
+		w.run = true
+		w.move = Vector2(1, 0)
+		s.tick(w)
+		if tail == 1:
+			check(s.leader.do != WildSim.Do.ROLL, "shell with a short tail: no rolling")
+			continue
+		check(s.leader.do == WildSim.Do.ROLL and absf(s.leader.breath - 0.7) < 0.02, "ball: it rolls, and it takes 0.30 breath (%.2f left)" % s.leader.breath)
+		var hp := s.leader.hp
+		s._harm(s.leader, 0.5, null, "bite")
+		check(s.leader.hp == hp, "ball: nothing gets through while it rolls")
+		var h := hunter_at(s, s.leader.pos + Vector2(0.4, 0))
+		var full := h.hp
+		var top := 0.0
+		w.run = false
+		w.crouch = false
+		var t := 1.0 / 60.0
+		while s.leader.do == WildSim.Do.ROLL and t < 3.0:
+			s.tick(w)
+			top = maxf(top, s.leader.vel.length())
+			t += 1.0 / 60.0
+		check(h.hp < full, "ball: whoever is in the way is knocked down")
+		check(absf(t - 1.4) < 0.1 and top > k.run * 1.8, "ball: it rolls %.2f s at up to %.1f m/s (run %.1f)" % [t, top, k.run])
+		w.crouch = true
+		w.run = true
+		s.leader.breath = 1.0
+		run_for(s, 1.0, w)
+		check(s.leader.do != WildSim.Do.ROLL, "ball: not again within 2.5 s")
+		run_for(s, 2.0, w)
+		check(s.leader.rest > 0.0 or s.leader.do == WildSim.Do.ROLL, "ball: and again after the pause")
+
+
+func d6_dig() -> void:
+	var found := 0
+	for n in 10:
+		var s := sim_of(kin({Kin.LEGS: 1}), Kin.MOUTH, 1, "dig%d" % n)
+		var ok := 0
+		for q in s.larders:
+			var p: Vector2 = q.p
+			if s.dry(p) and s.isl.band(p.x, p.y) <= 0.0 and Geometry2D.get_closest_point_to_segment(p, s.isl.nest, s.isl.goal).distance_to(p) >= 5.0: ok += 1
+		found += 1 if ok == 5 and s.larders.size() == 5 else 0
+	check(found >= 9, "dig: five larders off the way on %d of 10 islands" % found)
+	for arms: int in [1, 2]:
+		var k := kin({Kin.LEGS: 1, Kin.NOSE: 2, Kin.ARMS: arms})
+		var s := sim_of(k, Kin.MOUTH, 3, "dig0")
+		s.leader.pos = s.larders[0].p
+		for m in s.pack(): m.food = 0.2
+		for m in s.pack(): if m != s.leader: m.pos = s.leader.pos + Vector2(1.0, 0)
+		var offer := s.offers()
+		if arms == 1:
+			check(offer != "dig", "nose without arms: nothing to dig")
+			continue
+		var w := WildSim.Wish.new()
+		w.grab = true
+		s.tick(w)
+		w.grab = false
+		var at := s.time
+		while s.leader.do == WildSim.Do.DIG and s.time - at < 3.0: s.tick(w)
+		var got := (s.leader.food - 0.2) * k.store
+		var others := 0.0
+		for m in s.pack(): if m != s.leader: others = (m.food - 0.2) * k.store
+		check(offer == "dig" and absf(s.time - at - 1.2) < 0.1 and absf(got - 0.42) < 0.02 and absf(others - 0.23) < 0.02, "dig: %.1f s, %.2f for the leader and %.2f for the others" % [s.time - at, got, others])
+		check(s.offers() != "dig", "dig: each larder works once")
+
+
+func d6_thorn() -> void:
+	for spikes: int in [1, 2]:
+		var k := kin({Kin.LEGS: 1, Kin.ARMS: 2, Kin.SPIKES: spikes})
+		var s := sim_of(k)
+		s.leader.yaw = -PI * 0.5
+		var h := hunter_at(s, s.leader.pos + Vector2(4.5, 0))
+		h.mind_t = 100.0
+		var full := h.hp
+		var breath := 1.0
+		s.leader.breath = 1.0
+		var w := WildSim.Wish.new()
+		w.act = true
+		s.tick(w)
+		if spikes == 1:
+			check(s.spikes.is_empty(), "arms without spikes enough: nothing to throw")
+			continue
+		check(s.spikes.size() == 1 and absf(s.leader.breath - (breath - 0.08)) < 0.02, "thorn: a spike flies and takes 0.08 breath")
+		w.act = false
+		for i in 90:
+			h.pos = s.leader.pos + Vector2(4.5, 0)
+			s.tick(w)
+		check(s.spikes.is_empty() and absf(full - h.hp - 0.35 * h.kin.tough) < 0.05, "thorn: it hits for %.2f and is gone" % (full - h.hp))
+		s.leader.thorn = 1.0
+		w.act = true
+		s.tick(w)
+		check(s.spikes.is_empty(), "thorn: not again within 2 s")
+
+
+func d6_eel() -> void:
+	for shock: bool in [false, true]:
+		var k := kin({Kin.LEGS: 1, Kin.FINS: 2, Kin.GLANDS: 3}, false, "eel")
+		if not shock: k = kin({Kin.LEGS: 1, Kin.FINS: 1, Kin.GLANDS: 3}, false, "eel")
+		var s := sim_of(k, Kin.TAIL)
+		var p := s.isl.sea.place(Vector2(0, 30), 3.0)
+		s.leader.pos = p
+		s.tick(WildSim.Wish.new())
+		var h := hunter_at(s, s.leader.pos + Vector2(2.5, 0))
+		var full := h.hp
+		s.fish.state = 2
+		s.leader.breath = 1.0
+		s.power = s.powers(k).find("shock")
+		s.picked = s.time
+		s._special(s.leader)
+		check((h.hp < full and float(s.fish.full) >= 25.0 and int(s.fish.state) == 4) == shock, "eel: the jolt %s 2.5 m off and the fish %s" % ["reaches" if h.hp < full else "does not reach", "makes off" if float(s.fish.full) >= 25.0 else "stays"])
+
+
+func d6_call() -> void:
+	for ears: int in [1, 2]:
+		var k := kin({Kin.LEGS: 1, Kin.EARS: ears, Kin.MOUTH: 2})
+		var s := sim_of(k)
+		s.leader.yaw = -PI * 0.5
+		var h := hunter_at(s, s.leader.pos + Vector2(-6, 0))
+		h.mind = WildSim.Mind.RUSH
+		h.prey = s.leader.id
+		h.mind_t = 100.0
+		s.leader.crouch = 1.0
+		s.leader.breath = 1.0
+		s._call(s.leader)
+		if ears == 1:
+			check(h.decoy_t <= 0.0, "jaws without ears enough: no false call")
+			continue
+		var spot := s.leader.pos + Vector2(8, 0)
+		check(h.decoy.distance_to(spot) < 0.5 and h.decoy_t > 5.9 and absf(s.leader.breath - 0.7) < 0.02, "false call: the hunter goes to a spot 8 m ahead")
+		var was := h.pos.distance_to(spot)
+		var w := WildSim.Wish.new()
+		for i in 240: s.tick(w)
+		check(h.pos.distance_to(spot) < was - 2.0 and h.mind != WildSim.Mind.RUSH, "false call: it runs there (%.1f m of %.1f left)" % [h.pos.distance_to(spot), was])
+		s.time += 13.0
+		s.leader.crouch = 1.0
+		s._call(s.leader)
+		s.time += 13.0
+		h.decoy_t = 0.0
+		s._call(s.leader)
+		check(h.fooled == 2 and h.decoy_t <= 0.0, "false call: each hunter falls for it twice on an island")
+
+
+# the table: a thread while one half is missing, a rope when both are on, and the lap shows the act
+func d6_table() -> void:
+	root.size = Vector2i(1920, 1080)
+	var st := Studio.new()
+	root.add_child(st)
+	await process_frame
+	for p in Kin.PAIRS.size():
+		var a: int = Kin.PAIRS[p][0]
+		var b: int = Kin.PAIRS[p][1]
+		var up: int = b if p != Kin.Pair.EEL else Kin.GLANDS
+		var other: int = a if up == b else b
+		var k := Kin.roll("table%d" % p, [Kin.EYES, Kin.LEGS] as Array[int])
+		k.null_gene = -1
+		for g in Kin.COUNT: k.set_step(g, 0)
+		k.set_step(Kin.LEGS, 1)
+		k.set_step(other, 2)
+		k.set_step(up, 2 if p == Kin.Pair.EEL else 1)
+		for g in Kin.COUNT: if k.step(g) > 0 and k.design.of_family(g).is_empty(): k.design.sprout(g, "table")
+		k.grow()
+		var s := Shaper.new()
+		root.add_child(s)
+		s.set_process(false)
+		s.open(k, 60, -1, 0.0, st)
+		var threads := s.ties().filter(func(t: Dictionary) -> bool: return not t.done)
+		var mine := threads.any(func(t: Dictionary) -> bool: return int(t.a) == a and int(t.b) == b)
+		check(threads.size() <= 1 and s.ties().all(func(t: Dictionary) -> bool: return not (t.done and int(t.a) == a and int(t.b) == b)), "table, pair %d: at most one thread and no rope yet (%s)" % [p, "the thread is its own" if mine else "another thread first"])
+		check(s.choose(up), "table, pair %d: the other half is taken" % p)
+		check(s.ties().any(func(t: Dictionary) -> bool: return t.done and int(t.a) == a and int(t.b) == b), "table, pair %d: a rope" % p)
+		var started := false
+		for i in 900:
+			s._process(1.0 / 60.0)
+			if s.lapping():
+				started = true
+				break
+			if s.baking():
+				OS.delay_msec(10)
+				await process_frame
+		check(started and int(s._lap.pair) == p, "table, pair %d: the lap shows what the two do" % p)
+		var t := 0.0
+		var acted := 0.0
+		while s.lapping() and t < 9.0:
+			s._process(1.0 / 60.0)
+			t += 1.0 / 60.0
+			acted = maxf(acted, maxf(s.body.roll, maxf(s.body.dig, maxf(s.body.skim, maxf(s.body.perk, s.body.swim)))) if p != Kin.Pair.THORN else (1.0 if s.body._pluck_t >= 0.0 else 0.0))
+		for i in 30: s._process(1.0 / 60.0)
+		check(t < 7.0 and acted > 0.5 and s.body.roll == 0.0 and s.body.dig == 0.0 and s.body.air == 0.0 and absf(s.body.at.x) < 0.001, "table, pair %d: act done in %.2f s and back at rest (%.1f)" % [p, t, acted])
+		s.close()
+		s.queue_free()
+	st.queue_free()
+	await process_frame

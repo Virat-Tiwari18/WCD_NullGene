@@ -105,7 +105,22 @@ The numbers are in `src/wild/kin.gd`. Each family has three steps. The third one
 
 **What the third steps cost.** Count the hunter's third steps less the grazer's, from -2 to 2. Meat fills 20 % more for each step towards the hunter and plants 20 % less, and the other way round for the grazer. A hunter is run from 20 % earlier by the grazers. A grazer is let walk among them, and hunters see it inside a herd only 0.8 as far. A mixed body stays at 0. At the table a bone or a bush beside the third dot grows with it, and the bits that fall while it eats are larger or smaller.
 
+**A use for every family.** Eyes: ripe bushes, nests and finds glint up to 14 m. Fins (step 1): a mussel fills 1.5 times as much. Glands (step 1): grazers leave the bush the leader ate from last. Wings: high berries are taken while gliding past. Legs: a kick brings down a berry that hangs too high. Ears: crouching still for a second marks everybody within 10 m for 3 s. Feelers: ripe food is felt at night, 8 m. Nose: the way back to the newest nest hangs in the air. Arms: at the bottom of the canyon it catches the edge and is put back unhurt. Shell: hunters leave a crouched meal alone. Spikes: a grazer that bumps in leaves a portion. Mouth: E carries a piece of meat, and at a nest it is put by and does not spoil.
+
 With more than one special the key for it (`F`) picks what fits: against a hunter close by the one that keeps it off, in water the dash or the jolt, near grazers in peace the lure, at the mist the shriek. `R` goes to the next one, and that choice then stands for 20 seconds.
+
+### Two parts make a third thing
+
+Both parts at step 2 or higher. It costs no extra clay, and it never opens a barrier. At the table a thin dashed thread hangs between the two pictures while one half is on and the other can still be paid, and a clay rope when both are on.
+
+| Pair | Parts | What it does |
+| --- | --- | --- |
+| Skim | Wings + Fins | Jump while swimming: out of the water and into a glide. The big fish starts counting again |
+| Ball | Shell + Tail | Crouch and run: rolls for 1.4 s, fast, nothing bites, knocks down whoever it hits |
+| Dig | Nose + Arms | Five larders under dark mounds, off the way. Food for the leader and the pack, once each |
+| Thorn | Arms + Spikes | With nobody in reach of a bite, the attack throws one of its own spikes, 6 m |
+| Eel | Fins + Shock | In water the jolt reaches 3 m and sends the big fish away for 25 s |
+| False call | Ears + Mouth | Crouch and call: hunters within 14 m go to look 8 m ahead. Each falls for it twice on an island |
 
 ### Clay, hunters and grazers per island
 
