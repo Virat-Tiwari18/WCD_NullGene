@@ -163,7 +163,7 @@ const HINTS := {
 }
 
 const PROMPTS := {
-	"breed": "lay eggs, {n} hearts", "nest": "build a nest, {n} hearts", "find": "dig it up", "grab": "pick it up", "drag": "drag the stone", "drop": "let go",
+	"breed": "lay eggs, {n} hearts", "nest": "build a nest, {n} hearts", "find": "dig it up", "grab": "pick it up", "drag": "drag the stone", "drop": "let go", "kick": "kick the bush",
 }
 const KEYS := {"keys": {"hand": "E", "special": "F"}, "pad": {"hand": "B", "special": "Y"}}
 const NUMBERS: Array[String] = ["none", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"]

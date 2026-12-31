@@ -77,6 +77,7 @@ class Beast:
 	var rests := false                 # a follower that has found its place while the leader stands
 	var big := 1.0                     # how large it is when grown: one of two strong ones, or one of many small ones
 	var quick := 1.0                   # how fast it grows up
+	var snatched := -1                 # the bush it has just taken from while gliding
 	var balk := 0.0                    # how long it has not got on; below 0 it is trying round the side
 	func alive() -> bool: return do != Do.DEAD
 	func young() -> bool: return age < 1.0
@@ -185,6 +186,7 @@ var _ids := 0
 var _grazer_food := 0.0
 var _hunter_food := 0.0
 var _spawn_g := 0.0
+var tasted := -1                     # the bush the leader ate from last, if it has stink glands: nobody else eats there
 var _heart_id := 0
 var _tick := 0
 var _by_id := {}
@@ -579,6 +581,7 @@ func offers() -> String:
 	if near_site() >= 0: return "eat" if meal and hearts < price_nest() else "nest"
 	if _wall_near(1.15) >= 0 and isl.barrier == Kin.ARMS and leader.kin.passes(Kin.ARMS) != 2: return "drag"
 	if meal: return "eat"
+	if _high_bush(leader) >= 0: return "kick"
 	if _thing_near() >= 0: return "grab"
 	return ""
 
@@ -590,6 +593,29 @@ func _meal(b: Beast) -> bool:
 		if m.p.distance_to(b.pos) < 0.75: return true
 	var s := _bush_near(b, 0.95)
 	return s >= 0 and can_eat(b.kin, s)
+
+
+## A bush with fruit too high for it that long enough legs can kick, or -1.
+func _high_bush(b: Beast) -> int:
+	if b.kin.step(Kin.LEGS) < 2 or b.up or (b.food >= 0.98 and b.hp >= b.full): return -1
+	var s := _bush_near(b, 0.95)
+	return s if s >= 0 and isl.food_kind[s] == 1 and not can_eat(b.kin, s) else -1
+
+
+## What the eyes and the feelers pick out from far off: with eyes the ripe bushes, the nests and the finds up to 14 m, with feelers
+## the ripe food within 8 m at night.
+func glints() -> PackedVector2Array:
+	var out := PackedVector2Array()
+	if leader == null or not leader.alive(): return out
+	var far := 14.0 if leader.kin.step(Kin.EYES) >= 2 else 0.0
+	var felt := 8.0 if leader.kin.step(Kin.FEELERS) >= 2 and dark > 0.5 else 0.0
+	if far <= 0.0 and felt <= 0.0: return out
+	for i in isl.food.size():
+		if food_left[i] >= 2 and can_eat(leader.kin, i) and leader.pos.distance_to(isl.food[i]) < maxf(far, felt): out.append(isl.food[i])
+	if far > 0.0:
+		for n in nests: if leader.pos.distance_to(n.p) < far: out.append(n.p)
+		for f in finds: if not f.taken and leader.pos.distance_to(f.p) < far: out.append(f.p)
+	return out
 
 
 ## The mouth: into what lies or grows here. Says why not when it cannot.
@@ -810,6 +836,14 @@ func _call(b: Beast) -> void:
 func _hand(b: Beast) -> void:
 	match offers():
 		"eat", "": _mouth(b)
+		"kick":
+			var s := _high_bush(b)
+			food_left[s] -= 1
+			food_grow[s] = 0.0
+			b.cool = 0.5
+			_fill(b, 0.30 * b.kin.worth(false))
+			plants_eaten += 1.0
+			events.append([Ev.ATE, b.id, isl.food[s], 1])
 		"drop":
 			if b.stone >= 0:
 				events.append([Ev.DROP, b.id])
@@ -1038,7 +1072,7 @@ func _bush_near(b: Beast, r: float) -> int:
 	for i in isl.food.size():
 		if food_left[i] <= 0: continue
 		# grazers know no mussels, and keep out of a hunter's home
-		if grazing and (isl.food_kind[i] == 3 or (_home_food[i] >= 0 and int(homes[_home_food[i]].id) >= 0)): continue
+		if grazing and (i == tasted or isl.food_kind[i] == 3 or (_home_food[i] >= 0 and int(homes[_home_food[i]].id) >= 0)): continue
 		var dd := isl.food[i].distance_to(b.pos)
 		if dd < r:
 			r = dd
@@ -1067,6 +1101,8 @@ func _eat(b: Beast) -> bool:
 	var worth: float = [0.24, 0.30, 0.42, 0.34][isl.food_kind[b.spot]]
 	if b.kin.has(Kin.MOUTH, false): worth *= 1.9
 	if isl.food_kind[b.spot] != 3: worth *= b.kin.worth(false)        # mussels are neither
+	elif b.kin.step(Kin.FINS) >= 1: worth *= 1.5                      # who has webs gets them out of the shell whole
+	if b == leader and b.kin.step(Kin.GLANDS) >= 1: tasted = b.spot
 	_fill(b, worth)
 	# the leader shares: crumbs for everybody close by
 	if b == leader:
@@ -1842,7 +1878,7 @@ func _graze(b: Beast) -> void:
 			if b.t > 0.7 and not b.up: b.do = Do.GO
 			return
 		Do.EAT:
-			if think and _scare(b): b.do = Do.GO
+			if think and (_scare(b) or b.spot == tasted): b.do = Do.GO
 			elif not _eat(b): b.do = Do.GO
 			return
 	if think: _graze_think(b)
@@ -1874,7 +1910,7 @@ func _graze_think(b: Beast) -> void:
 			return
 	if b.food < 0.75:
 		var s := b.spot
-		if s < 0 or s >= food_left.size() or food_left[s] <= 0 or not can_eat(b.kin, s) or (_home_food[s] >= 0 and int(homes[_home_food[s]].id) >= 0): s = _bush_near(b, 16.0)
+		if s < 0 or s >= food_left.size() or s == tasted or food_left[s] <= 0 or not can_eat(b.kin, s) or (_home_food[s] >= 0 and int(homes[_home_food[s]].id) >= 0): s = _bush_near(b, 16.0)
 		if s >= 0 and (not can_eat(b.kin, s) or isl.side_of(isl.food[s]) != isl.side_of(b.pos)): s = -1
 		b.spot = s
 		if s >= 0:
@@ -2141,6 +2177,8 @@ func _body(b: Beast) -> void:
 		b.air = was - now
 		b.vy = 0.0
 	b.pos = to
+	if b.glide and b.role == Role.PACK: _snatch(b)
+	elif not b.up: b.snatched = -1
 	_kept_out(b)
 	if not b.alive(): return
 	_hazards(b, n)
@@ -2165,6 +2203,19 @@ func _blow(b: Beast, n: int) -> float:
 	if k < 0.05 or blow < 0.05: return 0.0
 	if isl.lee[n] > b.kin.tall * (0.5 if b.crouch > 0.5 else 1.0): blow *= 0.25
 	return k * blow
+
+
+## Wings take high fruit on the way past.
+func _snatch(b: Beast) -> void:
+	if b.food >= 0.98 or b.kin.step(Kin.WINGS) < 2: return
+	for i in isl.food.size():
+		if isl.food_kind[i] != 1 or food_left[i] <= 0 or i == b.snatched or isl.food[i].distance_to(b.pos) > 0.9: continue
+		food_left[i] -= 1
+		food_grow[i] = 0.0
+		b.snatched = i
+		_fill(b, 0.30 * b.kin.worth(false))
+		events.append([Ev.ATE, b.id, isl.food[i], 1])
+		return
 
 
 func _wind(b: Beast, n: int) -> float:

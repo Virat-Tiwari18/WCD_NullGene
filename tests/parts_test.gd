@@ -296,6 +296,7 @@ func d4() -> void:
 
 func d5() -> void:
 	d5_nose()
+	d5_uses()
 
 
 func d5_nose() -> void:
@@ -306,3 +307,66 @@ func d5_nose() -> void:
 	check(stink.passes(Kin.SHELL) == 2 and nose.passes(Kin.SHELL) == 0, "the stink cloud is still the second way past the stare")
 	var s := sim_of(nose, Kin.FEELERS)
 	check(s.notices(nose) and not s.notices(stink), "snappers: a nose knows where they lie")
+
+
+func _food_of(s: WildSim, kind: int) -> int:
+	for i in s.isl.food.size():
+		if s.isl.food_kind[i] == kind: return i
+	return -1
+
+
+func d5_uses() -> void:
+	# eyes: ripe bushes, nests and finds glint
+	for eyes: int in [1, 2]:
+		var s := sim_of(kin({Kin.LEGS: 1, Kin.EYES: eyes, Kin.MOUTH: 1}))
+		var i := _food_of(s, 0)
+		s.food_left[i] = 3
+		s.leader.pos = s.isl.food[i] + Vector2(9, 0)
+		check(s.glints().has(s.isl.food[i]) == (eyes == 2), "eyes %d: a ripe bush 9 m off %s" % [eyes, "glints" if eyes == 2 else "does not glint"])
+	# fins: mussels fill half as much again
+	var got: Array[float] = []
+	for fins: int in [0, 1]:
+		var k := kin({Kin.LEGS: 1, Kin.MOUTH: 1, Kin.FINS: fins})
+		var s := sim_of(k, Kin.MOUTH, 1, "mussels", 0, 0.5)
+		var i := _food_of(s, 3)
+		s.leader.food = 0.1
+		s.leader.spot = i
+		s.leader.t = 9.0
+		s.food_left[i] = 3
+		s._eat(s.leader)
+		got.append((s.leader.food - 0.1) * k.store)
+	check(absf(got[1] / got[0] - 1.5) < 0.01, "fins: a mussel fills %.2f x" % (got[1] / got[0]))
+	# glands: nobody else eats from the bush the leader ate from last
+	for glands: int in [0, 1]:
+		var s := sim_of(kin({Kin.LEGS: 1, Kin.MOUTH: 1, Kin.GLANDS: glands}))
+		var i := _food_of(s, 0)
+		s.food_left[i] = 4
+		s.leader.spot = i
+		s.leader.t = 9.0
+		s.leader.food = 0.1
+		s._eat(s.leader)
+		var g := grazer_at(s, s.isl.food[i] + Vector2(0.3, 0))
+		check((s._bush_near(g, 0.9) == i) == (glands == 0), "glands %d: a grazer %s the bush the leader ate from" % [glands, "eats from" if glands == 0 else "leaves"])
+	# wings: high fruit on the way past
+	for wings: int in [0, 2]:
+		var s := sim_of(kin({Kin.LEGS: 1, Kin.WINGS: wings}))
+		var i := _food_of(s, 1)
+		s.food_left[i] = 4
+		s.leader.pos = s.isl.food[i]
+		s.leader.food = 0.3
+		s.leader.up = true
+		s.leader.glide = true
+		s._snatch(s.leader)
+		check((s.food_left[i] == 3) == (wings == 2), "wings %d: gliding past %s a high berry" % [wings, "takes" if wings == 2 else "leaves"])
+	# legs: a kick brings down fruit that hangs too high
+	for legs: int in [1, 2]:
+		var k := kin({Kin.LEGS: legs, Kin.MOUTH: 1})
+		var s := sim_of(k)
+		var i := _food_of(s, 1)
+		s.food_left[i] = 4
+		s.leader.pos = s.isl.food[i]
+		s.leader.food = 0.3
+		if s.can_eat(k, i): continue
+		var offer := s.offers()
+		if offer == "kick": s._hand(s.leader)
+		check((offer == "kick" and s.food_left[i] == 3 and s.leader.food > 0.3) == (legs == 2), "legs %d: at a high bush E does %s" % [legs, offer if offer != "" else "nothing"])

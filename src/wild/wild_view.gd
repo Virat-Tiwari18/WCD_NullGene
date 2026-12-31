@@ -81,6 +81,8 @@ const SWIPE := 0.24                         # seconds the crescent of a bite is 
 var _swipes: Array[Dictionary] = []        # {node, id, t}
 var _crumb_list: Array[Dictionary] = []
 var _puffs: MultiMesh
+var _glint: MultiMesh                        # what sharp eyes and feelers pick out from far off
+const GLINTS := 24
 var _echo: MeshInstance3D
 var _echo_mat: ShaderMaterial
 var _echo_t := 99.0
@@ -1377,6 +1379,22 @@ func _eggs_step(dt: float) -> void:
 			_shells.remove_at(i)
 
 
+## A small twinkle of two flat crosses that comes and goes over everything the leader picks out from far off.
+func _glinting() -> void:
+	var at := sim.glints()
+	for i in GLINTS:
+		var shine := 0.0
+		var p := Vector2.ZERO
+		if i < at.size():
+			p = at[i]
+			shine = pow(maxf(sin(_time * 2.6 + p.x * 3.1 + p.y * 2.3), 0.0), 3.0) if not less_motion else 0.6
+		var high := ground_at(p) + 0.55
+		for k in 2:
+			var size := Vector3(0.085, 0.014, 0.014) * shine if k == 0 else Vector3(0.014, 0.085, 0.014) * shine
+			_glint.set_instance_transform(i * 2 + k, Transform3D(Basis().scaled(size), Vector3(p.x, high, p.y)))
+			_glint.set_instance_color(i * 2 + k, Color(1.0, 0.96, 0.70, 0.9 * shine))
+
+
 # ------------------------------------------------------------------ crumbs, smell, echo
 
 func _build_small() -> void:
@@ -1385,6 +1403,7 @@ func _build_small() -> void:
 	var mesh := ball.mesh()
 	_crumbs = _mm(mesh, CRUMBS, _shader_mat("splat"), true, false)
 	_puffs = _mm(mesh, PUFFS, _shader_mat("ring"), true, false)
+	_glint = _mm(mesh, GLINTS * 2, _shader_mat("ring"), true, false)
 	var sheet := PlaneMesh.new()
 	sheet.size = Vector2(28.0, 28.0)
 	sheet.subdivide_width = 90
@@ -1490,6 +1509,7 @@ func _small(dt: float) -> void:
 	for i in range(_crumb_list.size() - 1, -1, -1):
 		if float(_crumb_list[i].t) >= float(_crumb_list[i].life): _crumb_list.remove_at(i)
 
+	_glinting()
 	var to := sim.scent()
 	for i in PUFFS:
 		if not to.is_finite():
