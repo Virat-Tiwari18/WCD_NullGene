@@ -20,7 +20,7 @@ func _run() -> void:
 	d1()
 	d3()
 	d4()
-	d5()
+	await d5()
 	print("%d fails" % _fails)
 	quit(_fails)
 
@@ -479,7 +479,13 @@ func d6_skim() -> void:
 	for wings: int in [0, 2]:
 		var k := kin({Kin.LEGS: 1, Kin.FINS: 2, Kin.WINGS: wings})
 		var s := sim_of(k, Kin.TAIL, 1, "skim")
-		var p := s.isl.sea.place(Vector2(0, 30), 3.0)
+		# a stretch of open water with no rock between it and the shore
+		var p := Vector2.ZERO
+		for i in 64:
+			p = s.isl.sea.place(Vector2.from_angle(TAU * i / 64.0) * 30.0, 3.0)
+			var clear := true
+			for q in s.isl.sea.rocks: if Geometry2D.get_closest_point_to_segment(Vector2(q.x, q.y), p, p + p.normalized().orthogonal() * 4.0).distance_to(Vector2(q.x, q.y)) < q.z + 0.6: clear = false
+			if clear: break
 		s.leader.pos = p
 		s.tick(WildSim.Wish.new())
 		var was := s.leader.swims
@@ -488,7 +494,7 @@ func d6_skim() -> void:
 		var w := WildSim.Wish.new()
 		w.jump = true
 		w.jump_held = true
-		w.move = -p.normalized()
+		w.move = p.normalized().orthogonal()
 		s.tick(w)
 		var up := s.leader.up
 		var speed := s.leader.vel.length()
@@ -567,7 +573,9 @@ func d6_dig() -> void:
 		s.tick(w)
 		w.grab = false
 		var at := s.time
-		while s.leader.do == WildSim.Do.DIG and s.time - at < 3.0: s.tick(w)
+		while s.leader.do == WildSim.Do.DIG and s.time - at < 3.0:
+			for m in s.pack(): if m != s.leader: m.pos = s.leader.pos + Vector2(1.0, 0)      # they stay by, as a pack does that walked here
+			s.tick(w)
 		var got := (s.leader.food - 0.2) * k.store
 		var others := 0.0
 		for m in s.pack(): if m != s.leader: others = (m.food - 0.2) * k.store
