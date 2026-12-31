@@ -153,28 +153,42 @@ Every species goes through four stages:
 
 ## 4. How to run tests
 
-All of these run without a window. A line that starts with `FAIL` is a failure.
+One command runs everything, each test in its own headless Godot with its own time limit:
+
+```text
+python tests/run_all.py                    all of them
+python tests/run_all.py --quick            the short ones
+python tests/run_all.py hazards ways       only these
+python tests/run_all.py balance --balance 16,8,8    journeys: normal, easy, new player
+```
+
+A suite passes when Godot ends with code 0, no line starts with `FAIL` and nothing says `SCRIPT ERROR`. A suite that runs too long is killed and called `HANG`. Output goes to `.local/out/tests/`, and `user://` is moved there for the run, so the player's saves are never touched. A single test also runs by itself:
 
 ```text
 godot --headless --path . --script res://tests/NAME.gd
 ```
 
-| Test | What it checks |
+| Suite | What it checks |
 | --- | --- |
-| `wild_core` | The rules: every barrier stops who lacks the part and lets pass who has it, food, hearts, saving, speed of a tick |
-| `ways_test` | The second answer to every barrier: it gets you across, and without it you stay behind |
-| `lesson_test` | The tutorial: order of the tasks, and that every one can be done |
-| `guide_test` | The help for new players: somebody who does only what the card says wins journeys of three islands, with the first answers, the second ones and random ones |
-| `ink_test` | Contrast and size of all text, and that no script writes text past `Ink` |
-| `wild_input_test` | Keyboard, mouse and gamepad, and the sentences |
-| `shaper_test`, `lap_test` | The studio table, and the lap an animal trots on it |
-| `barrier_probe` | `-- 0` to `-- 9`: walks, runs, jumps, zigzags, crouches and goes round by the beach at one barrier without the right part. Nobody may get over |
-| `cliff_probe` | The same for the cliff, from many angles |
-| `fuzz_hands` | Random clicks, drags and keys at the studio table |
-| `soak_game` | The real game without a window, played by a bot from the bare body to the ending. Looks for script errors. `-- word fresh` plays the short journey |
-| `sea_test` | Shore, wading, swimming and the fish |
-| `voice_test`, `pulse_test` | Voices and the warning pulse |
-| `moves_test` | Movement of bodies and what it costs. It compares times with an older snapshot, so it can fail on a busy or slower machine |
+| `core_a`, `core_b` | `wild_core` in two halves: every barrier stops who lacks the part and lets pass who has it, food, hearts, saving, speed of a tick |
+| `barrier0` to `barrier9` | `barrier_probe`: walks, runs, jumps, zigzags, crouches and goes round by the beach at one barrier without the right part. Nobody may get over |
+| `ways` | The second answer to every barrier: it gets you across, and without it you stay behind |
+| `cliff` | The same for the cliff, from many angles |
+| `hazards` | Nobody with the part dies in holes or snappers, ponds drown nobody's pack, a stone stays where it lies, the three that hatch again are left alone |
+| `moments` | The real game at awkward moments: another window in front, a broken save, leaving in the middle of the travel, window sizes |
+| `words` | Sixty random words: every island has an answer, clay, a nest place, food and no hunter at the nest |
+| `fuzz` | Random keys never break a rule, and a bot can still finish from there |
+| `parts` | The deeper parts and the pairs |
+| `fights` | One hunter against a small pack, for each part and pair, within bounds |
+| `guide`, `lesson` | The help for new players and the tutorial |
+| `first_journey`, `soak_game` | A bot plays the first journey, and the real game without a window from the bare body to the ending |
+| `shaper`, `lap`, `fuzz_hands` | The studio table, the lap on it, random clicks and keys there |
+| `wild_flow`, `help_switch`, `wild_input`, `ink` | Start again, pad and keys, new player help, and all text |
+| `sea`, `voice`, `pulse`, `motion`, `shaders`, `moves` | The sea, voices, the warning pulse, feet, shaders and the movement of bodies |
+| `long` | One island for twenty minutes: nodes, memory and orphans stay |
+| `balance` | Journeys of the late, clumsy player: who wins, and how many are lost on each island (runs three Godots of its own, after the others) |
+
+The tests of the first version (29 December) are in `tests/old/`. They are not run.
 
 ### Bots
 
@@ -212,4 +226,4 @@ The first command takes the pictures the scenes above have saved, the second pri
 
 ### First version
 
-`balance`, `body`, `motion`, `shaders`, `creature`, `flow`, `run_core`, `save`, `stage2`, `table`, `loose`, `fossils` and `play_through` test the game of 29 December. Run them on branch `first-version`. On `main` its rules were changed by an experiment with live herding, so `flow`, `play_through` and `run_core` fail there. The game that is handed in does not use those rules.
+`tests/old/` holds the tests of the game of 29 December. Run them on branch `first-version`, from `tests/`. On `main` its rules were changed by an experiment with live herding, so some of them fail there. The game that is handed in does not use those rules.
