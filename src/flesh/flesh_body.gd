@@ -664,6 +664,8 @@ func step(dt: float) -> void:
 	_tip -= 0.30 * _dug * (0.7 + 0.3 * sin(time * 11.0))
 	_sway = move_toward(_sway, teeter, dt * 6.0)
 	_tip += _sway * (0.42 + (0.0 if less_motion else 0.10 * sin(time * 13.0)))
+	# seen from behind a lean back hardly shows, so it also rocks from side to side
+	var rock := _sway * (0.14 if less_motion else 0.30 * sin(time * 9.0))
 	_long *= 1.0 + 0.22 * _skimmed
 	_squash_v += (1.0 - _squash) * 190.0 * dt
 	_squash_v *= exp(-13.0 * dt)
@@ -710,7 +712,7 @@ func step(dt: float) -> void:
 		push_l.x -= 0.05 * scratch * away
 	# a body without legs has to come up a little or its ends go into the ground
 	if not legs: high += (absf(tilt_z) * flesh.box.size.x + absf(tilt_x) * flesh.box.size.z) * 0.3 * (1.0 - swim)
-	var bas := Basis(Vector3.RIGHT, _pitch + tilt_x + _tip) * Basis(Vector3(0, 0, 1), _roll + _lean + tilt_z) * Basis.from_scale(Vector3(wide, sq, wide))
+	var bas := Basis(Vector3.RIGHT, _pitch + tilt_x + _tip) * Basis(Vector3(0, 0, 1), _roll + _lean + tilt_z + rock) * Basis.from_scale(Vector3(wide, sq, wide))
 	if legs and v > 0.12: bas = bas * Basis(Vector3(0, 0, 1), sin(phase * TAU) * 0.035) * Basis(Vector3.UP, sin(phase * TAU) * 0.05)
 	# it leans with the slope about the place it stands on, so hips and feet keep their distance
 	var stand := Basis(Vector3.RIGHT, _slope.x * _tilt) * Basis(Vector3.BACK, _slope.y * _tilt)

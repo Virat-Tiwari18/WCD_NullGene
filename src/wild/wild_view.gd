@@ -963,9 +963,11 @@ func _earth(p: Vector2) -> void:
 ## A crumb of ground breaks off under its front and drops into the hole.
 func _rim_crumb(at: Vector2, b: WildSim.Beast, hole := Vector2.INF) -> void:
 	var way := (hole - at).normalized() if hole.is_finite() else Vector2(-sin(b.yaw), -cos(b.yaw))
-	var from := at + way * 0.2 + Vector2(randf_range(-0.12, 0.12), randf_range(-0.12, 0.12))
-	_crumb({"from": Vector3(from.x, ground_at(from) + 0.07, from.y), "t": 0.0, "life": randf_range(0.4, 0.7), "size": randf_range(0.025, 0.05),
-		"vel": Vector3(way.x * randf_range(0.1, 0.5), randf_range(-0.2, 0.5), way.y * randf_range(0.1, 0.5)), "colour": Color(0.55, 0.40, 0.27).srgb_to_linear()})
+	# to either side of it: straight under its front the body would hide them from the camera behind
+	var side := way.orthogonal() * (randf_range(0.28, 0.46) if randf() < 0.5 else randf_range(-0.46, -0.28))
+	var from := at + way * 0.16 + side + Vector2(randf_range(-0.05, 0.05), randf_range(-0.05, 0.05))
+	_crumb({"from": Vector3(from.x, ground_at(from) + 0.07, from.y), "t": 0.0, "life": randf_range(0.4, 0.7), "size": randf_range(0.022, 0.042),
+		"vel": Vector3(way.x * randf_range(0.1, 0.5), randf_range(0.2, 0.9), way.y * randf_range(0.1, 0.5)), "colour": Color(0.46, 0.30, 0.20).srgb_to_linear()})
 
 
 ## A ring of pale clay that spreads and fades. A negative delay makes it come later than the others.
