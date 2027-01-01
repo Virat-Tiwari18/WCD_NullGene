@@ -26,7 +26,7 @@ You can change this later under Settings, New player help. Both ways keep their 
 - Every part is useful in more than one way, and six pairs of parts do something together.
 - In a new journey every island asks for a part you do not have yet.
 - The danger rises to a first peak on the third island, rests on the fourth and is highest on the fifth. In easy mode hunters come later and bite softer.
-- Holes, snappers and ponds no longer kill an animal without a warning.
+- Holes and snappers no longer kill an animal that has the right part, and a pond no longer drowns a whole pack.
 - The screens say more plainly what happened and why, and there are more settings: look speed, inverted look and no red flash.
 
 ## How it works
