@@ -358,7 +358,11 @@ func take(events: Array) -> void:
 			WildSim.Ev.FOOL:
 				var r := _rec_of(int(e[1]))
 				if r: r.perk = 1.6
-				for k in 3: _ring(e[2], ground_at(e[2]) + 0.35, 0.1 - 0.25 * k, 1.3, 1.1)
+				# rings in the caller's own colour go on at the false spot for as long as somebody might look there
+				var caller := sim.get_beast(int(e[1]))
+				var own: Color = caller.kin.looks.base.srgb_to_linear() if caller else Color(0.97, 0.94, 0.86)
+				for k in 6: _ring(e[2], ground_at(e[2]) + 0.12, 0.1 - 0.45 * k, 2.0, 1.3, own)
+				for k in 10: _earth(e[2])
 			WildSim.Ev.BORN:
 				var r := _rec_of(int(e[1]))
 				if r: r.hop = 0.0
@@ -950,7 +954,6 @@ func _bushes(dt: float) -> void:
 			_berry_mm[sim.isl.food_kind[i]].set_instance_transform(_berry_slot[i] * BERRIES + k, t)
 
 
-## rich: how much this mouthful is worth to whoever eats it, which shows as larger or smaller bits.
 ## A bit of earth thrown up by digging hands.
 func _earth(p: Vector2) -> void:
 	_crumb({"from": Vector3(p.x, ground_at(p) + 0.05, p.y), "t": 0.0, "life": randf_range(0.35, 0.6), "size": randf_range(0.03, 0.055),
@@ -966,8 +969,8 @@ func _rim_crumb(at: Vector2, b: WildSim.Beast, hole := Vector2.INF) -> void:
 
 
 ## A ring of pale clay that spreads and fades. A negative delay makes it come later than the others.
-func _ring(p: Vector2, y: float, delay: float, reach: float, life: float) -> void:
-	_ring_list.append({"p": p, "y": y, "t": delay, "reach": reach, "life": life})
+func _ring(p: Vector2, y: float, delay: float, reach: float, life: float, colour := Color(0.97, 0.94, 0.86)) -> void:
+	_ring_list.append({"p": p, "y": y, "t": delay, "reach": reach, "life": life, "colour": colour})
 	if _ring_list.size() > RINGS: _ring_list.pop_front()
 
 
@@ -984,7 +987,7 @@ func _pair_things(dt: float) -> void:
 				var rad := float(q.reach) * (1.0 - (1.0 - u) * (1.0 - u))
 				var p: Vector2 = q.p
 				at = Transform3D(Basis().scaled(Vector3(rad, 0.5, rad)), Vector3(p.x, float(q.y), p.y))
-				colour = Color(0.97, 0.94, 0.86, 0.85 * (1.0 - u))
+				colour = Color(q.colour, 0.85 * (1.0 - u))
 		_pulses.set_instance_transform(i, at)
 		_pulses.set_instance_color(i, colour)
 	for i in range(_ring_list.size() - 1, -1, -1):
@@ -1018,6 +1021,7 @@ func _pair_things(dt: float) -> void:
 		_spikes.set_instance_color(i, colour)
 
 
+## rich: how much this mouthful is worth to whoever eats it, which shows as larger or smaller bits.
 func _crumbs_from(from: Vector2, kind: int, id: int, rich := 1.0) -> void:
 	# low berries, high ones, nuts, meat, mussels
 	var colour: Color = [Color(0.90, 0.24, 0.32), Color(0.58, 0.20, 0.62), Color(0.63, 0.40, 0.21), Color(0.92, 0.62, 0.58), Color(0.93, 0.66, 0.42)][clampi(kind, 0, 4)]
