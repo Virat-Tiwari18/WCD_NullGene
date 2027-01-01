@@ -49,6 +49,17 @@ func _ready() -> void:
 		await _big("0_title")
 		_film(0.6)
 		g.title.start()
+		# the first animal: a player makes it at the table
+		await _until(func() -> bool: return g.shaper != null and g.shaper.is_inside_tree(), 30.0)
+		await _wait(3.0)
+		for f in [Kin.EYES, Kin.MOUTH, Kin.LEGS]:
+			g.shaper.add_part(f)
+			await _wait(0.7)
+		g.shaper.add_part(Kin.LEGS, 0.1, Vector3(0.8, -0.6, 0.0))
+		await _wait(1.5)
+		await _big("0_table")
+		g.shaper.finish(0)
+		g.shaper.finish(0)
 	else:
 		_film(0.6)
 		g.begin(RunPlan.FIRST, from)
@@ -56,7 +67,7 @@ func _ready() -> void:
 		await _until(func() -> bool:
 			if g.get("_odd") != null: g.get("_odd").picked.emit(Odd.QUICK)
 			return g.state == WildGame.S.PLAY, 60.0)
-		await _until(func() -> bool: return not g.camera.arriving(), 20.0)
+		await _until(func() -> bool: return g.camera != null and not g.camera.arriving(), 20.0)
 		await _wait(2.5)
 		_sheet("%d_way_in" % (i + 1))
 		await _big("%d_there" % (i + 1))
