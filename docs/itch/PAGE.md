@@ -60,7 +60,7 @@ Found something broken? Write it in the comments below, with what you were doing
 | What | Size | State |
 | --- | --- | --- |
 | Cover | 630 x 500 | Done: `cover.png`, and `cover_large.png` at twice the size. The animals of the splash screen, and the missing letter in purple |
-| Screenshots | 5, 1920 x 1080 | Take them from the finished version: the table with an odd animal, the pack at a barrier with the dashed parts, the hunters, the beach, the planet |
+| Screenshots | 6, 1920 x 1080 | Done for 1.1, in `shots/`: the table, the pack, the two missing parts at the canyon, a hunter, the beach, the planet. All from the real game, played by the test player |
 | Trailer | 30 to 45 seconds, on YouTube | From the finished version: bare lump, drag, walk, fail, dashed part, eggs, cross |
 | Page theme | Background #E8E3DA, text #2B2624, links #8A35C8, buttons #F7BC26 with dark text | Colours of the title and the icon |
 
