@@ -82,6 +82,7 @@ var _specials: Array[String] = []
 var _egg_a := 0.0                            # the dashed egg that says where the far nest is
 var lesson := false                          # the practice island speaks for itself: only deaths and prices are said here
 var guided := false                          # a card at the top says what to do: no lessons and no small talk from here
+var _corner_plate := Rect2()                   # the hearts and the pack, top left: no mark of the world is drawn over it
 var roof := 40.0                             # marks stay below this line, at 1080 lines
 var allows := Callable()                     # func(offer) -> bool: what the hand may do now, for the prompts
 var target := Vector3.INF                    # a place to go to: a mark over it, or at the edge of the screen
@@ -583,10 +584,12 @@ func _lesson(dt: float) -> String:
 		others += 1
 	var bar := sim.isl.barrier
 	var at_it := bar >= 0 and not sim.crossed and l.kin.passes(bar) > 0 and absf(l.pos.x - sim.isl.band_x(l.pos.y)) < Island.BAND_HALF[bar] + 3.0
+	# beyond the barrier nobody needs a nest any more: the egg is there
+	var before := bar < 0 or sim.isl.side_of(l.pos) < 1
 	# how long each has been the trouble
 	_stuck["walk"] = 0.0 if l.vel.length() > 0.3 else float(_stuck.get("walk", 0.0)) + dt
-	_stuck["nest"] = float(_stuck.get("nest", 0.0)) + dt if sim.hearts >= sim.price_nest() else 0.0
-	_stuck["breed"] = float(_stuck.get("breed", 0.0)) + dt if sim.hearts >= sim.price_brood() else 0.0
+	_stuck["nest"] = float(_stuck.get("nest", 0.0)) + dt if sim.hearts >= sim.price_nest() and before else 0.0
+	_stuck["breed"] = float(_stuck.get("breed", 0.0)) + dt if sim.hearts >= sim.price_brood() and before else 0.0
 	_stuck["cross"] = float(_stuck.get("cross", 0.0)) + dt if at_it else 0.0
 	var now := {"walk": float(_stuck.walk) >= 6.0, "eat": l.food < 0.35, "call": others > 0 and spread / maxi(others, 1) > 8.0,
 		"nest": float(_stuck.nest) >= 20.0, "breed": float(_stuck.breed) >= 20.0, "cross": float(_stuck.cross) >= 10.0}
@@ -678,6 +681,7 @@ func _paint_sites(k: float) -> void:
 		var foot := _on_screen(Vector3(p.x, view.ground_at(p) + 0.75, p.y))
 		if not foot.is_finite() or foot.y - 100.0 * k < roof * k: continue
 		var grown := lerpf(0.78, 1.0, 1.0 - smoothstep(2.0, 9.0, far))
+		if _corner_plate.grow(8.0 * k).intersects(Rect2(foot - Vector2(39.0, 98.0) * k * grown, Vector2(78.0, 98.0) * k * grown)): continue
 		var mid := Signs.bubble(_page, foot, 78.0 * k * grown, 78.0 * k * grown, k * grown, a, false)
 		Signs.site(_page, mid, 27.0 * k * grown, sim.site_kind[i], _clay(), 0.0 if less_motion else _clock, a)
 
@@ -847,7 +851,8 @@ func _paint_heart(k: float) -> void:
 	var many := 0
 	for b in sim.beasts: if b.role == WildSim.Role.PACK and b.alive() and b.do != WildSim.Do.OLD: many += 1
 	var count := _font_name.get_string_size(str(int(sim.hearts)), HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(COUNT_SIZE * k)).x
-	Ink.plate(_page, Rect2(Vector2(20.0, 20.0) * k, Vector2(maxf(66.0 * k + count + 16.0 * k, (30.0 + 21.0 * mini(many, 12)) * k), (90.0 + 21.0 * (maxi(many - 1, 0) / 12)) * k)), 1.0, PAPER, 26.0 * k)
+	_corner_plate = Rect2(Vector2(20.0, 20.0) * k, Vector2(maxf(66.0 * k + count + 16.0 * k, (30.0 + 21.0 * mini(many, 12)) * k), (90.0 + 21.0 * (maxi(many - 1, 0) / 12)) * k))
+	Ink.plate(_page, _corner_plate, 1.0, PAPER, 26.0 * k)
 	_shape(at + Vector2(1.5, 2.5) * k, r, Color(INK, 0.16))
 	_shape(at, r, CORAL.lerp(PAPER, 0.66))
 	var part := fposmod(sim.hearts, 1.0)
