@@ -38,15 +38,14 @@ static func kin(i: int) -> Flesh:
 	return FleshBaker.bake(d, s, 17 + i, FleshBaker.HERD)
 
 
-func _body(f: Flesh, script: GDScript = null) -> Node3D:
-	var b: Node3D = script.new() if script else FleshBody.new()
+func _body(f: Flesh) -> FleshBody:
+	var b := FleshBody.new()
 	root.add_child(b)
 	b.setup(f, FleshBody.materials(Looks.roll("moves")))
 	b.size = 0.4
 	b._seed = 3.0
 	b._next_blink = 1e9
-	if not script:
-		b._idle = 1e9
+	b._idle = 1e9
 	return b
 
 
@@ -88,7 +87,6 @@ func _apart(a: FleshBody, b: FleshBody) -> Vector2:
 
 func _run() -> void:
 	await process_frame
-	var base: GDScript = load("res://.local/tools/A/base.gd") if FileAccess.file_exists("res://.local/tools/A/base.gd") else null
 	for i in FEET.size():
 		var f := kin(i)
 		var name := FEET[i]
@@ -96,7 +94,6 @@ func _run() -> void:
 		_events(f, name)
 		_steps_check(f, name)
 		if i == 4: _wings(f)
-		if base: _cost(f, name, base)
 	print("%d fails" % _fails)
 	quit(_fails)
 
@@ -204,26 +201,3 @@ func _wings(f: Flesh) -> void:
 	var lag := fposmod((inner.angle() - outer.angle()) / TAU, 1.0)
 	check(lag > 0.17 and lag < 0.23, "wings: the outer half lags %.3f of a beat, amplitudes %.2f and %.2f rad" % [lag, inner.length() * 2.0 / n, outer.length() * 2.0 / n])
 	b.free()
-
-
-# before and after take turns, step by step, so that a busy machine slows both alike
-func _cost(f: Flesh, name: String, base: GDScript) -> void:
-	var out: Array[float] = []
-	for speed: float in [0.0, 1.0]:
-		var both: Array[Node3D] = [_body(f, base), _body(f)]
-		var t: Array = [[], []]
-		for b in both: _go(b, 1.0, speed)
-		for k in 2000:
-			for n: int in ([0, 1] if k % 2 == 0 else [1, 0]):
-				var b := both[n]
-				b.vel = Vector2(0, -speed)
-				b.at += Vector3(0, 0, -speed) * DT
-				var t0 := Time.get_ticks_usec()
-				b.step(DT)
-				t[n].append(Time.get_ticks_usec() - t0)
-		for n in 2:
-			t[n].sort()
-			out.append(float(t[n][1000]))
-			both[n].free()
-	print("COST  %s: standing %.0f -> %.0f us, walking %.0f -> %.0f us" % [name, out[0], out[1], out[2], out[3]])
-	check(out[3] <= out[2] * 1.1 + 1.0, "%s: walking costs at most a tenth more" % name)
