@@ -21,6 +21,14 @@ You can change this later under Settings, New player help. Both ways keep their 
 
 ![The first island for a new player: the card at the top shows which keys to press, the arrow shows where](docs/book/img/guide.jpg)
 
+## New in version 1.1
+
+- Every part is useful in more than one way, and six pairs of parts do something together.
+- In a new journey every island asks for a part you do not have yet.
+- The danger rises to a first peak on the third island, rests on the fourth and is highest on the fifth. In easy mode hunters come later and bite softer.
+- Holes, snappers and ponds no longer kill an animal without a warning.
+- The screens say more plainly what happened and why, and there are more settings: look speed, inverted look and no red flash.
+
 ## How it works
 
 After the tutorial you make your first animal. It starts as a bare body without legs, eyes or a mouth. You drag parts from the tray onto it, as many legs as you like, and choose colours and a pattern.
@@ -36,6 +44,10 @@ After the tutorial you make your first animal. It starts as a bare body without 
 7. **Cross.** Switch to a grown young one, get past the barrier and bring three of you to the egg. Nobody gets through without one of the two parts.
 
 Hunters live on the same islands. They follow you, bite and take the young first. A full pack can beat a single hunter, an animal on its own usually cannot.
+
+Two strong parts on one animal can do something together that neither can do alone. Wings and fins skim over the water, a shell and a tail roll up into a ball, ears and jaws throw a false call that sends hunters to the wrong place.
+
+![Six pairs of parts and what they do together: skim, ball, dig, thorn throw, eel and false call](docs/book/img/pairs.jpg)
 
 After an island you choose a mutation: three living animals show you what each one does.
 
