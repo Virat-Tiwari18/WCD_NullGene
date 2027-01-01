@@ -81,6 +81,7 @@ class Beast:
 	var quick := 1.0                   # how fast it grows up
 	var snatched := -1                 # the bush it has just taken from while gliding
 	var rest := 0.0                    # seconds until it can roll again
+	var kept := -9.0                   # the time of the island when a barrier last threw it back
 	var thorn := 0.0                   # seconds until another spike can be thrown
 	var call_rest := 0.0              # the time of the island when it can call falsely again
 	var fooled := 0                    # times a false call has taken this hunter in
@@ -1501,6 +1502,15 @@ func _kept_out(b: Beast) -> void:
 		b.pos.x = isl.band_x(b.pos.y) + edge
 		b.vel.x = minf(b.vel.x, 0.0)
 		return
+	# thrown and caught again at once: something stands in the way of the throw (a thorn bush, a stone), so it is put down on the near side
+	if time - b.kept < 1.5:
+		b.pos = Vector2(isl.band_x(b.pos.y) - 4.8, b.pos.y)
+		b.vel = Vector2.ZERO
+		b.up = false
+		b.air = 0.0
+		b.vy = 0.0
+		return
+	b.kept = time
 	var how: String = KEPT[isl.barrier]
 	if isl.barrier == Kin.EYES:
 		events.append([Ev.FELL, b.id, b.pos])

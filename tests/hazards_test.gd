@@ -12,6 +12,7 @@ func _init() -> void:
 	_teeter()
 	_ponds()
 	_stone()
+	_kept()
 	_again()
 	print("%d fails" % _fails)
 	quit(_fails)
@@ -178,6 +179,35 @@ func _stone() -> void:
 	check(was.distance_to(s.wall_at[i]) < 0.5, "the stone stays where it was (moved %.1f m)" % was.distance_to(s.wall_at[i]))
 
 
+## Past the middle of a hedge without jaws, with a thorn bush in the way back: it must not be thrown on the spot for ever.
+func _kept() -> void:
+	var plan := RunPlan.make("bar1")
+	var k := _kin(plan, {Kin.LEGS: 1})
+	var d: Dictionary = plan.islands[2].duplicate()
+	d.merge({"barrier": Kin.MOUTH, "hunters": 0, "grazers": 0, "bird": false, "seed": "bar1:%d" % Kin.MOUTH}, true)
+	var s := WildSim.make(Island.make_wild(d.seed, 0.0, 0.0, 0.3, Kin.MOUTH, T), d, [k] as Array[Kin], plan.hunter, plan.grazer, 1, 0.0)
+	var tried := 0
+	var stuck := 0
+	for i in range(0, s.wall_at.size(), 3):
+		var l := s.leader
+		l.pos = s.wall_at[i] + Vector2(0.55, 0)
+		if l.pos.x - s.isl.band_x(l.pos.y) < Island.BAND_HALF[Kin.MOUTH] * 0.35: continue
+		l.came = -1
+		l.do = WildSim.Do.GO
+		l.up = false
+		l.air = 0.0
+		l.hp = l.full
+		tried += 1
+		for t in 180:
+			var w := WildSim.Wish.new()
+			w.move = Vector2(1, 0) if t < 5 else Vector2.ZERO
+			s.tick(w)
+			s.events.clear()
+		if l.pos.x - s.isl.band_x(l.pos.y) >= Island.BAND_HALF[Kin.MOUTH] * 0.35: stuck += 1
+	check(tried > 0 and stuck == 0, "thrown back against a thorn bush it ends up on the near side (%d of %d stuck)" % [stuck, tried])
+
+
+## After everybody died the hunter that was at the nest is put away, and a hunter that is hit keeps no long chase.
 ## After everybody died the hunter that was at the nest is put away, and a hunter that is hit keeps no long chase.
 func _again() -> void:
 	var plan := RunPlan.make("a0")

@@ -94,7 +94,8 @@ func _whole(s: WildSim, tag: String) -> void:
 	if s.hearts < 0.0: _add("hearts below zero", "%s %.2f" % [tag, s.hearts])
 	if s._tick % 30 != 0: return
 	if s.beasts.size() > 60: _add("over 60 animals", tag)
-	if s.pack().size() > 20: _add("pack over 20", tag)
+	# the rules set no limit, and wild hands that lay eggs again and again pass twenty now that holes and ponds spare the followers
+	if s.pack().size() > 32: _add("pack over 32", tag)
 	for b in s.beasts:
 		if not (b.pos.is_finite() and b.vel.is_finite() and is_finite(b.air) and is_finite(b.hp) and is_finite(b.food)): _add("not a number", tag)
 		if absf(b.pos.x) > 40.0 or absf(b.pos.y) > 34.0: _add("off the map", "%s %s" % [tag, b.pos])
