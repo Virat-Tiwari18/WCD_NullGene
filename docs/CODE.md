@@ -170,7 +170,7 @@ godot --headless --path . --script res://tests/NAME.gd
 
 | Suite | What it checks |
 | --- | --- |
-| `core_a`, `core_b` | `wild_core` in two halves: every barrier stops who lacks the part and lets pass who has it, food, hearts, saving, speed of a tick |
+| `core_a`, `core_b` | `wild_core` in two halves: every barrier stops who lacks the part and lets pass who has it, food, hearts, saving, speed of a tick (read against a fixed loop timed in between, so a busy machine does not fail it) |
 | `barrier0` to `barrier9` | `barrier_probe`: walks, runs, jumps, zigzags, crouches and goes round by the beach at one barrier without the right part. Nobody may get over |
 | `ways` | The second answer to every barrier: it gets you across, and without it you stay behind |
 | `cliff` | The same for the cliff, from many angles |

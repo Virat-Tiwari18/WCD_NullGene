@@ -6,8 +6,8 @@ const CLAY: Array[int] = [7, 9, 11, 12, 14]      # how much a body carries on is
 const START_CLAY := 5                              # and how much there is to make the first one from
 ## How dangerous island 1..5 is: a gentle start, a first peak on the third, a rest on the fourth, the worst at the end.
 const HUNTERS: Array[int] = [2, 2, 4, 2, 4]
-const FIERCE: Array[float] = [0.85, 0.95, 1.2, 0.9, 1.3]   # times the bite of the hunters
-const HUNT: Array[float] = [50.0, 38.0, 34.0, 45.0, 26.0]  # seconds before they first hunt
+const FIERCE: Array[float] = [0.85, 0.9, 1.35, 0.9, 1.3]   # times the bite of the hunters
+const HUNT: Array[float] = [50.0, 42.0, 28.0, 45.0, 26.0]  # seconds before they first hunt
 ## the first journey is the same for everybody: a Zewump, who will never have arms, and five islands that follow the year.
 ## Teeth for the hedge in spring, fins for the summer lake, spikes before the storms, a tail for the wet autumn slope, wings over the frozen canyon.
 const FIRST := "star281"
