@@ -9,7 +9,10 @@ adds --path, --resolution 1920x1080 and --max-fps 60, and kills Godot and its ch
 import os, pathlib, re, subprocess, sys, time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-LOCK = ROOT.parent / "gpu.lock"
+_git = ROOT / ".git"
+# in a worktree .git is a file that points into the main checkout: everybody has to share the one lock beside that
+MAIN = pathlib.Path(_git.read_text().split(":", 1)[1].strip()).parents[2] if _git.is_file() else ROOT
+LOCK = MAIN.parent / "gpu.lock"
 GODOT = os.environ.get("GODOT", "E:/GameEngines/Godot/4.8-stable/Godot_v4.8-stable_win64_console.exe")
 WAIT = 1200
 
