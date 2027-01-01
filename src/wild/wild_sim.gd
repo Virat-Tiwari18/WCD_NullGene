@@ -14,7 +14,7 @@ enum Do { GO, EAT, STAY, POUNCE, TUMBLE, HELD, DEAD, OLD, ROLL, DIG }
 enum Mind { ROAM, STALK, RUSH, FEED, FLEE, REST, GUARD }
 enum Ev { BITE, DIED, ATE, HEART, JUMP, LAND, POUNCE, CALL, ROAR, HEAT, LASH, CHARGE, DOME, DASH, LURE, WARN, GUST, BIRD, TOOK, MISSING, FAILED, NEST, EGGS, BORN, GREW,
 	LEADER, CHEW, GAP, FIND, WIN, OVER, SPLASH, SNAP, FELL, TIRED, BRED, NIGHT, GONE, GRAB, DROP, THROW, HIT, BLOCKED, OLD, MEAT, BURN, GASP, ECHO, BLOW, STINK, SHOCK, POISON,
-	WADE, SWIM, ASHORE, FISH, EATEN, GROWL, RAIN, DEEP, SKIM, ROLL, DIG, DUG, PLUCK, EEL, FOOL }
+	WADE, SWIM, ASHORE, FISH, EATEN, GROWL, RAIN, DEEP, SKIM, ROLL, DIG, DUG, PLUCK, EEL, FOOL, TEETER }
 
 class Beast:
 	var id := 0
@@ -67,6 +67,8 @@ class Beast:
 	var wade := 0.0                    # 0 dry .. 1 as deep as it can stand
 	var swims := false                 # in the sea, too deep to stand
 	var sea_t := 0.0                   # seconds of swimming, runs back twice as fast
+	var teeter := 0.0                  # seconds spent on the rim of a hole, given back slowly
+	var rim := 0.0                     # above 0 while it sways on one: for the picture
 	var landed := Vector2.ZERO         # the last dry place it stood on
 	var leash := false                 # a hunter that only clears its home
 	var brisk := false                 # it wants to swim fast
@@ -79,6 +81,7 @@ class Beast:
 	var quick := 1.0                   # how fast it grows up
 	var snatched := -1                 # the bush it has just taken from while gliding
 	var rest := 0.0                    # seconds until it can roll again
+	var kept := -9.0                   # the time of the island when a barrier last threw it back
 	var thorn := 0.0                   # seconds until another spike can be thrown
 	var call_rest := 0.0              # the time of the island when it can call falsely again
 	var fooled := 0                    # times a false call has taken this hunter in
@@ -774,6 +777,10 @@ func _rain() -> void:
 	wet = minf(wet + DT / 10.0, 1.0) if rain > 0.3 else maxf(wet - DT / 40.0, 0.0)
 
 
+## In easy mode there is one hunter more to share the hunting round, but not on the first island.
+func _more_hunters() -> int: return int(gentle and int(plan.get("index", 0)) > 0)
+
+
 func _larder() -> void:
 	var grow := GROWTH[season()] * (1.0 + 0.4 * rain) * DT
 	for h in homes: h.calm = maxf(float(h.calm) - DT, 0.0)
@@ -802,7 +809,7 @@ func _larder() -> void:
 		_grazer_food = 0.0
 		var b := _new_grazer()
 		if b: b.age = 0.0
-	if h >= 1 and h < mini(int(plan.get("hunters", 1)) + int(gentle), 4) and _hunter_food > 3.0:
+	if h >= 1 and h < mini(int(plan.get("hunters", 1)) + _more_hunters(), 4) and _hunter_food > 3.0:
 		_hunter_food = 0.0
 		_new_hunter()
 	# a kind that is gone walks in again from the other side of the island, much later
@@ -1177,8 +1184,8 @@ func _special(b: Beast) -> void:
 			b.breath -= 0.3
 			events.append([Ev.LASH, b.id])
 			for q in beasts:
-				if q.role == Role.PACK or not q.alive() or q.pos.distance_to(b.pos) > 1.3: continue
-				_harm(q, 0.3, b, "lash")
+				if q.role == Role.PACK or not q.alive() or q.pos.distance_to(b.pos) > 1.8: continue
+				_harm(q, 0.4, b, "lash")
 				_throw_back(q, (q.pos - b.pos).normalized() * 3.4, 1.6)
 		"charge":
 			b.breath -= 0.4
@@ -1208,7 +1215,10 @@ func _special(b: Beast) -> void:
 			for q in beasts:
 				if q.role == Role.PACK or not q.alive(): continue
 				var to := q.pos - b.pos
-				if to.length() < 2.8 and absf(f.angle_to(to)) < 0.7: _throw_back(q, f * 4.2, 1.8)
+				if to.length() < 2.8 and absf(f.angle_to(to)) < 0.7:
+					_throw_back(q, f * 4.2, 1.8)
+					q.do = Do.HELD                       # and it lies there a moment
+					q.t = -0.8
 		"stink":
 			b.breath -= 0.3
 			clouds.append({"p": b.pos, "t": 8.0})
@@ -1407,18 +1417,19 @@ func _pounce(b: Beast) -> void:
 
 
 func _bite(b: Beast, q: Beast) -> void:
-	var dmg := b.kin.bite * (0.5 + 0.5 * b.age) * ((1.45 if gentle else 1.3) if b.role == Role.HUNTER else 1.0)
+	var dmg := b.kin.bite * (0.5 + 0.5 * b.age) * (1.3 * float(plan.get("fierce", 1.0)) if b.role == Role.HUNTER else 1.0)
 	if b.role == Role.PACK: dmg *= 1.35 if b.big > 1.0 else 1.0
+	if q.role == Role.PACK and Odd.has(q.kin.odd, Odd.STICKY): dmg *= 1.15      # they cling to each other and dodge badly
 	var behind := Vector2(-sin(q.yaw), -cos(q.yaw)).dot(b.aim) > 0.35
-	if behind and not q.kin.has(Kin.EYES, false): dmg *= 1.7
+	if behind: dmg *= 1.35 if q.kin.has(Kin.EYES, false) else 1.7      # wide eyes see it coming, partly
 	if b.up or b.air > 0.3:
 		if b.kin.has(Kin.WINGS, true): dmg *= 2.2
 	if b.hold >= 0:
 		dmg *= 1.6
 		events.append([Ev.HIT, q.pos])
 	if b.kin.has(Kin.SPIKES, true): _throw_back(q, b.aim * 3.0, 1.2)
-	if q.kin.has(Kin.SPIKES, false): _harm(b, 0.30, q, "burrs")
-	elif q.kin.step(Kin.SPIKES) >= 2: _harm(b, 0.10, q, "spikes")
+	if q.kin.has(Kin.SPIKES, false): _harm(b, 0.6, q, "burrs")
+	elif q.kin.step(Kin.SPIKES) >= 1: _harm(b, 0.38 if q.kin.step(Kin.SPIKES) >= 2 else 0.14, q, "spikes")
 	events.append([Ev.BITE, b.id, q.id, behind])
 	if b.role == Role.PACK and q.role == Role.HUNTER: marks[Kin.SPIKES] += 1
 	if b.kin.has(Kin.ARMS, true) and q.role != Role.PACK:
@@ -1428,8 +1439,8 @@ func _bite(b: Beast, q: Beast) -> void:
 		q.poison = 5.0
 		events.append([Ev.POISON, q.id])
 	if q.kin.step(Kin.GLANDS) >= 1 and b.role == Role.HUNTER:
-		dmg *= 0.7
-		if _r.randf() < 0.6:
+		dmg *= 0.9
+		if _r.randf() < 0.25:
 			b.mind = Mind.FLEE
 			b.goal = b.pos - b.aim * 6.0
 			b.mind_t = 2.5
@@ -1461,9 +1472,10 @@ func _harm(q: Beast, x: float, by: Beast, how: String) -> void:
 			q.hidden = 1.2
 			_throw_back(q, (q.pos - by.pos).normalized() * 3.2, 1.4)
 	elif q.role == Role.HUNTER and by and q.mind != Mind.FLEE:
+		# a hunter that was resting does not turn its rest time into a chase
+		q.mind_t = maxf(q.mind_t, 4.0) if q.mind == Mind.RUSH else 4.0
 		q.mind = Mind.RUSH
 		q.prey = by.id
-		q.mind_t = maxf(q.mind_t, 4.0)
 
 
 ## The cliff is under it, and it is too steep for this one.
@@ -1490,6 +1502,15 @@ func _kept_out(b: Beast) -> void:
 		b.pos.x = isl.band_x(b.pos.y) + edge
 		b.vel.x = minf(b.vel.x, 0.0)
 		return
+	# thrown and caught again at once: something stands in the way of the throw (a thorn bush, a stone), so it is put down on the near side
+	if time - b.kept < 1.5:
+		b.pos = Vector2(isl.band_x(b.pos.y) - 4.8, b.pos.y)
+		b.vel = Vector2.ZERO
+		b.up = false
+		b.air = 0.0
+		b.vy = 0.0
+		return
+	b.kept = time
 	var how: String = KEPT[isl.barrier]
 	if isl.barrier == Kin.EYES:
 		events.append([Ev.FELL, b.id, b.pos])
@@ -1557,6 +1578,10 @@ func _next_leader() -> void:
 
 
 func _make_leader(b: Beast, why: String) -> void:
+	# a stone stays where the one that stops leading was dragging it
+	if leader and leader != b and leader.stone >= 0:
+		leader.stone = -1
+		_wall_rows = _rows(wall_at)
 	leader = b
 	b.fear = 0.0
 	b.prey = -1
@@ -1901,6 +1926,7 @@ static func diving(b: Beast) -> bool: return b.swims and b.crouch > 0.5 and b.ki
 func _see(b: Beast, q: Beast) -> bool:
 	var r := (5.5 + 1.2 * b.kin.step(Kin.EYES)) * (1.0 + 0.35 * dark * (1.0 if b.role == Role.HUNTER else -0.6))
 	if b.role == Role.HUNTER: r *= 1.0 - 0.3 * rain
+	if q.role == Role.PACK and Odd.has(q.kin.odd, Odd.LOUD): r *= 1.25          # whatever is loud is found
 	if q.crouch > 0.5: r *= 0.55
 	if q.hidden > 0.0: r *= 0.3
 	if b.role == Role.HUNTER and q.role == Role.PACK and q.kin.diet() < 0 and _grazers.any(func(g: Beast) -> bool: return g.alive() and g.pos.distance_to(q.pos) < 2.0):
@@ -2011,7 +2037,7 @@ func _hunt_think(b: Beast) -> void:
 				b.mind_t = 7.0
 				b.goal = _wander(b, 6.0)
 			b.want = (b.goal - b.pos).normalized() * b.kin.speed * 0.7
-			if b.food < (0.5 if gentle else 0.4) + 0.35 * dark + 0.3 * float(b.id % 3 == 0) + (0.25 if _grazers.is_empty() else 0.0) and time > (26.0 if gentle else 38.0):
+			if b.food < (0.5 if gentle else 0.4) + 0.35 * dark + 0.3 * float(b.id % 3 == 0) + (0.25 if _grazers.is_empty() else 0.0) and time > float(plan.get("hunt", 38.0)) + (8.0 if gentle else 0.0):
 				var q := _pick_prey(b)
 				if q and (q.role != Role.PACK or _chasing() < (2 if int(plan.get("index", 0)) < 3 else 3)):
 					b.prey = q.id
@@ -2249,6 +2275,7 @@ func _steer(b: Beast, want: Vector2) -> void:
 
 func _body(b: Beast) -> void:
 	b.hurt = maxf(b.hurt - DT * 1.6, 0.0)
+	b.rim = maxf(b.rim - DT, 0.0)
 	b.hidden = maxf(b.hidden - DT, 0.0)
 	b.tag = maxf(b.tag - DT, 0.0)
 	if b.poison > 0.0:
@@ -2292,6 +2319,7 @@ func _body(b: Beast) -> void:
 	else:
 		b.sea_t = maxf(b.sea_t - DT * 2.0, 0.0)
 		if b.out < -0.2 and not b.up and isl.bog[n] < 0.12: b.landed = b.pos
+		if b.rim <= 0.0: b.teeter = maxf(b.teeter - DT * 0.3, 0.0)
 	# breath
 	var rest := 0.30 if moving < 0.2 else (0.17 if moving < b.kin.speed * 1.1 else 0.0)
 	if not b.swims: b.breath = minf(b.breath + rest * DT, 1.0)
@@ -2379,11 +2407,11 @@ func _body(b: Beast) -> void:
 			if b.sink >= 0.55 and b == leader and isl.barrier == Kin.FINS and missing != Kin.FINS: _fail(b)
 			if b.sink >= 1.0:
 				events.append([Ev.SPLASH, b.pos])
-				if b == leader and pack().size() > 0 and isl.barrier == Kin.FINS:
-					# the leader is spat out where it came from
-					b.hp -= 0.34
+				if b.role == Role.PACK:
+					# the water spits it out where it came from, the worse for it
+					b.hp -= 0.34 * (0.65 if gentle else 1.0)
 					b.sink = 0.0
-					b.pos = _shore(b.pos)
+					b.pos = _shore(b.pos) if isl.barrier == Kin.FINS and in_band(b.pos) else b.landed
 					b.vel = Vector2.ZERO
 					if b.hp <= 0.0: _die(b, "sunk")
 				else: _die(b, "sunk")
@@ -2571,6 +2599,11 @@ func _walls(b: Beast, to: Vector2) -> Vector2:
 			if ground(to) < -0.35:
 				to = b.pos
 				b.vel = Vector2.ZERO
+	# whoever has the part for the holes or the snappers keeps off their rim; only the one you steer can be steered into them
+	if b != leader and b.role == Role.PACK and not b.up and not isl.pits.is_empty() and in_band(to) and b.kin.passes(isl.barrier) > 0:
+		for i in _pit_rows[clampi(int(to.y + Island.HZ), 0, Island.NZ - 1)]:
+			var d := to - isl.pits[i]
+			if d.length() < 0.5: to = isl.pits[i] + (d.normalized() if d.length() > 0.01 else Vector2(1, 0)) * 0.5
 	# nor into water it would drown in
 	if b != leader and not b.up and b.out < -0.2 and isl.bog[isl.node_at(to.x, to.y)] > 0.35 and isl.bog[isl.node_at(b.pos.x, b.pos.y)] <= 0.35 and not _wades(b.kin) and not Odd.has(b.kin.odd, Odd.HOLLOW):
 		to = b.pos
@@ -2588,17 +2621,26 @@ func _hazards(b: Beast, _n: int) -> void:
 	if b.up or isl.pits.is_empty() or not in_band(b.pos) or b.role != Role.PACK: return
 	for i in _pit_rows[clampi(int(b.pos.y + Island.HZ), 0, Island.NZ - 1)]:
 		var dd := isl.pits[i].distance_to(b.pos)
+		# with the part it sways on the rim first: a third of a second to steer away
+		if b == leader and dd < 0.42 and b.kin.passes(isl.barrier) > 0:
+			if b.rim <= 0.0: events.append([Ev.TEETER, b.id, isl.pits[i]])
+			b.rim = 0.15
+			if b.teeter < 0.35:
+				b.teeter += DT
+				b.pos = isl.pits[i] + ((b.pos - isl.pits[i]).normalized() if dd > 0.01 else Vector2(-1, 0)) * 0.42
+				b.vel *= 0.5
+				return
 		if isl.barrier == Kin.EYES:
 			if dd < 0.36:
 				known[i] = true
 				events.append([Ev.FELL, b.id, isl.pits[i]])
-				if b == leader:
-					b.hp -= 0.34
-					_fail(b)
-					b.pos = Vector2(isl.band_x(b.pos.y) - 4.8, b.pos.y)
-					b.vel = Vector2.ZERO
-					if b.hp <= 0.0: _die(b, "fell")
-				else: _die(b, "fell")
+				# leader and follower alike: it loses a third and climbs out on the near side
+				b.hp -= 0.34
+				b.teeter = 0.0
+				if b == leader: _fail(b)
+				b.pos = Vector2(isl.band_x(b.pos.y) - 4.8, b.pos.y)
+				b.vel = Vector2.ZERO
+				if b.hp <= 0.0: _die(b, "fell")
 				return
 		elif dd < 0.42 and b.cool <= 0.0 and b.hidden <= 0.0:
 			events.append([Ev.SNAP, i, isl.pits[i]])
@@ -2952,6 +2994,11 @@ func again() -> bool:
 		h.mind_t = 30.0
 		h.leash = false
 		h.want = Vector2.ZERO
+		# and none of them is left standing at the nest
+		if h.alive() and h.pos.distance_to(c) < 8.0:
+			h.pos = _safe(c + ((h.pos - c).normalized() if h.pos.distance_to(c) > 0.1 else Vector2(0, 1)) * 9.0)
+			h.goal = h.pos
+			h.do = Do.GO
 	var k := kins[kins.size() - 1]
 	for n in 3:
 		var b := _add(Role.PACK, k, c + Vector2.from_angle(n * 2.1) * 0.35)

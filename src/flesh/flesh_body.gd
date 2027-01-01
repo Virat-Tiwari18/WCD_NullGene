@@ -20,6 +20,7 @@ var vel := Vector2.ZERO              # metres a second, world x and z
 var air := 0.0                       # metres above the ground (jumping, gliding)
 var ground: Callable                 # (x, z) -> height; empty = flat at `at`
 var crouch := 0.0
+var teeter := 0.0                    # 1 while it sways on the rim of a hole: the body leans back
 var roll := 0.0                      # 1 while it rolls as a ball: it winds up, curls, turns over and settles
 var dig := 0.0                       # 1 while nose and hands are in the ground
 var skim := 0.0                      # 1 while it is out of the water in one piece: long, fins folded
@@ -88,6 +89,7 @@ var _long := 1.0                     # stretched along the way
 var _arc := 0.0                      # off the ground, metres
 var _open := 0.0                     # the jaws
 var _tip := 0.0                      # the whole body nose down (below 0) or nose up
+var _sway := 0.0
 # one mouthful: down to the food, jaws wide, shut, and the gulp that runs through the body
 const MUNCH := 0.52
 var _munch_t := -1.0
@@ -660,6 +662,10 @@ func step(dt: float) -> void:
 		_pluck_t += dt
 		if _pluck_t > 0.45: _pluck_t = -1.0
 	_tip -= 0.30 * _dug * (0.7 + 0.3 * sin(time * 11.0))
+	_sway = move_toward(_sway, teeter, dt * 6.0)
+	_tip += _sway * (0.42 + (0.0 if less_motion else 0.10 * sin(time * 13.0)))
+	# seen from behind a lean back hardly shows, so it also rocks from side to side
+	var rock := _sway * (0.14 if less_motion else 0.30 * sin(time * 9.0))
 	_long *= 1.0 + 0.22 * _skimmed
 	_squash_v += (1.0 - _squash) * 190.0 * dt
 	_squash_v *= exp(-13.0 * dt)
@@ -706,7 +712,7 @@ func step(dt: float) -> void:
 		push_l.x -= 0.05 * scratch * away
 	# a body without legs has to come up a little or its ends go into the ground
 	if not legs: high += (absf(tilt_z) * flesh.box.size.x + absf(tilt_x) * flesh.box.size.z) * 0.3 * (1.0 - swim)
-	var bas := Basis(Vector3.RIGHT, _pitch + tilt_x + _tip) * Basis(Vector3(0, 0, 1), _roll + _lean + tilt_z) * Basis.from_scale(Vector3(wide, sq, wide))
+	var bas := Basis(Vector3.RIGHT, _pitch + tilt_x + _tip) * Basis(Vector3(0, 0, 1), _roll + _lean + tilt_z + rock) * Basis.from_scale(Vector3(wide, sq, wide))
 	if legs and v > 0.12: bas = bas * Basis(Vector3(0, 0, 1), sin(phase * TAU) * 0.035) * Basis(Vector3.UP, sin(phase * TAU) * 0.05)
 	# it leans with the slope about the place it stands on, so hips and feet keep their distance
 	var stand := Basis(Vector3.RIGHT, _slope.x * _tilt) * Basis(Vector3.BACK, _slope.y * _tilt)

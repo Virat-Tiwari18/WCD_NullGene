@@ -67,7 +67,7 @@ Each choice has two or three answers that are all good for something. The player
 | Which part gets you across | Two per barrier, see the table in section 4 |
 | Where the nest goes | **Berry canes:** hearts come one and a half times as fast. **A ring of stones:** no hunter and no bird takes anybody there. **Warm ground:** the young grow up in about half the time, but hunters smell it and come sooner |
 | Which eggs | **Two strong ones:** bigger, almost twice the health, a harder bite, grown in half the time, and one heart is left over. **Five weak ones:** more lives, but small, with two thirds of the health, and all of them are hungry |
-| Which mutation, after an island | Three living animals that already have it. A quick one is narrow and runs, a fat one is wide and eats, one with hollow bones bobs on water |
+| Which mutation, after an island | Three living animals that already have it. A quick one is narrow and runs, a fat one is wide and eats, one with hollow bones bobs on water. Each has a price: sticky is easier to bite, loud is found by hunters, dull skin sees less far |
 
 ## 2. How it looks and reads
 
@@ -89,19 +89,19 @@ The numbers are in `src/wild/kin.gd`. Each family has three steps. The third one
 
 | Family | Step 1 | Step 2 | Step 3 (hunter / grazer) | Clay (1 / 2 / 3) | What it does | Barrier |
 | --- | --- | --- | --- | --- | --- | --- |
-| Eyes | Spots | Eyes | Hawk eyes / Wide eyes | 1 / 2 / 3 | See further. Step 2 sees the holes in the mist. Step 3 sees body heat (`F`), or nothing can sneak up from behind | The mist |
+| Eyes | Spots | Eyes | Hawk eyes / Wide eyes | 1 / 2 / 3 | See further. Step 2 sees the holes in the mist. Step 3 sees body heat (`F`), or softens a bite from behind, at a slightly shorter view | The mist |
 | Mouth | Lips | Jaws | Fangs / Grinder | 1 / 2 / 3 | Bite and eat faster. Step 2 chews thorns and cracks nuts. Step 3 bites twice as hard, or plants fill twice as much | The hedge |
 | Legs | Short legs | Legs | Claws / Springs | 1 / 2 / 3 | Faster. Step 2 climbs. Step 3 pounces much further, or leaps (also over the canyon) | The cliff |
 | Arms | Stumps | Arms | Grip / Throwing arm | 2 / 3 / 4 | Reach high berries. Step 2 drags stones away. Step 3 holds what it bites, or throws stones twice as far | The rockfall |
 | Tail | Bud | Tail | Whip / Larder tail | 1 / 2 / 3 | Turn faster. Step 2 keeps its balance on wet slopes. Step 3 lashes out (`F`), or gets hungry much more slowly | The wet slope |
-| Shell | Thick skin | Shell | Ram / Dome | 2 / 3 / 4 | Bites hurt less. Step 2 stands the stare. Step 3 charges (`F`, breaks stones), or covers the pack (`F`) | The stare |
+| Shell | Thick skin | Shell | Ram / Dome | 2 / 3 / 4 | Bites hurt less: thick skin a little, the shell a lot. Step 2 stands the stare. Step 3 charges (`F`, breaks stones), or covers the pack (`F`) | The stare |
 | Fins | Webs | Fins | Dash / Dive | 1 / 2 / 3 | Sink more slowly. Step 2 swims. Step 3 has a burst of speed (`F`), or dives: crouch while swimming and neither hunters nor the big fish find it, at the cost of more breath | The lake |
 | Wings | Flaps | Wings | Swoop / Sails | 2 / 3 / 4 | Jump further. Step 2 glides. Step 3 bites twice as hard from the air, or rises in any strong wind, also in the storm | The canyon |
-| Spikes | Bristles | Spikes | Horns / Burrs | 2 / 3 / 4 | Hold on in gusts. Step 2 stands a storm. Step 3 knocks others over, or hurts whoever bites | The storm |
+| Spikes | Bristles | Spikes | Horns / Burrs | 2 / 3 / 4 | Hold on in gusts. Step 2 stands a storm and hurts whoever bites. Step 3 knocks others over, or hurts whoever bites much more | The storm |
 | Feelers | Whiskers | Feelers | Lure / Song | 1 / 2 / 3 | Earlier warnings. Step 2 notices snappers. Step 3 draws grazers near (`F`), or makes hearts faster | The snappers |
 | Ears | Ear holes | Ears | Bat ears / Fan ears | 1 / 2 / 3 | Hear danger sooner. Step 2 hears hunters sneaking. Step 3 shows what is hidden (`F`), or calls across the island | None |
 | Nose | Nostrils | Nose | Bloodhound / Trunk | 1 / 2 / 3 | Smell berries. Step 2 smells buried things, and the snappers. Step 3 follows animals, or reaches high and blows others over (`F`) | The snappers (second answer) |
-| Glands | Warts | Stink | Poison / Shock | 2 / 3 / 4 | Taste awful. Step 2 makes a stink cloud (`F`). Step 3 has a poisonous bite, or an electric jolt (`F`) | None |
+| Glands | Warts | Stink | Poison / Shock | 2 / 3 / 4 | Taste awful: a hunter may let go. Step 2 makes a stink cloud (`F`). Step 3 has a poisonous bite, or an electric jolt (`F`) | None |
 
 **What the third steps cost.** Count the hunter's third steps less the grazer's, from -2 to 2. Meat fills 20 % more for each step towards the hunter and plants 20 % less, and the other way round for the grazer. A hunter is run from 20 % earlier by the grazers. A grazer is let walk among them, and hunters see it inside a herd only 0.8 as far. A mixed body stays at 0. At the table a bone or a bush beside the third dot grows with it, and the bits that fall while it eats are larger or smaller.
 
@@ -127,9 +127,13 @@ Both parts at step 2 or higher. It costs no extra clay, and it never opens a bar
 | Island | 1 | 2 | 3 | 4 | 5 |
 | --- | --- | --- | --- | --- | --- |
 | Clay | 7 | 9 | 11 | 12 | 14 |
-| Hunters at the start | 2 | 2 | 3 | 3 | 4 |
+| Hunters at the start | 2 | 2 | 4 | 2 | 4 |
+| Bite of the hunters, times | 0.85 | 0.9 | 1.35 | 0.9 | 1.3 |
+| Seconds before their first hunt | 50 | 42 | 28 | 45 | 26 |
 | Grazers at the start | 5 | 6 | 6 | 7 | 7 |
 | Bird | no | yes | yes | yes | yes |
+
+The third island is the first peak, the fourth a rest and the fifth the finale. A hunter bites 1.3 times its species' bite, times the number above. In easy mode harm is three quarters, the first hunt comes 8 seconds later, and from the second island on a lost hunter is replaced until there is one more than at the start, never more than four. A journey begins with three hearts, two in easy mode, on the first journey and on the practice island.
 
 ### Shape is free, but it changes how you play
 
@@ -185,7 +189,7 @@ Fins open a second way past every barrier: through the sea. It costs breath, and
 - **One larder.** Eighteen feeding places for everybody. A portion grows back in about 46 seconds, 36 in easy mode, faster in spring and in the rain.
 - **Rivals.** One species of hunters and one of grazers per journey, sometimes one you played before. Whenever you lay eggs, both answer with a part you can see. If you grow a shell, the hunters get a bigger mouth.
 - **Numbers follow food.** Grazers and hunters that eat well have young.
-- **Hunters have homes**, marked with stacked stones, where the best bushes grow. They growl before they attack, and a low pulse warns you when one is stalking you. They go for the young first. A healthy pack of five beats a single hunter in about eight of ten fights, so the danger is being alone or being few.
+- **Hunters have homes**, marked with stacked stones, where the best bushes grow. They growl before they attack, and a low pulse warns you when one is stalking you. They go for the young first. With the part for the holes or the snappers, the one you steer sways on the rim first and followers keep away, so danger comes from hunters and choices. A pond washes an animal back to dry ground and costs a third of its health. A healthy pack of five beats a single hunter in about eight of ten fights, so the danger is being alone or being few.
 - **Eating and attacking** are two different buttons, `E` and the left mouse button. A bite is a visible sweep in front of the mouth, the game stops for a moment on a hit, whoever is hit flashes and flinches, and the edge of the screen turns red on the side the bite came from.
 - **The bird** circles from the second island on, then dives at somebody at the edge of the pack.
 - **The fish** is the border of the map. First its shadow, then its fin, then its mouth.
@@ -226,7 +230,7 @@ Second round (`docs/concepts/c3_*`): hunters whose head opens like a suitcase, w
 
 ## 8. How it was checked
 
-- **Bots** play whole journeys without a window. With the final numbers a bot won 4 of 4 journeys in easy mode (10 to 12 minutes, about two animals lost per island) and 6 of 8 at the normal setting (10 to 21 minutes). A person who looks around takes longer.
+- **Bots** play whole journeys without a window. With the numbers of 1 January 2027 a bot that plays like a person won 15 of 16 journeys at the normal setting, 8 of 8 in easy mode and 8 of 8 as a new player, about 12 minutes each. At the normal setting it lost 2.1, 2.9, 4.1, 1.5 and 4.6 animals on the five islands. A person who looks around takes longer.
 - **Barriers.** A test walks, runs, jumps, zigzags, crouches and goes round by the beach at each of the ten barriers without the right part. Nobody gets over.
 - **The table.** A test does about 3000 random clicks, drags and key presses on it and finishes about a hundred animals without an error.
 - **Tests** cover the rules, the bodies, the table, the controls, saving, the tutorial and the contrast of all text. [CODE.md](CODE.md) lists them.

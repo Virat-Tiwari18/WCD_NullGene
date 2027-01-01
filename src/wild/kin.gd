@@ -263,8 +263,8 @@ func grow() -> void:
 	run = speed * 1.65
 	climb = maxf([0.80, 1.0, 2.9, 3.4][s[LEGS]], 2.9 if s[ARMS] >= 2 else 0.0)
 	grip = ([0.55, 1.0, 2.05, 2.2][s[SPIKES]] + 0.12 * s[SHELL]) * pow(bulk, 0.35) * pow(height, -0.3)
-	tough = [1.0, 0.72, 0.48, 0.38][s[SHELL]] * pow(bulk, -0.25)
-	sight = [4.5, 7.0, 10.0, 13.0][s[EYES]] * lerpf(1.0, height, 0.4)
+	tough = [1.0, 0.88, 0.58, 0.46][s[SHELL]] * pow(bulk, -0.25)
+	sight = [4.5, 7.0, 10.0, 13.0][s[EYES]] * lerpf(1.0, height, 0.4) * (0.9 if has(EYES, false) else 1.0)      # wide eyes look round, not far
 	feel = [2.0, 2.8, 4.0, 4.6][s[FEELERS]] + 0.6 * s[EARS]
 	bite = [0.22, 0.32, 0.45, 0.5][s[MOUTH]] * (2.0 if has(MOUTH, true) else 1.0)
 	hunger = (0.0105 + 0.0006 * total) * pow(bulk, 0.4) * lerpf(1.0, legs_long, 0.15)
@@ -287,6 +287,7 @@ func grow() -> void:
 		speed *= 0.93
 		run *= 0.93
 	if Odd.has(odd, Odd.HOLLOW): grip *= 0.8
+	if Odd.has(odd, Odd.DULL): sight *= 0.8             # the price of the dull skin
 
 
 ## What the moulded shape is worth: everything is 1 for the body it would have by itself.

@@ -343,10 +343,12 @@ func _top(d: Dictionary) -> String:
 	return ", ".join(out)
 
 
-## Twenty animals, the cost of a tick. Depends on the machine: the target is 350 us.
+## Twenty animals, the cost of a tick. The time depends on the machine and on what else runs on it, so it is read against a small fixed loop
+## timed in between: an idle laptop gives about 21 ticks' worth per 1000 of that loop, and twice that fails.
 func _speed() -> void:
 	var usec := 0
 	var ticks := 0
+	var ruler := _ruler()
 	for n in 3:
 		var plan := RunPlan.make("perf%d" % n)
 		var sim := WildSim.make(plan.island(n, _t), plan.islands[n], [plan.you] as Array[Kin], plan.hunter, plan.grazer, 8, 2.0)
@@ -360,15 +362,26 @@ func _speed() -> void:
 			ticks += 1
 			sim.events.clear()
 			if sim.over != "": break
+		ruler += _ruler()
 	var mean := float(usec) / ticks
-	# how fast this machine calls a function right now, to read the number by
+	var ratio := mean / (ruler / 4.0) * 1000.0
+	print("      a tick with 20 animals: %.0f us, %.1f per 1000 of the fixed loop (%.0f us)" % [mean, ratio, ruler / 4.0])
+	check(ratio < 45.0, "a tick is not out of hand (%.1f, about 21 expected)" % ratio)
+
+
+## How long the fixed loop takes right now, in us.
+func _ruler() -> float:
+	var list: Array[Vector2] = []
+	for i in 64: list.append(Vector2(i, i * 0.5))
 	var t0 := Time.get_ticks_usec()
-	for i in 200000: _nothing()
-	print("      a tick with 20 animals: %.0f us; 200k empty calls: %d us" % [mean, Time.get_ticks_usec() - t0])
-	check(mean < 1200.0, "a tick is not out of hand (%.0f us, target 350 on an idle machine)" % mean)
+	var sum := 0.0
+	for i in 100000: sum += _work(list, i)
+	return float(Time.get_ticks_usec() - t0)
 
 
-func _nothing() -> void: pass
+func _work(a: Array[Vector2], i: int) -> float:
+	var v := a[i & 63] - a[(i * 7) & 63]
+	return v.length() + (1.0 if v.x > 0.0 else 0.0)
 
 
 ## A bot with nothing but the body it is given tries the way round. Returns [crossed, eaten, seconds, washed back].

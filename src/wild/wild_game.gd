@@ -102,6 +102,7 @@ func _ready() -> void:
 		if title: title.input_enabled = false)          # Enter is for the page, not for the title behind it
 	settings.closed.connect(func() -> void:
 		if _odd: _odd.process_mode = Node.PROCESS_MODE_INHERIT
+		_away = false                                      # whoever closes the page is here
 		_play_input(state == S.PLAY)
 		if title: title.input_enabled = true)
 	settings.changed.connect(func(k: String, v: Variant) -> void:
@@ -191,9 +192,15 @@ func _keep_knows() -> void:
 	save.write()
 
 
-## Whoever goes to another window finds the game waiting. Not for bots: they have no input.
+## Whoever goes to another window finds the game waiting, also when that happened while the planet turned, at the table or while all were dead.
+## Not for bots: they have no input.
+var _away := false                    # another window has the focus
+
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and state == S.PLAY and input and input.enabled: _pause()
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_away = true
+		if state == S.PLAY and input and input.enabled: _pause()
+	elif what == NOTIFICATION_APPLICATION_FOCUS_IN: _away = false
 
 
 ## The bird, the nest, the owl, the sea, the footprints: the same on every island and more than a second of work, made on a worker while the title is up.
@@ -353,7 +360,7 @@ func _born(k: Kin) -> void:
 	plan.fit(k)
 	line.assign([k])
 	lost = 0
-	travel(0, 2.0)
+	travel(0, _first_hearts())
 
 
 ## Out of the practice island, by its egg or by the key.
@@ -366,12 +373,18 @@ func _leave_practice() -> void:
 	if e == _epoch: _journey()
 
 
+## Three hearts to begin with, so that the first eggs do not mean a minute of eating. Two in easy mode, on the first word and on the practice
+## island, so that eating is learned there.
+func _first_hearts() -> float:
+	return 2.0 if settings.gentle or plan.seed_text in [RunPlan.FIRST, RunPlan.LESSON] else 3.0
+
+
 ## A new run from a word.
 func begin(word: String, from := 0) -> void:
 	plan = RunPlan.make(word, save.past, fresh())
 	line.assign([plan.you])
 	lost = 0
-	travel(from, 2.0)
+	travel(from, _first_hearts())
 
 
 ## The run in the save file, from the start of its island.
@@ -740,6 +753,10 @@ func _pause() -> void:
 
 
 func _play_input(on: bool) -> void:
+	# play begins while somebody looks at another window: it begins with the pause
+	if on and _away and state == S.PLAY and not settings.is_open and not brain.is_valid():
+		_pause()
+		return
 	input.enabled = on and not brain.is_valid()
 	input.capture(input.enabled)
 

@@ -55,7 +55,10 @@ func write() -> bool:
 
 
 func _read() -> void:
-	if path == "" or not FileAccess.file_exists(path): return
+	if path == "": return
+	# the power went between taking the old file away and giving the new one its name
+	if not FileAccess.file_exists(path) and FileAccess.file_exists(path + ".tmp"): DirAccess.rename_absolute(path + ".tmp", path)
+	if not FileAccess.file_exists(path): return
 	var json := JSON.new()
 	if json.parse(FileAccess.get_file_as_string(path)) != OK or not (json.data is Dictionary):
 		DirAccess.rename_absolute(path, path + ".broken")
